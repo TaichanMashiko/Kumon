@@ -1,39 +1,677 @@
 rules_version = '2';
+
+// =============================================================================
+// Unified Firestore Security Rules
+// Shared Firebase Project: gen-lang-client-0479260632
+// Database: ai-studio-179b2869-9896-43da-aada-b39bacd0769c
+// =============================================================================
+//
+// Assumed Data Models
+// -----------------------------------------------------------------------------
+//
+// [Application A: ClassPulse]
+//   Collection: /test/connection
+//     - Startup connectivity check endpoint (signed-in get only).
+//   Collection: /rooms/{roomId}
+//     - Live classroom room state (roomCode, teacherUid, chatPaused, resetEpoch,
+//       createdBy, createdAt, updatedAt, optional deck/page/lecture fields).
+//     Subcollections:
+//       - /rooms/{roomId}/signals/{signalId}       : student understanding signals
+//       - /rooms/{roomId}/messages/{messageId}     : live classroom quick/chat messages
+//       - /rooms/{roomId}/mutes/{terminalId}       : teacher-managed muted terminals
+//       - /rooms/{roomId}/sessions/{sessionId}     : recorded lecture sessions & notes
+//       - /rooms/{roomId}/noteComments/{commentId} : lecture note Q&A comments
+//       - /rooms/{roomId}/studentLogs/{logId}      : student personal learning logs
+//
+// [Application B: MathStep / マスステップ]
+//   Collection: /kumon_users/{userId}
+//     Document ID: Firebase Auth UID (matches `id` field)
+//     Fields:
+//       - id: string (required, immutable, == userId, 1..128 chars)
+//       - name: string (required, 1..100 chars)
+//       - email: string (required, PII, valid email or empty string, <= 254 chars)
+//       - role: string (required, 'student' | 'teacher'; immutable on self-update)
+//       - classLabel: string (required, 1..100 chars)
+//       - initials: string (required, 1..10 chars)
+//       - grade: string (optional, 1..40 chars)
+//       - classNumber: int (optional, 1..99)
+//       - studentNumber: int (optional, 1..999)
+//       - updatedAt: string (optional, ISO 8601 date string, 10..64 chars)
+//
+//   Collection: /kumon_student_progress/{studentId}
+//     Document ID: Student Firebase Auth UID (matches `studentId` field)
+//     Fields:
+//       - studentId: string (required, immutable, == studentId, 1..128 chars)
+//       - selfStudyEnabled: bool (required; false on student create, teacher-only to change)
+//       - passThresholdPercent: int (required, 50..100; 90 on student create, teacher-only to change)
+//       - completedStepIds: list (required, <= 1000 items)
+//       - currentStepId: string (required, 1..64 chars)
+//       - streakCount: int (required, 0..100000)
+//       - totalSolvedProblems: int (required, 0..10000000)
+//       - activeVariantByStep: map (required, <= 1000 entries)
+//       - reviewQueueStepIds: list (required, <= 1000 items)
+//       - clarityRatings: map (required, <= 1000 entries)
+//       - confusionNotes: list (required, <= 1000 items)
+//       - approvals: list (required, <= 5000 items)
+//       - activeRemediation: map (optional; targetStepId, remediationStepId, accuracyBefore, startedAt, optional remediationPassed)
+//       - remediationOutcomes: list (optional, <= 1000 items)
+//
+//   Collection: /kumon_shared_variants/{variantId}
+//     Document ID: `${stepId}-v${variantNumber}` (matches `id` field)
+//     Fields:
+//       - id: string (required, immutable, == variantId, 1..128 chars)
+//       - stepId: string (required, immutable, 1..64 chars)
+//       - variantNumber: int (required, immutable, 1..1000)
+//       - questionCount: int (required, 1..100)
+//       - markdown: string (required, 1..50000 chars)
+//       - problems: list (optional, <= 100 items)
+//       - createdAt: string (required, ISO 8601 date string, 10..64 chars)
+//       - createdBy: string (required, 'gemini' | 'preset')
+//
+//   Collection: /kumon_remediation_analytics/{outcomeId}
+//     Document ID: `rem-${timestamp}` (matches `id` field)
+//     Fields:
+//       - id: string (required, immutable, == outcomeId, 1..128 chars)
+//       - studentId: string (required, immutable, 1..128 chars)
+//       - targetStepId: string (required, 1..64 chars)
+//       - remediationStepId: string (required, 1..64 chars)
+//       - accuracyBefore: number (required, 0..100)
+//       - accuracyAfter: number (required, 0..100)
+//       - accuracyGain: number (required, -100..100)
+//       - passedAfter: bool (required)
+//       - recordedAt: string (required, immutable, ISO 8601 date string, 10..64 chars)
+//
+//   Collection: /kumon_app_feedback/{feedbackId}
+//     Document ID: `fb-${timestamp}` (matches `id` field)
+//     Fields:
+//       - id: string (required, immutable, == feedbackId, 1..128 chars)
+//       - userId: string (required, immutable, == request.auth.uid on create, 1..128 chars)
+//       - userRole: string (required, 'student' | 'teacher')
+//       - category: string (required, 1..100 chars)
+//       - message: string (required, 1..2000 chars)
+//       - stepId: string (required, 0..64 chars)
+//       - stepTitle: string (required, 0..200 chars)
+//       - createdAt: string (required, immutable, ISO 8601 date string, 10..64 chars)
+//       - status: string (required, 'open' | 'resolved'; must be 'open' on create)
+//       - aiTriage: map (optional; decision, priority, reason, judgedBy, optional suggestedRuleUpdate)
+// =============================================================================
+
 service cloud.firestore {
   match /databases/{database}/documents {
+    // Global default deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // Shared Core Helper Primitives
+    // =========================================================================
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
     function isSignedIn() {
       return request.auth != null;
     }
 
-    function isTeacher() {
+    // =========================================================================
+    // Application A: ClassPulse Helpers & Entity Validators
+    // =========================================================================
+    function isVerifiedUser() {
+      return isSignedIn();
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidRoomCode(code) {
+      return code is string && code.size() >= 1 && code.size() <= 64 && code.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    // Entity Validation Blueprints (ClassPulse)
+    function isValidRoom(data) {
+      return data.keys().hasAll(['roomCode', 'teacherUid', 'chatPaused', 'resetEpoch', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'roomCode', 'teacherUid', 'chatPaused', 'resetEpoch', 'createdBy', 'createdAt', 'updatedAt',
+          'activeDeckId', 'activeDeckTitle', 'currentPage', 'totalPages',
+          'currentTextbookPage', 'currentWorksheetPage',
+          'activeSessionId', 'lectureActive', 'lectureStartedAtMs',
+          'lastEndedDeckId', 'lastEndedPage'
+        ])
+        && isValidRoomCode(data.roomCode)
+        && data.teacherUid is string && data.teacherUid.size() <= 128
+        && data.chatPaused is bool
+        && data.resetEpoch is int && data.resetEpoch >= 0 && data.resetEpoch <= 1000000
+        && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSignal(data, roomId) {
+      return data.keys().hasAll(['roomId', 'ownerUid', 'roomTeacherUid', 'terminalId', 'anonId', 'status', 'epoch', 'expiresAtMs', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'roomId', 'ownerUid', 'roomTeacherUid', 'terminalId', 'anonId', 'status', 'epoch', 'expiresAtMs', 'createdAt', 'updatedAt',
+          'deckId', 'slidePage', 'textbookPage', 'worksheetPage', 'sessionId', 'studentEmail', 'studentName'
+        ])
+        && data.roomId == roomId
+        && isValidRoomCode(data.roomId)
+        && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
+        && data.roomTeacherUid is string && data.roomTeacherUid.size() >= 1 && data.roomTeacherUid.size() <= 128
+        && isValidRoomCode(data.terminalId)
+        && data.anonId is string && data.anonId.size() >= 1 && data.anonId.size() <= 48
+        && data.status in ['confused', 'understood']
+        && data.epoch is int && data.epoch >= 0 && data.epoch <= 1000000
+        && data.expiresAtMs is int && data.expiresAtMs >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMessage(data, roomId) {
+      return data.keys().hasAll(['roomId', 'ownerUid', 'roomTeacherUid', 'terminalId', 'anonId', 'text', 'kind', 'epoch', 'resolved', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'roomId', 'ownerUid', 'roomTeacherUid', 'terminalId', 'anonId', 'text', 'kind', 'epoch', 'resolved', 'createdAt', 'updatedAt',
+          'deckId', 'slidePage', 'textbookPage', 'worksheetPage', 'sessionId', 'studentEmail', 'studentName'
+        ])
+        && data.roomId == roomId
+        && isValidRoomCode(data.roomId)
+        && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
+        && data.roomTeacherUid is string && data.roomTeacherUid.size() >= 1 && data.roomTeacherUid.size() <= 128
+        && isValidRoomCode(data.terminalId)
+        && data.anonId is string && data.anonId.size() >= 1 && data.anonId.size() <= 48
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 140
+        && data.kind in ['quick', 'chat']
+        && data.epoch is int && data.epoch >= 0 && data.epoch <= 1000000
+        && data.resolved is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMute(data, roomId, terminalId) {
+      return data.keys().hasAll(['roomId', 'teacherUid', 'terminalId', 'anonId', 'createdAt'])
+        && data.keys().hasOnly(['roomId', 'teacherUid', 'terminalId', 'anonId', 'createdAt'])
+        && data.roomId == roomId
+        && isValidRoomCode(data.roomId)
+        && data.teacherUid is string && data.teacherUid.size() >= 1 && data.teacherUid.size() <= 128
+        && data.terminalId == terminalId
+        && isValidRoomCode(data.terminalId)
+        && data.anonId is string && data.anonId.size() >= 1 && data.anonId.size() <= 48
+        && data.createdAt is timestamp;
+    }
+
+    // =========================================================================
+    // Application B: MathStep / マスステップ Helpers & Domain Validators
+    // =========================================================================
+    function isKumonOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isKumonTeacher() {
       return isSignedIn()
         && exists(/databases/$(database)/documents/kumon_users/$(request.auth.uid))
         && get(/databases/$(database)/documents/kumon_users/$(request.auth.uid)).data.role == 'teacher';
     }
 
+    function isValidKumonDocId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidKumonEmail(email) {
+      return email is string
+        && email.size() <= 254
+        && (email == '' || email.matches('^[a-zA-Z0-9._%+\\-]+@[a-zA-Z0-9.\\-]+\\.[a-zA-Z]{2,}$'));
+    }
+
+    function isValidKumonIsoDate(dateStr) {
+      return dateStr is string
+        && dateStr.size() >= 10
+        && dateStr.size() <= 64
+        && dateStr.matches('^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}.*$');
+    }
+
+    function isValidKumonUser(data, userId) {
+      return data.keys().hasAll(['id', 'name', 'email', 'role', 'classLabel', 'initials'])
+        && data.keys().hasOnly([
+          'id', 'name', 'email', 'role', 'classLabel', 'initials',
+          'grade', 'classNumber', 'studentNumber', 'updatedAt'
+        ])
+        && data.id == userId
+        && isValidKumonDocId(userId)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && isValidKumonEmail(data.email)
+        && data.role in ['student', 'teacher']
+        && data.classLabel is string && data.classLabel.size() >= 1 && data.classLabel.size() <= 100
+        && data.initials is string && data.initials.size() >= 1 && data.initials.size() <= 10
+        && (!('grade' in data) || (data.grade is string && data.grade.size() >= 1 && data.grade.size() <= 40))
+        && (!('classNumber' in data) || (data.classNumber is int && data.classNumber >= 1 && data.classNumber <= 99))
+        && (!('studentNumber' in data) || (data.studentNumber is int && data.studentNumber >= 1 && data.studentNumber <= 999))
+        && (!('updatedAt' in data) || isValidKumonIsoDate(data.updatedAt));
+    }
+
+    function isValidKumonActiveRemediation(rem) {
+      return rem is map
+        && rem.keys().hasAll(['targetStepId', 'remediationStepId', 'accuracyBefore', 'startedAt'])
+        && rem.keys().hasOnly(['targetStepId', 'remediationStepId', 'accuracyBefore', 'startedAt', 'remediationPassed'])
+        && rem.targetStepId is string && rem.targetStepId.size() >= 1 && rem.targetStepId.size() <= 64
+        && rem.remediationStepId is string && rem.remediationStepId.size() >= 1 && rem.remediationStepId.size() <= 64
+        && rem.accuracyBefore is number && rem.accuracyBefore >= 0 && rem.accuracyBefore <= 100
+        && isValidKumonIsoDate(rem.startedAt)
+        && (!('remediationPassed' in rem) || rem.remediationPassed is bool);
+    }
+
+    function isValidKumonStudentProgress(data, studentId) {
+      return data.keys().hasAll([
+          'studentId', 'selfStudyEnabled', 'passThresholdPercent', 'completedStepIds',
+          'currentStepId', 'streakCount', 'totalSolvedProblems', 'activeVariantByStep',
+          'reviewQueueStepIds', 'clarityRatings', 'confusionNotes', 'approvals'
+        ])
+        && data.keys().hasOnly([
+          'studentId', 'selfStudyEnabled', 'passThresholdPercent', 'completedStepIds',
+          'currentStepId', 'streakCount', 'totalSolvedProblems', 'activeVariantByStep',
+          'reviewQueueStepIds', 'clarityRatings', 'confusionNotes', 'approvals',
+          'activeRemediation', 'remediationOutcomes'
+        ])
+        && data.studentId == studentId
+        && isValidKumonDocId(studentId)
+        && data.selfStudyEnabled is bool
+        && data.passThresholdPercent is int && data.passThresholdPercent >= 50 && data.passThresholdPercent <= 100
+        && data.completedStepIds is list && data.completedStepIds.size() <= 1000
+        && data.currentStepId is string && data.currentStepId.size() >= 1 && data.currentStepId.size() <= 64
+        && data.streakCount is int && data.streakCount >= 0 && data.streakCount <= 100000
+        && data.totalSolvedProblems is int && data.totalSolvedProblems >= 0 && data.totalSolvedProblems <= 10000000
+        && data.activeVariantByStep is map && data.activeVariantByStep.size() <= 1000
+        && data.reviewQueueStepIds is list && data.reviewQueueStepIds.size() <= 1000
+        && data.clarityRatings is map && data.clarityRatings.size() <= 1000
+        && data.confusionNotes is list && data.confusionNotes.size() <= 1000
+        && data.approvals is list && data.approvals.size() <= 5000
+        && (!('activeRemediation' in data) || isValidKumonActiveRemediation(data.activeRemediation))
+        && (!('remediationOutcomes' in data) || (data.remediationOutcomes is list && data.remediationOutcomes.size() <= 1000));
+    }
+
+    function isValidKumonVariant(data, variantId) {
+      return data.keys().hasAll(['id', 'stepId', 'variantNumber', 'questionCount', 'markdown', 'createdAt', 'createdBy'])
+        && data.keys().hasOnly(['id', 'stepId', 'variantNumber', 'questionCount', 'markdown', 'problems', 'createdAt', 'createdBy'])
+        && data.id == variantId
+        && isValidKumonDocId(variantId)
+        && data.stepId is string && data.stepId.size() >= 1 && data.stepId.size() <= 64
+        && data.variantNumber is int && data.variantNumber >= 1 && data.variantNumber <= 1000
+        && data.questionCount is int && data.questionCount >= 1 && data.questionCount <= 100
+        && data.markdown is string && data.markdown.size() >= 1 && data.markdown.size() <= 50000
+        && (!('problems' in data) || (data.problems is list && data.problems.size() <= 100))
+        && isValidKumonIsoDate(data.createdAt)
+        && data.createdBy in ['gemini', 'preset'];
+    }
+
+    function isValidKumonRemediationOutcome(data, outcomeId) {
+      return data.keys().hasAll([
+          'id', 'studentId', 'targetStepId', 'remediationStepId',
+          'accuracyBefore', 'accuracyAfter', 'accuracyGain', 'passedAfter', 'recordedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'studentId', 'targetStepId', 'remediationStepId',
+          'accuracyBefore', 'accuracyAfter', 'accuracyGain', 'passedAfter', 'recordedAt'
+        ])
+        && data.id == outcomeId
+        && isValidKumonDocId(outcomeId)
+        && isValidKumonDocId(data.studentId)
+        && data.targetStepId is string && data.targetStepId.size() >= 1 && data.targetStepId.size() <= 64
+        && data.remediationStepId is string && data.remediationStepId.size() >= 1 && data.remediationStepId.size() <= 64
+        && data.accuracyBefore is number && data.accuracyBefore >= 0 && data.accuracyBefore <= 100
+        && data.accuracyAfter is number && data.accuracyAfter >= 0 && data.accuracyAfter <= 100
+        && data.accuracyGain is number && data.accuracyGain >= -100 && data.accuracyGain <= 100
+        && data.passedAfter is bool
+        && isValidKumonIsoDate(data.recordedAt);
+    }
+
+    function isValidKumonFeedbackAiTriage(triage) {
+      return triage is map
+        && triage.keys().hasAll(['decision', 'priority', 'reason', 'judgedBy'])
+        && triage.keys().hasOnly(['decision', 'priority', 'reason', 'judgedBy', 'suggestedRuleUpdate'])
+        && triage.decision in ['adopted', 'pending_corroboration', 'rejected', 'ignored']
+        && triage.priority in ['HIGH', 'MEDIUM', 'LOW']
+        && triage.reason is string && triage.reason.size() >= 1 && triage.reason.size() <= 1000
+        && triage.judgedBy is string && triage.judgedBy.size() >= 1 && triage.judgedBy.size() <= 100
+        && (
+          !('suggestedRuleUpdate' in triage) || (
+            triage.suggestedRuleUpdate is map
+            && triage.suggestedRuleUpdate.keys().hasAll(['target', 'pattern'])
+            && triage.suggestedRuleUpdate.keys().hasOnly(['target', 'pattern'])
+            && triage.suggestedRuleUpdate.target in ['noiseKeywords', 'policyConflictKeywords', 'highSignalBugKeywords', 'none']
+            && triage.suggestedRuleUpdate.pattern is string && triage.suggestedRuleUpdate.pattern.size() <= 200
+          )
+        );
+    }
+
+    function isValidKumonFeedback(data, feedbackId) {
+      return data.keys().hasAll(['id', 'userId', 'userRole', 'category', 'message', 'stepId', 'stepTitle', 'createdAt', 'status'])
+        && data.keys().hasOnly(['id', 'userId', 'userRole', 'category', 'message', 'stepId', 'stepTitle', 'createdAt', 'status', 'aiTriage'])
+        && data.id == feedbackId
+        && isValidKumonDocId(feedbackId)
+        && isValidKumonDocId(data.userId)
+        && data.userRole in ['student', 'teacher']
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 100
+        && data.message is string && data.message.size() >= 1 && data.message.size() <= 2000
+        && data.stepId is string && data.stepId.size() <= 64
+        && data.stepTitle is string && data.stepTitle.size() <= 200
+        && isValidKumonIsoDate(data.createdAt)
+        && data.status in ['open', 'resolved']
+        && (!('aiTriage' in data) || isValidKumonFeedbackAiTriage(data.aiTriage));
+    }
+
+    // =========================================================================
+    // Application A: ClassPulse Collection Rules (Preserved Verbatim)
+    // =========================================================================
+
+    // Connection check endpoint (used at startup)
+    match /test/connection {
+      allow get: if isSignedIn();
+    }
+
+    match /rooms/{roomId} {
+      // Only direct room lookup by known roomId; listing all rooms is forbidden
+      allow get: if isVerifiedUser() && isValidId(roomId);
+      allow list: if false;
+
+      allow create: if isVerifiedUser()
+        && isValidId(roomId)
+        && isValidRoom(incoming())
+        && incoming().roomCode == roomId
+        && incoming().createdBy == request.auth.uid
+        && incoming().teacherUid == request.auth.uid
+        && incoming().chatPaused == false
+        && incoming().resetEpoch == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(roomId)
+        && isValidRoom(incoming())
+        && incoming().roomCode == existing().roomCode
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && existing().teacherUid == request.auth.uid
+        && (
+          // Action: Teacher resets confusion counter & ticker
+          (incoming().resetEpoch == existing().resetEpoch + 1
+            && incoming().diff(existing()).affectedKeys().hasOnly(['resetEpoch', 'updatedAt'])) ||
+          // Action: Teacher pauses or resumes student chat
+          (incoming().diff(existing()).affectedKeys().hasOnly(['chatPaused', 'updatedAt'])) ||
+          // Action: Teacher updates live slide deck, page, or lecture session state
+          (incoming().diff(existing()).affectedKeys().hasOnly([
+            'activeDeckId', 'activeDeckTitle', 'currentPage', 'totalPages',
+            'currentTextbookPage', 'currentWorksheetPage',
+            'activeSessionId', 'lectureActive', 'lectureStartedAtMs',
+            'lastEndedDeckId', 'lastEndedPage', 'updatedAt'
+          ]))
+        );
+
+      allow delete: if false;
+
+      match /signals/{signalId} {
+        allow get: if isVerifiedUser()
+          && isValidId(roomId)
+          && isValidId(signalId)
+          && (resource == null || existing().ownerUid == request.auth.uid || existing().roomTeacherUid == request.auth.uid);
+
+        allow list: if isVerifiedUser()
+          && (resource.data.ownerUid == request.auth.uid || resource.data.roomTeacherUid == request.auth.uid);
+
+        allow create: if isVerifiedUser()
+          && isValidId(roomId)
+          && isValidId(signalId)
+          && isValidSignal(incoming(), roomId)
+          && incoming().ownerUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/rooms/$(roomId))
+          && get(/databases/$(database)/documents/rooms/$(roomId)).data.teacherUid == incoming().roomTeacherUid
+          && incoming().epoch == get(/databases/$(database)/documents/rooms/$(roomId)).data.resetEpoch;
+
+        allow update: if isVerifiedUser()
+          && isValidId(roomId)
+          && isValidId(signalId)
+          && isValidSignal(incoming(), roomId)
+          && existing().ownerUid == request.auth.uid
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().roomId == existing().roomId
+          && incoming().roomTeacherUid == existing().roomTeacherUid
+          && incoming().terminalId == existing().terminalId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'anonId', 'status', 'epoch', 'expiresAtMs', 'updatedAt',
+            'deckId', 'slidePage', 'textbookPage', 'worksheetPage', 'sessionId', 'studentEmail', 'studentName'
+          ])
+          && exists(/databases/$(database)/documents/rooms/$(roomId))
+          && incoming().epoch == get(/databases/$(database)/documents/rooms/$(roomId)).data.resetEpoch;
+
+        allow delete: if false;
+      }
+
+      match /messages/{messageId} {
+        allow get: if isVerifiedUser()
+          && isValidId(roomId)
+          && isValidId(messageId)
+          && (resource == null || existing().ownerUid == request.auth.uid || existing().roomTeacherUid == request.auth.uid);
+
+        allow list: if isVerifiedUser()
+          && (resource.data.ownerUid == request.auth.uid || resource.data.roomTeacherUid == request.auth.uid);
+
+        allow create: if isVerifiedUser()
+          && isValidId(roomId)
+          && isValidId(messageId)
+          && isValidMessage(incoming(), roomId)
+          && incoming().ownerUid == request.auth.uid
+          && incoming().resolved == false
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/rooms/$(roomId))
+          && get(/databases/$(database)/documents/rooms/$(roomId)).data.teacherUid == incoming().roomTeacherUid
+          && get(/databases/$(database)/documents/rooms/$(roomId)).data.chatPaused == false
+          && incoming().epoch == get(/databases/$(database)/documents/rooms/$(roomId)).data.resetEpoch;
+
+        allow update: if isVerifiedUser()
+          && isValidId(roomId)
+          && isValidId(messageId)
+          && isValidMessage(incoming(), roomId)
+          && incoming().roomId == existing().roomId
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().roomTeacherUid == existing().roomTeacherUid
+          && incoming().terminalId == existing().terminalId
+          && incoming().anonId == existing().anonId
+          && incoming().text == existing().text
+          && incoming().kind == existing().kind
+          && incoming().epoch == existing().epoch
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['resolved', 'updatedAt'])
+          && get(/databases/$(database)/documents/rooms/$(roomId)).data.teacherUid == request.auth.uid;
+
+        allow delete: if false;
+      }
+
+      match /mutes/{terminalId} {
+        allow get: if isVerifiedUser()
+          && isValidId(roomId)
+          && isValidId(terminalId)
+          && (resource == null || existing().teacherUid == request.auth.uid);
+
+        allow list: if isVerifiedUser()
+          && resource.data.teacherUid == request.auth.uid;
+
+        allow create: if isVerifiedUser()
+          && isValidId(roomId)
+          && isValidId(terminalId)
+          && isValidMute(incoming(), roomId, terminalId)
+          && incoming().teacherUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && get(/databases/$(database)/documents/rooms/$(roomId)).data.teacherUid == request.auth.uid;
+
+        allow update: if false;
+
+        allow delete: if isVerifiedUser()
+          && isValidId(roomId)
+          && isValidId(terminalId)
+          && get(/databases/$(database)/documents/rooms/$(roomId)).data.teacherUid == request.auth.uid;
+      }
+
+      // Lecture sessions & recorded lecture notes (teacher writes, verified room members read)
+      match /sessions/{sessionId} {
+        allow read: if isVerifiedUser() && isValidId(roomId);
+        allow create, update: if isVerifiedUser()
+          && isValidId(roomId)
+          && exists(/databases/$(database)/documents/rooms/$(roomId))
+          && get(/databases/$(database)/documents/rooms/$(roomId)).data.teacherUid == request.auth.uid;
+        allow delete: if isVerifiedUser()
+          && isValidId(roomId)
+          && exists(/databases/$(database)/documents/rooms/$(roomId))
+          && get(/databases/$(database)/documents/rooms/$(roomId)).data.teacherUid == request.auth.uid;
+      }
+
+      // Comments on lecture notes ("ここがわからない" / Q&A)
+      match /noteComments/{commentId} {
+        allow read: if isVerifiedUser() && isValidId(roomId);
+        allow create: if isVerifiedUser()
+          && isValidId(roomId)
+          && incoming().authorUid == request.auth.uid;
+        allow update: if isVerifiedUser()
+          && isValidId(roomId)
+          && (
+            existing().authorUid == request.auth.uid ||
+            get(/databases/$(database)/documents/rooms/$(roomId)).data.teacherUid == request.auth.uid
+          );
+        allow delete: if isVerifiedUser()
+          && isValidId(roomId)
+          && (
+            existing().authorUid == request.auth.uid ||
+            get(/databases/$(database)/documents/rooms/$(roomId)).data.teacherUid == request.auth.uid
+          );
+      }
+
+      // Student personal learning logs (student owns their logs; teacher can read room logs)
+      match /studentLogs/{logId} {
+        allow read: if isVerifiedUser()
+          && isValidId(roomId)
+          && (
+            resource.data.studentUid == request.auth.uid ||
+            get(/databases/$(database)/documents/rooms/$(roomId)).data.teacherUid == request.auth.uid
+          );
+        allow create: if isVerifiedUser()
+          && isValidId(roomId)
+          && incoming().studentUid == request.auth.uid;
+        allow update, delete: if false;
+      }
+    }
+
+    // =========================================================================
+    // Application B: MathStep / マスステップ Collection Rules
+    // =========================================================================
+
+    // User profiles (contains PII: email, name, student number)
+    // Owner can read/create/update their own profile (role immutable on self-update);
+    // verified teachers can read/create/update/delete user docs.
     match /kumon_users/{userId} {
-      allow read: if isSignedIn() && (request.auth.uid == userId || isTeacher());
-      allow write: if isSignedIn() && (request.auth.uid == userId || isTeacher());
+      allow read: if isKumonOwner(userId) || isKumonTeacher();
+
+      allow create: if isValidKumonUser(incoming(), userId)
+        && (isKumonOwner(userId) || isKumonTeacher());
+
+      allow update: if isValidKumonUser(incoming(), userId)
+        && incoming().id == existing().id
+        && (
+          isKumonTeacher() ||
+          (isKumonOwner(userId) && incoming().role == existing().role)
+        );
+
+      // Only verified teachers may delete profiles (blocks delete-and-recreate role escalation)
+      allow delete: if isKumonTeacher();
     }
 
+    // Student learning progress
+    // Owner can read/write their own progress (cannot self-enable selfStudyEnabled or lower passThresholdPercent);
+    // verified teachers have full read/write access to manage student progress.
     match /kumon_student_progress/{studentId} {
-      allow read: if isSignedIn() && (request.auth.uid == studentId || isTeacher());
-      allow write: if isSignedIn() && (request.auth.uid == studentId || isTeacher());
+      allow read: if isKumonOwner(studentId) || isKumonTeacher();
+
+      allow create: if isValidKumonStudentProgress(incoming(), studentId)
+        && (
+          isKumonTeacher() ||
+          (
+            isKumonOwner(studentId)
+            && incoming().selfStudyEnabled == false
+            && incoming().passThresholdPercent == 90
+          )
+        );
+
+      allow update: if isValidKumonStudentProgress(incoming(), studentId)
+        && incoming().studentId == existing().studentId
+        && (
+          isKumonTeacher() ||
+          (
+            isKumonOwner(studentId)
+            && incoming().selfStudyEnabled == existing().selfStudyEnabled
+            && incoming().passThresholdPercent == existing().passThresholdPercent
+          )
+        );
+
+      allow delete: if isKumonTeacher();
     }
 
+    // Shared variant problem sets (no PII; shared cache across all signed-in users)
     match /kumon_shared_variants/{variantId} {
       allow read: if isSignedIn();
-      allow create, update: if isSignedIn();
+
+      allow create: if isSignedIn()
+        && isValidKumonVariant(incoming(), variantId);
+
+      allow update: if isSignedIn()
+        && isValidKumonVariant(incoming(), variantId)
+        && incoming().id == existing().id
+        && incoming().stepId == existing().stepId
+        && incoming().variantNumber == existing().variantNumber;
+
+      allow delete: if isKumonTeacher();
     }
 
+    // Remediation effectiveness analytics (teacher-only read; student saves own outcomes or teacher saves any)
     match /kumon_remediation_analytics/{outcomeId} {
-      allow read: if isTeacher();
-      allow create, update: if isSignedIn();
+      allow read: if isKumonTeacher();
+
+      allow create: if isSignedIn()
+        && isValidKumonRemediationOutcome(incoming(), outcomeId)
+        && (incoming().studentId == request.auth.uid || isKumonTeacher());
+
+      allow update: if isSignedIn()
+        && isValidKumonRemediationOutcome(incoming(), outcomeId)
+        && incoming().id == existing().id
+        && incoming().studentId == existing().studentId
+        && incoming().recordedAt == existing().recordedAt
+        && (existing().studentId == request.auth.uid || isKumonTeacher());
+
+      allow delete: if isKumonTeacher();
     }
 
+    // App feedback & bug reports (any signed-in user may submit for themselves; teachers triage/update)
     match /kumon_app_feedback/{feedbackId} {
-      allow create: if isSignedIn();
-      allow read, update: if isTeacher();
+      allow read: if isKumonTeacher();
+
+      allow create: if isSignedIn()
+        && isValidKumonFeedback(incoming(), feedbackId)
+        && incoming().userId == request.auth.uid
+        && incoming().status == 'open';
+
+      allow update: if isKumonTeacher()
+        && isValidKumonFeedback(incoming(), feedbackId)
+        && incoming().id == existing().id
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt;
+
+      allow delete: if isKumonTeacher();
     }
   }
 }
