@@ -1,5 +1,7 @@
 import {
+  createUserWithEmailAndPassword,
   onAuthStateChanged,
+  signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
   type User as FirebaseUser,
@@ -66,6 +68,92 @@ export async function signInWithGoogleFirebase(): Promise<FirebaseIdentity> {
   }
   const cred = await signInWithPopup(auth, googleProvider);
   return toIdentity(cred.user);
+}
+
+/**
+ * 入力されたログインID（例: "s10215"）または学校メールアドレスを Firebase Auth 用のメール形式へ正規化する
+ * ※ Gmail への確認コード送信は一切発生しません
+ */
+function normalizeLoginIdentifier(rawId: string): string {
+  const trimmed = rawId.trim().toLowerCase();
+  if (!trimmed) {
+    throw new Error('ログインID（またはメールアドレス）を入力してください。');
+  }
+  if (trimmed.includes('@')) {
+    if (!/^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(trimmed)) {
+      throw new Error('メールアドレスの形式が正しくありません。');
+    }
+    return trimmed;
+  }
+  if (!/^[a-z0-9._+-]{2,40}$/.test(trimmed)) {
+    throw new Error('ログインIDは半角英数字・記号（._-）で2文字以上入力してください。');
+  }
+  return `${trimmed}@mathstep.jp`;
+}
+
+function formatAuthError(err: unknown): string {
+  const code =
+    typeof err === 'object' && err !== null && 'code' in err
+      ? String((err as { code?: unknown }).code || '')
+      : '';
+  switch (code) {
+    case 'auth/email-already-in-use':
+      return 'このID（またはメールアドレス）はすでに登録されています。「ログイン」から入ってください。';
+    case 'auth/invalid-credential':
+    case 'auth/wrong-password':
+    case 'auth/user-not-found':
+      return 'IDまたはパスワードが正しくありません。はじめての方は「新規登録」をお選びください。';
+    case 'auth/weak-password':
+      return 'パスワードは6文字以上で入力してください。';
+    case 'auth/invalid-email':
+      return 'ログインIDまたはメールアドレスの形式を確認してください（半角英数字）。';
+    case 'auth/too-many-requests':
+      return '試行回数が多いため一時的に制限されています。少し時間を置いてお試しください。';
+    case 'auth/operation-not-allowed':
+      return 'ID・パスワード認証がFirebase側で未有効化です。管理者設定を反映中ですので少しお待ちください。';
+    default:
+      return err instanceof Error
+        ? err.message
+        : 'ログインに失敗しました。時間をおいて再度お試しください。';
+  }
+}
+
+export async function signInWithIdPasswordFirebase(
+  rawId: string,
+  password: string
+): Promise<FirebaseIdentity> {
+  if (!isFirebaseConfigured || !auth) {
+    throw new Error('クラウド認証が設定されていません。');
+  }
+  const email = normalizeLoginIdentifier(rawId);
+  if (!password || password.length < 6) {
+    throw new Error('パスワードは6文字以上で入力してください。');
+  }
+  try {
+    const cred = await signInWithEmailAndPassword(auth, email, password);
+    return toIdentity(cred.user);
+  } catch (err) {
+    throw new Error(formatAuthError(err));
+  }
+}
+
+export async function registerWithIdPasswordFirebase(
+  rawId: string,
+  password: string
+): Promise<FirebaseIdentity> {
+  if (!isFirebaseConfigured || !auth) {
+    throw new Error('クラウド認証が設定されていません。');
+  }
+  const email = normalizeLoginIdentifier(rawId);
+  if (!password || password.length < 6) {
+    throw new Error('パスワードは6文字以上で入力してください。');
+  }
+  try {
+    const cred = await createUserWithEmailAndPassword(auth, email, password);
+    return toIdentity(cred.user);
+  } catch (err) {
+    throw new Error(formatAuthError(err));
+  }
 }
 
 export async function signOutFirebase(): Promise<void> {
