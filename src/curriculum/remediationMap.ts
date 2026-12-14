@@ -30,10 +30,16 @@ export const PREFIX_REMEDIATION_MAP: Record<string, string[]> = {
   'J1-EQ': ['J1-EXP-ADD-001', 'E6-EQ-001'],
   'J2-SIM': ['J1-EQ-5-001', 'J1-EXP-SUB-001'],
   'J2-FUNC': ['J1-EQ-4-001', 'J2-SIM-1-001'],
+  'J2-ANG': ['E2-ADD3-001', 'E2-SUB2-001'],
+  'J2-TRI': ['J2-ANG-001', 'J1-EQ-4-001'],
   'J3-EXP': ['J1-SGN-MUL-001', 'J2-POLY-ADD-001'],
   'J3-FAC': ['J3-EXP-1-001', 'E2-KUKU-ALL-001'],
   'J3-SQRT': ['E2-KUKU-ALL-001', 'E5-RED-001'],
   'J3-QUAD': ['J3-FAC-1-001', 'J1-EQ-4-001'],
+  'J3-SIM': ['E6-RATIO-001', 'J1-EQ-3-001'],
+  'J3-PAR-RATIO': ['J3-SIM-001', 'E6-RATIO-001'],
+  'J3-CIRC-ANG': ['J2-ANG-001', 'J2-TRI-001'],
+  'J3-CIRC-QUAD': ['J3-CIRC-ANG-001', 'J2-ANG-001'],
   'J3-PYTH': ['J3-SQRT-1-001', 'J3-QUAD-1-001'],
 
   // 高校 数学Ⅰ → 中学・小学
@@ -58,8 +64,8 @@ export const PREFIX_REMEDIATION_MAP: Record<string, string[]> = {
   'HA-PC-ADV': ['HA-PC-001', 'HA-PC-003'],
   'HA-PROB': ['HA-PC-001', 'E6-FMUL-001', 'E5-FADD-001'],
   'HA-COND': ['HA-PROB-001', 'E6-FDIV-001'],
-  'HA-GEOM': ['E6-RATIO-001', 'J1-EQ-3-001'],
-  'HA-CEVA': ['HA-GEOM-001', 'E6-RATIO-001'],
+  'HA-GEOM': ['J3-PAR-RATIO-001', 'J3-CIRC-ANG-001', 'J3-SIM-001'],
+  'HA-CEVA': ['J3-PAR-RATIO-001', 'J3-SIM-001', 'HA-GEOM-001'],
   'HA-INT': ['E5-GCD-001', 'E3-DIV2-001'],
   'HA-EUCLID': ['HA-INT-001', 'E5-GCD-001'],
 

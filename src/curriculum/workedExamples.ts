@@ -1316,6 +1316,156 @@ export function getWorkedExampleForSpec(spec: MicroStepSpec): WorkedExample {
         answer: '$e^{\\pi} > \\pi^e$',
       };
 
+    case 'jh2_angles':
+      if (params.mode === 'ext_angle') {
+        return {
+          problem: '$\\triangle\\mathrm{ABC}$ で $\\angle\\mathrm{A}=40^\\circ, \\ \\angle\\mathrm{B}=65^\\circ$ のとき頂点 $\\mathrm{C}$ の外角',
+          steps: [
+            '三角形の外角は、それと隣り合わない2つの内角の和に等しくなります。',
+            '$40^\\circ + 65^\\circ = 105^\\circ$',
+          ],
+          answer: '$105^\\circ$',
+        };
+      }
+      if (params.mode === 'poly') {
+        return {
+          problem: '六角形の内角の和を求めよ。',
+          steps: [
+            '$n$ 角形の内角の和の公式 $180^\\circ \\times (n - 2)$ に $n = 6$ を代入します。',
+            '$180^\\circ \\times (6 - 2) = 180^\\circ \\times 4 = 720^\\circ$',
+          ],
+          answer: '$720^\\circ$',
+        };
+      }
+      return {
+        problem: '$l \\parallel m$ で同側内角の片方が $65^\\circ$ のとき、もう片方の角 $x$',
+        steps: [
+          '平行線の同側内角の和は $180^\\circ$ です（錯角・同位角は等しくなります）。',
+          '$x = 180^\\circ - 65^\\circ = 115^\\circ$',
+        ],
+        answer: '$115^\\circ$',
+      };
+
+    case 'jh2_tri_quad':
+      if (params.mode === 'parallelogram') {
+        return {
+          problem: '平行四辺形 $\\mathrm{ABCD}$ で $\\angle\\mathrm{A}=70^\\circ$ のとき $\\angle\\mathrm{B}$ と $\\angle\\mathrm{C}$',
+          steps: [
+            '向かい合う角（対角）は等しいので $\\angle\\mathrm{C} = 70^\\circ$。',
+            '隣り合う角の和は $180^\\circ$ なので $\\angle\\mathrm{B} = 180^\\circ - 70^\\circ = 110^\\circ$。',
+          ],
+          answer: '$\\angle\\mathrm{B}=110^\\circ, \\ \\angle\\mathrm{C}=70^\\circ$',
+        };
+      }
+      return {
+        problem: '$\\mathrm{AB}=\\mathrm{AC}$ の二等辺三角形で頂角 $\\angle\\mathrm{A}=40^\\circ$ のとき底角 $\\angle\\mathrm{B}$',
+        steps: [
+          '2つの底角は等しいので、$(180^\\circ - 40^\\circ) \\div 2$ で求めます。',
+          '$140^\\circ \\div 2 = 70^\\circ$',
+        ],
+        answer: '$70^\\circ$',
+      };
+
+    case 'jh3_similarity':
+      if (params.mode === 'area') {
+        return {
+          problem: '相似比が $2:3$ で小さい方の面積が $12\\,\\text{cm}^2$ のとき大きい方の面積',
+          steps: [
+            '面積比は相似比の2乗になるので $2^2 : 3^2 = 4 : 9$。',
+            '$4 : 9 = 12 : x \\implies 4x = 108 \\implies x = 27$',
+          ],
+          answer: '$27\\,\\text{cm}^2$',
+        };
+      }
+      return {
+        problem: '$\\triangle\\mathrm{ABC} \\sim \\triangle\\mathrm{DEF}$ で $\\mathrm{AB}=3, \\mathrm{DE}=9, \\mathrm{BC}=4$ のとき $\\mathrm{EF}$',
+        steps: [
+          '相似比は $\\mathrm{AB} : \\mathrm{DE} = 3 : 9 = 1 : 3$。',
+          'よって $\\mathrm{EF} = 4 \\times 3 = 12$。',
+        ],
+        answer: '$12$',
+      };
+
+    case 'jh3_parallel_ratio':
+      if (params.mode === 'midpoint') {
+        return {
+          problem: '$\\triangle\\mathrm{ABC}$ の中点 $\\mathrm{M, N}$ で $\\mathrm{BC}=10\\,\\text{cm}$ のとき $\\mathrm{MN}$',
+          steps: [
+            '中点連結定理より $\\mathrm{MN} \\parallel \\mathrm{BC}$ かつ $\\mathrm{MN} = \\frac{1}{2}\\mathrm{BC}$。',
+            '$\\mathrm{MN} = 10 \\div 2 = 5\\,\\text{cm}$',
+          ],
+          answer: '$5\\,\\text{cm}$',
+        };
+      }
+      if (params.mode === 'parallel_lines') {
+        return {
+          problem: '$l \\parallel m \\parallel n$ で左が $3, 4$、右の上が $6$ のとき右の下 $x$',
+          steps: [
+            '平行線に挟まれた線分の比は等しいので $3 : 4 = 6 : x$。',
+            '$3x = 24 \\implies x = 8$',
+          ],
+          answer: '$x = 8$',
+        };
+      }
+      return {
+        problem: '$\\mathrm{DE} \\parallel \\mathrm{BC}$ で $\\mathrm{AD}=3, \\mathrm{DB}=2, \\mathrm{DE}=6$ のとき $\\mathrm{BC}$',
+        steps: [
+          '底辺の比は「上：全体」で比べるのがポイント！$\\mathrm{AD} : \\mathrm{AB} = 3 : (3+2) = 3 : 5$。',
+          '$3 : 5 = 6 : \\mathrm{BC} \\implies \\mathrm{BC} = 10$',
+        ],
+        answer: '$\\mathrm{BC} = 10$',
+      };
+
+    case 'jh3_inscribed_angle':
+      if (params.mode === 'semicircle') {
+        return {
+          problem: '直径 $\\mathrm{AB}$ の円周上の点 $\\mathrm{P}$ で $\\angle\\mathrm{PAB}=35^\\circ$ のとき $\\angle\\mathrm{PBA}$',
+          steps: [
+            '直径に対する円周角は必ず $90^\\circ$ なので $\\angle\\mathrm{APB} = 90^\\circ$。',
+            '$\\triangle\\mathrm{APB}$ の内角の和より $\\angle\\mathrm{PBA} = 90^\\circ - 35^\\circ = 55^\\circ$。',
+          ],
+          answer: '$55^\\circ$',
+        };
+      }
+      if (params.mode === 'same_arc') {
+        return {
+          problem: '$\\angle\\mathrm{ABD}=30^\\circ, \\ \\angle\\mathrm{BAC}=45^\\circ$ のとき $\\angle\\mathrm{ACD}$ と $\\angle\\mathrm{APD}$',
+          steps: [
+            '同じ弧 $\\mathrm{AD}$ に対する円周角は等しいので $\\angle\\mathrm{ACD} = \\angle\\mathrm{ABD} = 30^\\circ$。',
+            '$\\triangle\\mathrm{APB}$ の外角より $\\angle\\mathrm{APD} = 30^\\circ + 45^\\circ = 75^\\circ$。',
+          ],
+          answer: '$\\angle\\mathrm{ACD}=30^\\circ, \\ \\angle\\mathrm{APD}=75^\\circ$',
+        };
+      }
+      return {
+        problem: '弧 $\\mathrm{AB}$ に対する中心角 $\\angle\\mathrm{AOB}=100^\\circ$ のとき円周角 $\\angle\\mathrm{APB}$',
+        steps: [
+          '円周角の定理より、同じ弧に対する円周角は中心角の半分です。',
+          '$100^\\circ \\div 2 = 50^\\circ$',
+        ],
+        answer: '$50^\\circ$',
+      };
+
+    case 'jh3_circle_quad_tangent':
+      if (params.mode === 'tangent') {
+        return {
+          problem: '接線 $\\mathrm{PA}$（接点 $\\mathrm{A}$）で $\\angle\\mathrm{APO}=32^\\circ$ のとき $\\angle\\mathrm{AOP}$',
+          steps: [
+            '円の接線と接点を通る半径は垂直なので $\\angle\\mathrm{OAP} = 90^\\circ$。',
+            '$\\angle\\mathrm{AOP} = 90^\\circ - 32^\\circ = 58^\\circ$',
+          ],
+          answer: '$58^\\circ$',
+        };
+      }
+      return {
+        problem: '円に内接する四角形 $\\mathrm{ABCD}$ で $\\angle\\mathrm{A}=75^\\circ$ のとき $\\angle\\mathrm{C}$',
+        steps: [
+          '円に内接する四角形の向かい合う角（対角）の和は $180^\\circ$ です。',
+          '$\\angle\\mathrm{C} = 180^\\circ - 75^\\circ = 105^\\circ$',
+        ],
+        answer: '$105^\\circ$',
+      };
+
     default:
       return {
         problem: 'このレベルの標準例題',

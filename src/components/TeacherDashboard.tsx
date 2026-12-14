@@ -21,7 +21,8 @@ interface TeacherDashboardProps {
     studentId: string,
     stepId: string,
     accuracyPercent: number,
-    comment?: string
+    comment?: string,
+    correctCount?: number
   ) => { passed: boolean };
   onAssignStep: (
     studentId: string,
@@ -144,7 +145,8 @@ export function TeacherDashboard({
       selectedStudent.id,
       currentSummary.id,
       accuracyPercent,
-      comment
+      comment,
+      correctCount
     );
     showToast(
       passed
@@ -312,7 +314,7 @@ export function TeacherDashboard({
                   {(
                     [
                       ['grading', '採点・ステップ設定'],
-                      ['history', '履歴・メモ'],
+                      ['history', `得点履歴・メモ (${selectedProgress.approvals.length})`],
                       ['variants', `類題バンク (${variantPool.length})`],
                     ] as const
                   ).map(([tabKey, label]) => (
@@ -573,118 +575,293 @@ export function TeacherDashboard({
                 </div>
               )}
 
-              {/* TAB 2: History & Notes */}
-              {activeTab === 'history' && (
-                <div className="mt-6 space-y-6">
-                  <div className="flex justify-end">
-                    <button
-                      type="button"
-                      onClick={handleExportLogs}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 px-3 py-1.5 text-xs font-semibold text-neutral-700 hover:bg-neutral-50"
-                    >
-                      <Download className="h-3.5 w-3.5" />
-                      <span>学習ログJSON出力</span>
-                    </button>
-                  </div>
+              {/* TAB 2: Per-Student Self-Study & Multi-Attempt Score History */}
+              {activeTab === 'history' && (() => {
+                const approvals = selectedProgress.approvals;
+                const selfStudyCount = approvals.filter((a) => a.mode === 'self-study').length;
+                const teacherCount = approvals.filter((a) => a.mode === 'teacher').length;
+                const avgAccuracy = approvals.length
+                  ? Math.round(
+                      approvals.reduce((sum, a) => sum + a.accuracyPercent, 0) /
+                        approvals.length
+                    )
+                  : null;
 
-                  <div>
-                    <h3 className="text-xs font-bold text-neutral-500">採点履歴</h3>
-                    {selectedProgress.approvals.length === 0 ? (
-                      <p className="mt-2 text-xs text-neutral-400">履歴はありません。</p>
-                    ) : (
-                      <div className="mt-2 divide-y divide-neutral-100 rounded-xl border border-neutral-200">
-                        {selectedProgress.approvals.map((app) => {
-                          const s = getStepSummary(app.stepId);
-                          return (
-                            <div
-                              key={app.id}
-                              className="flex items-center justify-between px-4 py-3 text-xs"
-                            >
-                              <div>
-                                <span className="font-semibold text-neutral-900">
-                                  {s.title}
-                                </span>
-                                <span className="ml-2 text-neutral-400">
-                                  {app.mode === 'self-study' ? '自習採点' : '教員採点'}
+                // Group attempts by stepId (chronological oldest -> newest inside each step)
+                const groupedMap = new Map<
+                  string,
+                  {
+                    stepId: string;
+                    attempts: typeof approvals;
+                    latestAt: string;
+                    everPassed: boolean;
+                  }
+                >();
+                for (const app of approvals) {
+                  const existing = groupedMap.get(app.stepId);
+                  if (existing) {
+                    existing.attempts.push(app);
+                    if (app.passed) existing.everPassed = true;
+                  } else {
+                    groupedMap.set(app.stepId, {
+                      stepId: app.stepId,
+                      attempts: [app],
+                      latestAt: app.approvedAt,
+                      everPassed: app.passed,
+                    });
+                  }
+                }
+                const stepGroups = Array.from(groupedMap.values()).map((g) => ({
+                  ...g,
+                  chronological: [...g.attempts].reverse(),
+                }));
+                const repeatedLevelCount = stepGroups.filter(
+                  (g) => g.chronological.length >= 2
+                ).length;
+
+                return (
+                  <div className="mt-6 space-y-6">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex flex-wrap gap-2 text-xs">
+                        <span className="rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-1.5 font-semibold text-neutral-700">
+                          自習提出 <strong className="text-neutral-900">{selfStudyCount}</strong> 回
+                        </span>
+                        <span className="rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-1.5 font-semibold text-neutral-700">
+                          対面採点 <strong className="text-neutral-900">{teacherCount}</strong> 回
+                        </span>
+                        <span className="rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-1.5 font-semibold text-amber-900">
+                          複数回繰り返したレベル{' '}
+                          <strong>{repeatedLevelCount}</strong> 件
+                        </span>
+                        {avgAccuracy !== null && (
+                          <span className="rounded-lg border border-teal-200 bg-teal-50/70 px-3 py-1.5 font-semibold text-teal-900">
+                            平均正答率 <strong>{avgAccuracy}%</strong>
+                          </span>
+                        )}
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={handleExportLogs}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 px-3 py-1.5 text-xs font-semibold text-neutral-700 hover:bg-neutral-50"
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                        <span>学習ログJSON出力</span>
+                      </button>
+                    </div>
+
+                    {/* Level-by-Level Repetition & Score Progression */}
+                    <div>
+                      <h3 className="text-xs font-bold text-neutral-700">
+                        レベル別 得点・繰り返し挑戦の記録
+                      </h3>
+                      {stepGroups.length === 0 ? (
+                        <p className="mt-2 text-xs text-neutral-400">
+                          まだ提出記録はありません。生徒が自習で提出するか、教員が採点すると自動で記録されます。
+                        </p>
+                      ) : (
+                        <div className="mt-2 divide-y divide-neutral-100 rounded-xl border border-neutral-200">
+                          {stepGroups.map((group) => {
+                            const s = getStepSummary(group.stepId);
+                            const count = group.chronological.length;
+                            return (
+                              <div key={group.stepId} className="space-y-2 px-4 py-3.5 text-xs">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span className="rounded bg-neutral-100 px-1.5 py-0.5 font-mono text-[11px] font-bold text-neutral-600">
+                                      Lv.{s.index + 1}
+                                    </span>
+                                    <span className="font-bold text-neutral-900">
+                                      {s.stage}・{s.title}
+                                    </span>
+                                    <span
+                                      className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                                        count >= 2
+                                          ? 'bg-amber-100 text-amber-900'
+                                          : 'bg-neutral-100 text-neutral-600'
+                                      }`}
+                                    >
+                                      {count}回挑戦
+                                    </span>
+                                  </div>
+                                  <span
+                                    className={`text-[11px] font-bold ${
+                                      group.everPassed ? 'text-emerald-700' : 'text-amber-700'
+                                    }`}
+                                  >
+                                    {group.everPassed ? '合格済' : '再挑戦中'}
+                                  </span>
+                                </div>
+
+                                {/* Score progression pills (1回目 → 2回目 → 3回目...) */}
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  {group.chronological.map((att, idx) => (
+                                    <div key={att.id} className="flex items-center gap-1.5">
+                                      {idx > 0 && (
+                                        <span className="text-neutral-300">→</span>
+                                      )}
+                                      <span
+                                        className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold ${
+                                          att.passed
+                                            ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                                            : 'border-amber-200 bg-amber-50 text-amber-900'
+                                        }`}
+                                      >
+                                        <span className="text-[10px] opacity-75">
+                                          {idx + 1}回目
+                                        </span>
+                                        <span>
+                                          {att.correctCount !== undefined && att.totalCount
+                                            ? `${att.correctCount}/${att.totalCount}問`
+                                            : ''}
+                                        </span>
+                                        <strong>{att.accuracyPercent}%</strong>
+                                        <span className="text-[10px] opacity-70">
+                                          ({att.mode === 'self-study' ? '自習' : '対面'})
+                                        </span>
+                                      </span>
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Full Chronological Attempt Log */}
+                    <div>
+                      <h3 className="text-xs font-bold text-neutral-500">
+                        全提出の詳細履歴（新しい順）
+                      </h3>
+                      {approvals.length === 0 ? (
+                        <p className="mt-2 text-xs text-neutral-400">履歴はありません。</p>
+                      ) : (
+                        <div className="mt-2 divide-y divide-neutral-100 rounded-xl border border-neutral-200">
+                          {approvals.map((app) => {
+                            const s = getStepSummary(app.stepId);
+                            const dateText = new Date(app.approvedAt).toLocaleString('ja-JP', {
+                              month: 'numeric',
+                              day: 'numeric',
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            });
+                            return (
+                              <div
+                                key={app.id}
+                                className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-xs"
+                              >
+                                <div className="min-w-0">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span className="font-mono text-[11px] text-neutral-400">
+                                      {dateText}
+                                    </span>
+                                    <span className="font-semibold text-neutral-900">
+                                      Lv.{s.index + 1} {s.title}
+                                    </span>
+                                    <span
+                                      className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                                        app.mode === 'self-study'
+                                          ? 'bg-teal-50 text-teal-800'
+                                          : 'bg-neutral-100 text-neutral-700'
+                                      }`}
+                                    >
+                                      {app.mode === 'self-study' ? '自習提出' : '教員採点'}
+                                    </span>
+                                    {app.variantId && (
+                                      <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
+                                        類題 #{app.variantId.split('-v')[1] || '1'}
+                                      </span>
+                                    )}
+                                  </div>
+                                  {app.comment && (
+                                    <p className="mt-1 text-[11px] text-neutral-500">
+                                      コメント: {app.comment}
+                                    </p>
+                                  )}
+                                </div>
+                                <span
+                                  className={`shrink-0 font-bold ${
+                                    app.passed ? 'text-emerald-700' : 'text-amber-700'
+                                  }`}
+                                >
+                                  {app.passed ? '合格' : '再挑戦'}{' '}
+                                  {app.correctCount !== undefined && app.totalCount
+                                    ? `${app.correctCount}/${app.totalCount}問（${app.accuracyPercent}%）`
+                                    : `${app.accuracyPercent}%`}
                                 </span>
                               </div>
-                              <span
-                                className={`font-bold ${
-                                  app.passed ? 'text-emerald-700' : 'text-amber-700'
-                                }`}
-                              >
-                                {app.passed ? '合格' : '再挑戦'} {app.accuracyPercent}%
-                              </span>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
 
-                  <div>
-                    <h3 className="text-xs font-bold text-neutral-500">
-                      戻り学習の相関・効果ログ（週次アップデート用データ）
-                    </h3>
-                    {(selectedProgress.remediationOutcomes?.length ?? 0) === 0 ? (
-                      <p className="mt-2 text-xs text-neutral-400">
-                        まだ戻り学習の効果測定データはありません（戻り学習後に元の単元へ再挑戦すると自動記録されます）。
-                      </p>
-                    ) : (
-                      <div className="mt-2 divide-y divide-neutral-100 rounded-xl border border-neutral-200">
-                        {selectedProgress.remediationOutcomes?.map((rec) => {
-                          const targetS = getStepSummary(rec.targetStepId);
-                          const remS = getStepSummary(rec.remediationStepId);
-                          return (
-                            <div
-                              key={rec.id}
-                              className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-xs"
-                            >
-                              <div>
-                                <span className="font-semibold text-neutral-900">
-                                  {targetS.title}
+                    <div>
+                      <h3 className="text-xs font-bold text-neutral-500">
+                        戻り学習の相関・効果ログ（週次アップデート用データ）
+                      </h3>
+                      {(selectedProgress.remediationOutcomes?.length ?? 0) === 0 ? (
+                        <p className="mt-2 text-xs text-neutral-400">
+                          まだ戻り学習の効果測定データはありません（戻り学習後に元の単元へ再挑戦すると自動記録されます）。
+                        </p>
+                      ) : (
+                        <div className="mt-2 divide-y divide-neutral-100 rounded-xl border border-neutral-200">
+                          {selectedProgress.remediationOutcomes?.map((rec) => {
+                            const targetS = getStepSummary(rec.targetStepId);
+                            const remS = getStepSummary(rec.remediationStepId);
+                            return (
+                              <div
+                                key={rec.id}
+                                className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-xs"
+                              >
+                                <div>
+                                  <span className="font-semibold text-neutral-900">
+                                    {targetS.title}
+                                  </span>
+                                  <span className="mx-1.5 text-neutral-400">←</span>
+                                  <span className="text-neutral-600">{remS.title}</span>
+                                </div>
+                                <span
+                                  className={`font-bold ${
+                                    rec.passedAfter ? 'text-emerald-700' : 'text-amber-700'
+                                  }`}
+                                >
+                                  {rec.accuracyBefore}% → {rec.accuracyAfter}%（
+                                  {rec.accuracyGain >= 0 ? `+${rec.accuracyGain}` : rec.accuracyGain}%・
+                                  {rec.passedAfter ? '回復合格' : '再検討要'}）
                                 </span>
-                                <span className="mx-1.5 text-neutral-400">←</span>
-                                <span className="text-neutral-600">{remS.title}</span>
                               </div>
-                              <span
-                                className={`font-bold ${
-                                  rec.passedAfter ? 'text-emerald-700' : 'text-amber-700'
-                                }`}
-                              >
-                                {rec.accuracyBefore}% → {rec.accuracyAfter}%（
-                                {rec.accuracyGain >= 0 ? `+${rec.accuracyGain}` : rec.accuracyGain}%・
-                                {rec.passedAfter ? '回復合格' : '再検討要'}）
-                              </span>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
 
-                  <div>
-                    <h3 className="text-xs font-bold text-neutral-500">質問・つまずきメモ</h3>
-                    {selectedProgress.confusionNotes.length === 0 ? (
-                      <p className="mt-2 text-xs text-neutral-400">メモはありません。</p>
-                    ) : (
-                      <div className="mt-2 space-y-2">
-                        {selectedProgress.confusionNotes.map((n) => (
-                          <div
-                            key={n.id}
-                            className="rounded-xl border border-neutral-200 bg-neutral-50 px-4 py-2.5 text-xs text-neutral-700"
-                          >
-                            <span className="mr-2 font-mono text-[11px] text-neutral-400">
-                              {n.stepId}
-                            </span>
-                            {n.text}
-                          </div>
-                        ))}
-                      </div>
-                    )}
+                    <div>
+                      <h3 className="text-xs font-bold text-neutral-500">質問・つまずきメモ</h3>
+                      {selectedProgress.confusionNotes.length === 0 ? (
+                        <p className="mt-2 text-xs text-neutral-400">メモはありません。</p>
+                      ) : (
+                        <div className="mt-2 space-y-2">
+                          {selectedProgress.confusionNotes.map((n) => (
+                            <div
+                              key={n.id}
+                              className="rounded-xl border border-neutral-200 bg-neutral-50 px-4 py-2.5 text-xs text-neutral-700"
+                            >
+                              <span className="mr-2 font-mono text-[11px] text-neutral-400">
+                                {n.stepId}
+                              </span>
+                              {n.text}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
                   </div>
-                </div>
-              )}
+                );
+              })()}
 
               {/* TAB 3: Shared Variant Bank */}
               {activeTab === 'variants' && (

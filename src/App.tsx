@@ -307,12 +307,17 @@ export default function App() {
           students={students}
           progressStore={progressStore}
           variantPool={variantPool}
-          onApproveStep={(studentId, stepId, accuracyPercent, comment) => {
+          onApproveStep={(studentId, stepId, accuracyPercent, comment, correctCount) => {
             const totalCount = getStepSummary(stepId).questionCount;
+            const resolvedCorrect =
+              correctCount !== undefined
+                ? correctCount
+                : Math.round((accuracyPercent / 100) * totalCount);
             const result = submitStepAttempt(progressStore, {
               studentId,
               stepId,
               accuracyPercent,
+              correctCount: resolvedCorrect,
               totalCount,
               mode: 'teacher',
               approvedBy: user.name,

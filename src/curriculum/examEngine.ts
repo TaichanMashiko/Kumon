@@ -46,6 +46,182 @@ export function generateExamProblem(
   params: Record<string, number | string | boolean | number[]> = {}
 ): GeneratedProblem | null {
   switch (template) {
+    // ===== 中学校 図形（高校 数学A：チェバ・メネラウス・方べき・円周角の土台） =====
+    case 'jh2_angles': {
+      const mode = (params.mode as string) || 'parallel';
+      if (mode === 'ext_angle') {
+        const a = randInt(rng, 25, 75);
+        const b = randInt(rng, 30, 80);
+        return {
+          prompt: `$\\triangle\\mathrm{ABC}$ で $\\angle\\mathrm{A} = ${a}^\\circ, \\ \\angle\\mathrm{B} = ${b}^\\circ$ のとき、頂点 $\\mathrm{C}$ における外角の大きさを求めよ。`,
+          answer: `外角 $=$ 隣り合わない2つの内角の和より $${a}^\\circ + ${b}^\\circ = ${a + b}^\\circ$`,
+        };
+      }
+      if (mode === 'poly') {
+        const n = randInt(rng, 5, 9);
+        const sum = (n - 2) * 180;
+        return {
+          prompt: `$${n}$ 角形の内角の和を求めよ。`,
+          answer: `$180^\\circ \\times (${n} - 2) = ${sum}^\\circ$`,
+        };
+      }
+      const ang = randInt(rng, 35, 145);
+      const isSameSide = rng() > 0.5;
+      if (isSameSide) {
+        return {
+          prompt: `2直線 $l \\parallel m$ に直線 $n$ が交わっている。同側内角の片方が $${ang}^\\circ$ のとき、もう片方の角 $x$ を求めよ。`,
+          answer: `$180^\\circ - ${ang}^\\circ = ${180 - ang}^\\circ$`,
+        };
+      }
+      return {
+        prompt: `2直線 $l \\parallel m$ に直線 $n$ が交わっている。ある角が $${ang}^\\circ$ のとき、その錯角（または同位角）$x$ の大きさを求めよ。`,
+        answer: `平行線の錯角・同位角は等しいので $${ang}^\\circ$`,
+      };
+    }
+
+    case 'jh2_tri_quad': {
+      const mode = (params.mode as string) || 'isosceles';
+      if (mode === 'parallelogram') {
+        const a = randInt(rng, 50, 125);
+        const askAdjacent = rng() > 0.5;
+        if (askAdjacent) {
+          return {
+            prompt: `平行四辺形 $\\mathrm{ABCD}$ で $\\angle\\mathrm{A} = ${a}^\\circ$ のとき、隣り合う角 $\\angle\\mathrm{B}$ の大きさを求めよ。`,
+            answer: `$180^\\circ - ${a}^\\circ = ${180 - a}^\\circ$`,
+          };
+        }
+        return {
+          prompt: `平行四辺形 $\\mathrm{ABCD}$ で $\\angle\\mathrm{A} = ${a}^\\circ$ のとき、向かい合う角 $\\angle\\mathrm{C}$ の大きさを求めよ。`,
+          answer: `平行四辺形の対角は等しいので $${a}^\\circ$`,
+        };
+      }
+      const askBase = rng() > 0.5;
+      if (askBase) {
+        const top = randInt(rng, 20, 70) * 2;
+        return {
+          prompt: `$\\mathrm{AB} = \\mathrm{AC}$ の二等辺三角形 $\\mathrm{ABC}$ で頂角 $\\angle\\mathrm{A} = ${top}^\\circ$ のとき、底角 $\\angle\\mathrm{B}$ を求めよ。`,
+          answer: `$(180^\\circ - ${top}^\\circ) \\div 2 = ${(180 - top) / 2}^\\circ$`,
+        };
+      }
+      const base = randInt(rng, 35, 78);
+      return {
+        prompt: `$\\mathrm{AB} = \\mathrm{AC}$ の二等辺三角形 $\\mathrm{ABC}$ で底角 $\\angle\\mathrm{B} = ${base}^\\circ$ のとき、頂角 $\\angle\\mathrm{A}$ を求めよ。`,
+        answer: `$180^\\circ - 2 \\times ${base}^\\circ = ${180 - 2 * base}^\\circ$`,
+      };
+    }
+
+    case 'jh3_similarity': {
+      const mode = (params.mode as string) || 'length';
+      if (mode === 'area') {
+        const m = randInt(rng, 2, 5);
+        const n = m + randInt(rng, 1, 3);
+        const g = gcd(m, n);
+        const rm = m / g;
+        const rn = n / g;
+        const s1 = rm * rm * randInt(rng, 2, 4);
+        const s2 = (s1 / (rm * rm)) * rn * rn;
+        return {
+          prompt: `相似比が $${rm} : ${rn}$ である2つの相似な図形がある。小さい方の面積が $${s1}\\,\\text{cm}^2$ のとき、大きい方の面積を求めよ。`,
+          answer: `面積比は $${rm}^2 : ${rn}^2 = ${rm * rm} : ${rn * rn}$ より $${s2}\\,\\text{cm}^2$`,
+        };
+      }
+      const a = randInt(rng, 2, 5);
+      const b = randInt(rng, 3, 7);
+      const k = randInt(rng, 2, 4);
+      return {
+        prompt: `$\\triangle\\mathrm{ABC} \\sim \\triangle\\mathrm{DEF}$ で、$\\mathrm{AB} = ${a}, \\ \\mathrm{DE} = ${a * k}, \\ \\mathrm{BC} = ${b}$ のとき、対応する辺 $\\mathrm{EF}$ の長さを求めよ。`,
+        answer: `相似比 $1 : ${k}$ より $\\mathrm{EF} = ${b} \\times ${k} = ${b * k}$`,
+      };
+    }
+
+    case 'jh3_parallel_ratio': {
+      const mode = (params.mode as string) || 'tri_ratio';
+      if (mode === 'midpoint') {
+        const bc = randInt(rng, 3, 12) * 2;
+        return {
+          prompt: `$\\triangle\\mathrm{ABC}$ で辺 $\\mathrm{AB, AC}$ の中点をそれぞれ $\\mathrm{M, N}$ とする。$\\mathrm{BC} = ${bc}\\,\\text{cm}$ のとき、$\\mathrm{MN}$ の長さを求めよ。`,
+          answer: `中点連結定理より $\\mathrm{MN} = \\frac{1}{2}\\mathrm{BC} = ${bc / 2}\\,\\text{cm}$`,
+        };
+      }
+      if (mode === 'parallel_lines') {
+        const a = randInt(rng, 2, 5);
+        const b = randInt(rng, 3, 7);
+        const k = randInt(rng, 2, 4);
+        return {
+          prompt: `3本の平行線 $l \\parallel m \\parallel n$ に2直線が交わり、左の線分の長さが上から $${a}, \\ ${b}$、右の上側の長さが $${a * k}$ のとき、右の下側の長さ $x$ を求めよ。`,
+          answer: `$${a} : ${b} = ${a * k} : x$ より $x = ${b * k}$`,
+        };
+      }
+      const ad = randInt(rng, 2, 5);
+      const db = randInt(rng, 2, 6);
+      const k = randInt(rng, 2, 4);
+      const askBase = rng() > 0.5;
+      if (askBase) {
+        return {
+          prompt: `$\\triangle\\mathrm{ABC}$ の辺 $\\mathrm{AB, AC}$ 上の点 $\\mathrm{D, E}$ が $\\mathrm{DE} \\parallel \\mathrm{BC}$ を満たす。$\\mathrm{AD} = ${ad}, \\ \\mathrm{DB} = ${db}, \\ \\mathrm{DE} = ${ad * k}$ のとき、$\\mathrm{BC}$ を求めよ。`,
+          answer: `$\\mathrm{AD} : \\mathrm{AB} = \\mathrm{DE} : \\mathrm{BC}$ すなわち $${ad} : ${ad + db} = ${ad * k} : \\mathrm{BC}$ より $\\mathrm{BC} = ${(ad + db) * k}$`,
+        };
+      }
+      return {
+        prompt: `$\\triangle\\mathrm{ABC}$ の辺 $\\mathrm{AB, AC}$ 上の点 $\\mathrm{D, E}$ が $\\mathrm{DE} \\parallel \\mathrm{BC}$ を満たす。$\\mathrm{AD} = ${ad}, \\ \\mathrm{DB} = ${db}, \\ \\mathrm{AE} = ${ad * k}$ のとき、$\\mathrm{EC}$ を求めよ。`,
+        answer: `$\\mathrm{AD} : \\mathrm{DB} = \\mathrm{AE} : \\mathrm{EC}$ より $\\mathrm{EC} = ${db * k}$`,
+      };
+    }
+
+    case 'jh3_inscribed_angle': {
+      const mode = (params.mode as string) || 'basic';
+      if (mode === 'semicircle') {
+        const a = randInt(rng, 22, 68);
+        return {
+          prompt: `線分 $\\mathrm{AB}$ を直径とする円周上に点 $\\mathrm{P}$ がある。$\\angle\\mathrm{PAB} = ${a}^\\circ$ のとき、$\\angle\\mathrm{PBA}$ の大きさを求めよ。`,
+          answer: `半円の弧に対する円周角 $\\angle\\mathrm{APB} = 90^\\circ$ より $90^\\circ - ${a}^\\circ = ${90 - a}^\\circ$`,
+        };
+      }
+      if (mode === 'same_arc') {
+        const a = randInt(rng, 25, 55);
+        const b = randInt(rng, 25, 55);
+        return {
+          prompt: `円周上に4点 $\\mathrm{A, B, C, D}$ がこの順にあり、弦 $\\mathrm{AC, BD}$ の交点を $\\mathrm{P}$ とする。$\\angle\\mathrm{ABD} = ${a}^\\circ, \\ \\angle\\mathrm{BAC} = ${b}^\\circ$ のとき、$\\angle\\mathrm{ACD}$ と $\\angle\\mathrm{APD}$ を求めよ。`,
+          answer: `同じ弧 $\\mathrm{AD}$ の円周角より $\\angle\\mathrm{ACD} = ${a}^\\circ$、$\\triangle\\mathrm{APB}$ の外角より $\\angle\\mathrm{APD} = ${a + b}^\\circ$`,
+        };
+      }
+      const askCenter = rng() > 0.5;
+      const inscribed = randInt(rng, 22, 74);
+      if (askCenter) {
+        return {
+          prompt: `円 $\\mathrm{O}$ で弧 $\\mathrm{AB}$ に対する円周角 $\\angle\\mathrm{APB} = ${inscribed}^\\circ$ のとき、同じ弧に対する中心角 $\\angle\\mathrm{AOB}$ を求めよ。`,
+          answer: `中心角 $= 2 \\times$ 円周角より $2 \\times ${inscribed}^\\circ = ${inscribed * 2}^\\circ$`,
+        };
+      }
+      return {
+        prompt: `円 $\\mathrm{O}$ で弧 $\\mathrm{AB}$ に対する中心角 $\\angle\\mathrm{AOB} = ${inscribed * 2}^\\circ$ のとき、同じ弧に対する円周角 $\\angle\\mathrm{APB}$ を求めよ。`,
+        answer: `円周角 $= \\frac{1}{2} \\times$ 中心角より $${inscribed * 2}^\\circ \\div 2 = ${inscribed}^\\circ$`,
+      };
+    }
+
+    case 'jh3_circle_quad_tangent': {
+      const mode = (params.mode as string) || 'quad';
+      if (mode === 'tangent') {
+        const a = randInt(rng, 24, 65);
+        return {
+          prompt: `円 $\\mathrm{O}$ の外部の点 $\\mathrm{P}$ から接線 $\\mathrm{PA}$ を引き、接点を $\\mathrm{A}$ とする。$\\angle\\mathrm{APO} = ${a}^\\circ$ のとき、$\\angle\\mathrm{AOP}$ の大きさを求めよ。`,
+          answer: `半径と接線は垂直（$\\angle\\mathrm{OAP} = 90^\\circ$）より $90^\\circ - ${a}^\\circ = ${90 - a}^\\circ$`,
+        };
+      }
+      const a = randInt(rng, 55, 130);
+      const askExt = rng() > 0.5;
+      if (askExt) {
+        return {
+          prompt: `円に内接する四角形 $\\mathrm{ABCD}$ で $\\angle\\mathrm{A} = ${a}^\\circ$ のとき、頂点 $\\mathrm{C}$ における外角の大きさを求めよ。`,
+          answer: `円に内接する四角形の外角は内対角に等しいので $${a}^\\circ$`,
+        };
+      }
+      return {
+        prompt: `円に内接する四角形 $\\mathrm{ABCD}$ で $\\angle\\mathrm{A} = ${a}^\\circ$ のとき、向かい合う角 $\\angle\\mathrm{C}$ の大きさを求めよ。`,
+        answer: `対角の和 $= 180^\\circ$ より $180^\\circ - ${a}^\\circ = ${180 - a}^\\circ$`,
+      };
+    }
+
     // ===== 数学Ⅰ =====
     case 'hs1_symmetric': {
       const s = randNonZero(rng, 2, 7);
