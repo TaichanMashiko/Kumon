@@ -385,6 +385,7 @@ async function main() {
 3. \`edits\` の \`target\` は既存ファイル内の**完全一致する一意の文字列**にすること（省略記号 \`...\` は絶対禁止）。
 4. すでに修正済みで変更不要な場合や、報告内容が曖昧・再現不能でコード修正すべきでない場合は \`"canFix": false\` を返すこと。
 5. すべてのUI文言は自然な日本語にすること。数式は KaTeX 記法（\`$...$\`）を守り、\`src/index.css\` に \`.math-markdown svg\` のような KaTeX の内部SVGを壊すルールを書かないこと。
+6. TypeScript/JavaScript のテンプレートリテラル内の \`\${...}\` や波括弧 \`{\` \`}\`、エスケープ \`\\\\\` を絶対に壊さないこと。必要最小限の数行だけを変更する安全なパッチにすること。
 
 【生徒からの報告】
 - カテゴリ: ${report.category}
@@ -414,7 +415,7 @@ ${fileBundle}
 }`;
 
   let lastFeedback = '';
-  const MAX_ATTEMPTS = 3;
+  const MAX_ATTEMPTS = 4;
 
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
     console.log(`[auto-fix] Attempt ${attempt}/${MAX_ATTEMPTS}...`);

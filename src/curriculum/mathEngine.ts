@@ -1041,13 +1041,16 @@ function generateWorksheetProblems(
   const rng = createRng(`${spec.id}::v${variantNumber}::salt${variantNumber * 997}`);
   const problems: GeneratedProblem[] = [];
   const usageCount = new Map<string, number>();
+  const answerCount = new Map<string, number>();
 
   for (let i = 0; i < spec.questionCount; i += 1) {
     const prevPrompt = problems[problems.length - 1]?.prompt;
+    const prevAnswer = problems[problems.length - 1]?.answer;
+    const prev2Answer = problems[problems.length - 2]?.answer;
     let bestProb: GeneratedProblem | null = null;
     let bestScore = Infinity;
 
-    for (let retry = 0; retry < 50; retry += 1) {
+    for (let retry = 0; retry < 60; retry += 1) {
       const candidate = generateSingleProblem(
         rng,
         spec.template,
@@ -1055,10 +1058,20 @@ function generateWorksheetProblems(
         i + retry * 3 + variantNumber * 17
       );
       const used = usageCount.get(candidate.prompt) ?? 0;
+      const ansUsed = answerCount.get(candidate.answer) ?? 0;
       const inExclude = excludePrompts.has(candidate.prompt) ? 1 : 0;
-      const isAdjacent = candidate.prompt === prevPrompt ? 1 : 0;
-      // スコアが小さいほど良い: 隣接重複を強く回避 > 今回の重複を回避 > 前回(v0/直前類題)と被らない
-      const score = isAdjacent * 10000 + used * 200 + inExclude * 50;
+      const isAdjacentPrompt = candidate.prompt === prevPrompt ? 1 : 0;
+      const isAdjacentAnswer = candidate.answer === prevAnswer ? 1 : 0;
+      const isNearAnswer = candidate.answer === prev2Answer ? 1 : 0;
+      // スコアが小さいほど良い:
+      // 同一問題の連続を最優先回避 > 同一答えの連続回避 > 問題重複回避 > 前回(v0)回避 > 答えの偏り回避
+      const score =
+        isAdjacentPrompt * 10000 +
+        isAdjacentAnswer * 800 +
+        used * 200 +
+        inExclude * 60 +
+        isNearAnswer * 25 +
+        ansUsed * 15;
 
       if (score < bestScore) {
         bestScore = score;
@@ -1082,18 +1095,24 @@ function generateWorksheetProblems(
         const pUsed = usageCount.get(bestTransformed.prompt) ?? 0;
         const tEx = excludePrompts.has(transformed.prompt) ? 1 : 0;
         const pEx = excludePrompts.has(bestTransformed.prompt) ? 1 : 0;
+        const tSameAns = transformed.answer === prevAnswer ? 1 : 0;
+        const pSameAns = bestTransformed.answer === prevAnswer ? 1 : 0;
         if (
           transformed.prompt !== prevPrompt &&
-          (tEx < pEx || (tEx === pEx && tUsed < pUsed) || (tEx === 0 && tUsed === 0))
+          (tEx < pEx ||
+            (tEx === pEx && tSameAns < pSameAns) ||
+            (tEx === pEx && tSameAns === pSameAns && tUsed < pUsed) ||
+            (tEx === 0 && tUsed === 0 && tSameAns === 0))
         ) {
           bestTransformed = transformed;
-          if (tEx === 0 && tUsed === 0) break;
+          if (tEx === 0 && tUsed === 0 && tSameAns === 0) break;
         }
       }
       prob = bestTransformed;
     }
 
     usageCount.set(prob.prompt, (usageCount.get(prob.prompt) ?? 0) + 1);
+    answerCount.set(prob.answer, (answerCount.get(prob.answer) ?? 0) + 1);
     problems.push(prob);
   }
 
