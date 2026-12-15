@@ -70,7 +70,7 @@ export async function saveAppFeedbackToFirestore(
 export function createDefaultStudentProgress(studentId: string): StudentProgress {
   return {
     studentId,
-    selfStudyEnabled: false,
+    selfStudyEnabled: true,
     passThresholdPercent: DEFAULT_PASS_THRESHOLD,
     completedStepIds: [],
     currentStepId: 'E1-ADD1-001',

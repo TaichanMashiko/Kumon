@@ -42,7 +42,7 @@ rules_version = '2';
 //     Document ID: Student Firebase Auth UID (matches `studentId` field)
 //     Fields:
 //       - studentId: string (required, immutable, == studentId, 1..128 chars)
-//       - selfStudyEnabled: bool (required; false on student create, teacher-only to change)
+//       - selfStudyEnabled: bool (required; true on student create, teacher-only to change)
 //       - passThresholdPercent: int (required, 50..100; 90 on student create, teacher-only to change)
 //       - completedStepIds: list (required, <= 1000 items)
 //       - currentStepId: string (required, 1..64 chars)
@@ -593,7 +593,7 @@ service cloud.firestore {
     }
 
     // Student learning progress
-    // Owner can read/write their own progress (cannot self-enable selfStudyEnabled or lower passThresholdPercent);
+    // Owner can read/write their own progress (initialized with selfStudyEnabled == true and passThresholdPercent == 90; cannot toggle selfStudyEnabled or change passThresholdPercent after create);
     // verified teachers have full read/write access to manage student progress.
     match /kumon_student_progress/{studentId} {
       allow read: if isKumonOwner(studentId) || isKumonTeacher();
@@ -603,7 +603,7 @@ service cloud.firestore {
           isKumonTeacher() ||
           (
             isKumonOwner(studentId)
-            && incoming().selfStudyEnabled == false
+            && incoming().selfStudyEnabled == true
             && incoming().passThresholdPercent == 90
           )
         );
