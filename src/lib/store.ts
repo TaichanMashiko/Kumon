@@ -185,6 +185,24 @@ export function toggleStudentSelfStudy(
   return updated;
 }
 
+export function toggleStudentFreeSelect(
+  store: ProgressMap,
+  studentId: string,
+  enabled: boolean
+): ProgressMap {
+  const current = store[studentId];
+  if (!current) return store;
+  const updated: ProgressMap = {
+    ...store,
+    [studentId]: {
+      ...current,
+      freeSelectEnabled: enabled,
+    },
+  };
+  saveProgressStore(updated);
+  return updated;
+}
+
 export function updateStudentPassThreshold(
   store: ProgressMap,
   studentId: string,

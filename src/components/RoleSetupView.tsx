@@ -36,14 +36,29 @@ const GRADE_OPTIONS = [
 const CLASS_NUMBERS = Array.from({ length: 12 }, (_, i) => i + 1);
 const STUDENT_NUMBERS = Array.from({ length: 45 }, (_, i) => i + 1);
 
+function splitInitialJapaneseName(raw: string): [string, string] {
+  const cleaned = raw.trim().replace(/\u3000/g, ' ');
+  // 英語・ローマ字のGoogle表示名やスペース無しの文字列は空にして漢字「姓・名」で統一入力させる
+  if (!/[\u3040-\u30FF\u4E00-\u9FFF]/.test(cleaned)) {
+    return ['', ''];
+  }
+  const parts = cleaned.split(/\s+/).filter(Boolean);
+  if (parts.length === 2) {
+    return [parts[0], parts[1]];
+  }
+  return ['', ''];
+}
+
 export function RoleSetupView({
   name,
   email,
   onComplete,
   onCancel,
 }: RoleSetupViewProps) {
+  const [initLast, initFirst] = splitInitialJapaneseName(name);
   const [role, setRole] = useState<UserRole>('student');
-  const [displayName, setDisplayName] = useState(name);
+  const [lastName, setLastName] = useState(initLast);
+  const [firstName, setFirstName] = useState(initFirst);
   const [grade, setGrade] = useState('高校1年');
   const [classNumber, setClassNumber] = useState<number>(1);
   const [studentNumber, setStudentNumber] = useState<number>(1);
@@ -56,10 +71,13 @@ export function RoleSetupView({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!displayName.trim()) {
-      setError('お名前を入力してください。');
+    const cleanLast = lastName.replace(/[\s\u3000]+/g, '');
+    const cleanFirst = firstName.replace(/[\s\u3000]+/g, '');
+    if (!cleanLast || !cleanFirst) {
+      setError('「姓（苗字）」と「名（下の名前）」をそれぞれ入力してください。');
       return;
     }
+    const unifiedFullName = `${cleanLast} ${cleanFirst}`;
     if (role === 'teacher' && requiredPasscode && passcode.trim() !== requiredPasscode) {
       setError('教員パスコードが正しくありません。');
       return;
@@ -71,7 +89,7 @@ export function RoleSetupView({
       if (role === 'student') {
         await onComplete({
           role: 'student',
-          displayName: displayName.trim(),
+          displayName: unifiedFullName,
           classLabel: `${grade} ${classNumber}組 ${studentNumber}番`,
           grade,
           classNumber,
@@ -80,7 +98,7 @@ export function RoleSetupView({
       } else {
         await onComplete({
           role: 'teacher',
-          displayName: displayName.trim(),
+          displayName: unifiedFullName,
           classLabel: teacherDept.trim() || '数学科',
         });
       }
@@ -133,16 +151,37 @@ export function RoleSetupView({
             </button>
           </div>
 
-          {/* Display Name */}
+          {/* Unified Last Name / First Name Fields */}
           <div>
-            <label className="block text-xs font-semibold text-slate-700">お名前</label>
-            <input
-              type="text"
-              value={displayName}
-              onChange={(e) => setDisplayName(e.target.value)}
-              placeholder="例：山田 太郎"
-              className="mt-1.5 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 focus:border-teal-700 focus:outline-none"
-            />
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700">
+                  姓（苗字）
+                </label>
+                <input
+                  type="text"
+                  value={lastName}
+                  onChange={(e) => setLastName(e.target.value)}
+                  placeholder="例：山田"
+                  className="mt-1.5 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 focus:border-teal-700 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700">
+                  名（下の名前）
+                </label>
+                <input
+                  type="text"
+                  value={firstName}
+                  onChange={(e) => setFirstName(e.target.value)}
+                  placeholder="例：太郎"
+                  className="mt-1.5 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 focus:border-teal-700 focus:outline-none"
+                />
+              </div>
+            </div>
+            <p className="mt-1.5 text-[11px] text-slate-400">
+              ※ 漢字で「姓」と「名」を分けて入力してください（自動で「姓 名」形式に統一されます）
+            </p>
           </div>
 
           {/* Student: Grade / Class / Attendance Number Dropdowns */}

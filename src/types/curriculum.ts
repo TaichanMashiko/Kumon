@@ -139,6 +139,8 @@ export interface RemediationOutcomeRecord {
 export interface StudentProgress {
   studentId: string;
   selfStudyEnabled: boolean;
+  /** レベル自由選択モード（デフォルトOFF：教員がONにした生徒のみ全レベルを自由に選択可） */
+  freeSelectEnabled?: boolean;
   passThresholdPercent: number; // default 90 (self-study enforces >= 90)
   completedStepIds: string[];
   currentStepId: string;

@@ -34,6 +34,7 @@ import {
   resetProgressStore,
   setActiveVariantForStep,
   submitStepAttempt,
+  toggleStudentFreeSelect,
   toggleStudentSelfStudy,
   updateStudentPassThreshold,
   type ProgressMap,
@@ -348,6 +349,21 @@ export default function App() {
             let next = progressStore;
             for (const stu of students) {
               next = toggleStudentSelfStudy(next, stu.id, enabled);
+              persistIfFirebase(next[stu.id]);
+            }
+            setProgressStore(next);
+          }}
+          onToggleFreeSelect={(studentId, enabled) => {
+            setProgressStore((prev) => {
+              const next = toggleStudentFreeSelect(prev, studentId, enabled);
+              persistIfFirebase(next[studentId]);
+              return next;
+            });
+          }}
+          onBulkToggleFreeSelect={(enabled) => {
+            let next = progressStore;
+            for (const stu of students) {
+              next = toggleStudentFreeSelect(next, stu.id, enabled);
               persistIfFirebase(next[stu.id]);
             }
             setProgressStore(next);

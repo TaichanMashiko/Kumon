@@ -31,6 +31,8 @@ interface TeacherDashboardProps {
   ) => void;
   onToggleSelfStudy: (studentId: string, enabled: boolean) => void;
   onBulkToggleSelfStudy: (enabled: boolean) => void;
+  onToggleFreeSelect: (studentId: string, enabled: boolean) => void;
+  onBulkToggleFreeSelect: (enabled: boolean) => void;
   onUpdatePassThreshold: (studentId: string, threshold: number) => void;
   onResetDemo: () => void;
 }
@@ -45,6 +47,8 @@ export function TeacherDashboard({
   onAssignStep,
   onToggleSelfStudy,
   onBulkToggleSelfStudy,
+  onToggleFreeSelect,
+  onBulkToggleFreeSelect,
   onUpdatePassThreshold,
 }: TeacherDashboardProps) {
   const [selectedStudentId, setSelectedStudentId] = useState<string>(students[0]?.id ?? '');
@@ -192,27 +196,52 @@ export function TeacherDashboard({
       <div className="grid gap-6 lg:grid-cols-[290px_1fr]">
         {/* Left: Clean Student Directory */}
         <aside className="rounded-2xl border border-neutral-200 bg-white p-4">
-          <div className="mb-3 flex items-center justify-between px-1">
-            <h2 className="text-xs font-bold tracking-wide text-neutral-500">
-              生徒一覧（{students.length}）
-            </h2>
-            <div className="flex items-center gap-2 text-[11px]">
+          <div className="mb-3 space-y-2 px-1">
+            <div className="flex items-center justify-between">
+              <h2 className="text-xs font-bold tracking-wide text-neutral-500">
+                生徒一覧（{students.length}）
+              </h2>
+              <div className="flex items-center gap-1.5 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onBulkToggleSelfStudy(true);
+                    showToast('全員の自習モードを有効にしました');
+                  }}
+                  className="font-medium text-blue-700 hover:underline"
+                >
+                  全員自習ON
+                </button>
+                <span className="text-neutral-300">|</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onBulkToggleSelfStudy(false);
+                    showToast('全員を通常モードに戻しました');
+                  }}
+                  className="font-medium text-neutral-500 hover:underline"
+                >
+                  OFF
+                </button>
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-1.5 text-[11px]">
               <button
                 type="button"
                 onClick={() => {
-                  onBulkToggleSelfStudy(true);
-                  showToast('全員の自習モードを有効にしました');
+                  onBulkToggleFreeSelect(true);
+                  showToast('全員のレベル自由選択モードを有効にしました');
                 }}
-                className="font-medium text-blue-700 hover:underline"
+                className="font-medium text-teal-700 hover:underline"
               >
-                全員自習ON
+                全員自由選択ON
               </button>
               <span className="text-neutral-300">|</span>
               <button
                 type="button"
                 onClick={() => {
-                  onBulkToggleSelfStudy(false);
-                  showToast('全員を通常モードに戻しました');
+                  onBulkToggleFreeSelect(false);
+                  showToast('全員のレベル自由選択モードを無効にしました');
                 }}
                 className="font-medium text-neutral-500 hover:underline"
               >
@@ -231,6 +260,7 @@ export function TeacherDashboard({
                 const prog = progressStore[stu.id];
                 const isSelected = stu.id === selectedStudent?.id;
                 const isSelfStudy = Boolean(prog?.selfStudyEnabled);
+                const isFreeSelect = Boolean(prog?.freeSelectEnabled);
                 const sum = prog ? getStepSummary(prog.currentStepId) : null;
 
                 return (
@@ -260,28 +290,54 @@ export function TeacherDashboard({
                       </p>
                     </button>
 
-                    <div className="mt-2.5 flex items-center justify-between border-t border-neutral-100 pt-2">
-                      <span className="text-[11px] text-neutral-500">自習モード</span>
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-checked={isSelfStudy}
-                        onClick={() => {
-                          onToggleSelfStudy(stu.id, !isSelfStudy);
-                          showToast(
-                            `${stu.name} の自習モードを${!isSelfStudy ? '有効' : '無効'}にしました`
-                          );
-                        }}
-                        className={`relative inline-flex h-5 w-9 items-center rounded-full transition ${
-                          isSelfStudy ? 'bg-blue-700' : 'bg-neutral-200'
-                        }`}
-                      >
-                        <span
-                          className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition ${
-                            isSelfStudy ? 'translate-x-4.5' : 'translate-x-1'
+                    <div className="mt-2.5 space-y-1.5 border-t border-neutral-100 pt-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11px] text-neutral-500">自習モード</span>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={isSelfStudy}
+                          onClick={() => {
+                            onToggleSelfStudy(stu.id, !isSelfStudy);
+                            showToast(
+                              `${stu.name} の自習モードを${!isSelfStudy ? '有効' : '無効'}にしました`
+                            );
+                          }}
+                          className={`relative inline-flex h-5 w-9 items-center rounded-full transition ${
+                            isSelfStudy ? 'bg-blue-700' : 'bg-neutral-200'
                           }`}
-                        />
-                      </button>
+                        >
+                          <span
+                            className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition ${
+                              isSelfStudy ? 'translate-x-4.5' : 'translate-x-1'
+                            }`}
+                          />
+                        </button>
+                      </div>
+
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11px] text-neutral-500">レベル自由選択</span>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={isFreeSelect}
+                          onClick={() => {
+                            onToggleFreeSelect(stu.id, !isFreeSelect);
+                            showToast(
+                              `${stu.name} のレベル自由選択を${!isFreeSelect ? '有効' : '無効'}にしました`
+                            );
+                          }}
+                          className={`relative inline-flex h-5 w-9 items-center rounded-full transition ${
+                            isFreeSelect ? 'bg-teal-700' : 'bg-neutral-200'
+                          }`}
+                        >
+                          <span
+                            className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition ${
+                              isFreeSelect ? 'translate-x-4.5' : 'translate-x-1'
+                            }`}
+                          />
+                        </button>
+                      </div>
                     </div>
                   </div>
                 );

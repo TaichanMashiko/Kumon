@@ -17,7 +17,10 @@ import {
   getRemediationSteps,
   getStepDocument,
   getWorksheetData,
+  MICRO_STEPS_BY_STAGE,
   resolveStepId,
+  STAGE_GROUPS,
+  type StageGroup,
 } from '../lib/contentLoader';
 import { getOrGenerateVariantSet } from '../lib/variantStore';
 import type {
@@ -60,10 +63,73 @@ export function StudentDashboard({
   onStartRemediation,
   onVariantPoolChanged,
 }: StudentDashboardProps) {
-  const resolvedStepId = resolveStepId(progress.currentStepId);
+  const assignedStepId = resolveStepId(progress.currentStepId);
+  const assignedStepIndex = Math.max(
+    0,
+    ALL_MICRO_STEPS.findIndex((s) => s.id === assignedStepId)
+  );
+
+  // 最高到達レベル（これまでの復習範囲）を算出
+  const highestReachedIndex = useMemo(() => {
+    let maxIdx = assignedStepIndex;
+    for (const cid of progress.completedStepIds) {
+      const idx = ALL_MICRO_STEPS.findIndex((s) => s.id === resolveStepId(cid));
+      if (idx > maxIdx) maxIdx = idx;
+    }
+    return maxIdx;
+  }, [assignedStepIndex, progress.completedStepIds]);
+
+  // 復習モード or 自由選択モードで一時的に表示中のステップID（null のときは割り当てレベル）
+  const [selectedViewStepId, setSelectedViewStepId] = useState<string | null>(null);
+  const [reviewPickerOpen, setReviewPickerOpen] = useState(false);
+
+  const isFreeSelectMode = Boolean(progress.freeSelectEnabled);
+
+  // 自由選択がOFFになったとき、未到達レベルを見ていたら割り当てレベルへ戻す
+  useEffect(() => {
+    if (!selectedViewStepId) return;
+    if (isFreeSelectMode) return;
+    const viewIdx = ALL_MICRO_STEPS.findIndex((s) => s.id === selectedViewStepId);
+    if (viewIdx < 0 || viewIdx > highestReachedIndex) {
+      setSelectedViewStepId(null);
+    }
+  }, [isFreeSelectMode, selectedViewStepId, highestReachedIndex]);
+
+  const resolvedStepId = selectedViewStepId ?? assignedStepId;
+  const isReviewingOtherStep =
+    selectedViewStepId !== null && selectedViewStepId !== assignedStepId;
+
   const activeStep = useMemo(() => getStepDocument(resolvedStepId, 0), [resolvedStepId]);
   const activeStepId = activeStep.frontmatter.id;
   const activeVariantNum = progress.activeVariantByStep[activeStepId] ?? 0;
+
+  // 自由選択・復習ピッカー用のステージ選択状態
+  const [pickerStage, setPickerStage] = useState<StageGroup>(
+    (activeStep.frontmatter.stage as StageGroup) || STAGE_GROUPS[0]
+  );
+
+  useEffect(() => {
+    setPickerStage((activeStep.frontmatter.stage as StageGroup) || STAGE_GROUPS[0]);
+  }, [activeStep.frontmatter.stage]);
+
+  // 復習可能（到達済み・現在より前）のステップ一覧
+  const reviewableSteps = useMemo(
+    () => ALL_MICRO_STEPS.slice(0, highestReachedIndex),
+    [highestReachedIndex]
+  );
+  const reviewableStages = useMemo(
+    () =>
+      STAGE_GROUPS.filter((st) =>
+        reviewableSteps.some((s) => s.stage === st)
+      ),
+    [reviewableSteps]
+  );
+  const [reviewStage, setReviewStage] = useState<StageGroup>(STAGE_GROUPS[0]);
+  useEffect(() => {
+    if (reviewableStages.length > 0 && !reviewableStages.includes(reviewStage)) {
+      setReviewStage(reviewableStages[reviewableStages.length - 1]);
+    }
+  }, [reviewableStages, reviewStage]);
 
   // Base worksheet (v0) + async loaded variant set (v1+: Firestore shared cache or Gemini AI)
   const baseWorksheet = useMemo(
@@ -262,6 +328,76 @@ export function StudentDashboard({
         </div>
       )}
 
+      {/* Free Level Selection Bar (Enabled by Teacher — Default OFF) */}
+      {isFreeSelectMode && (
+        <section
+          aria-label="レベル自由選択"
+          className="mb-5 rounded-xl border border-teal-200 bg-white px-4 py-3.5 shadow-xs"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-bold text-teal-900">
+              レベル自由選択モード（全 {totalSteps} ステップから自由に選択できます）
+            </span>
+            {isReviewingOtherStep && (
+              <button
+                type="button"
+                onClick={() => setSelectedViewStepId(null)}
+                className="text-[11px] font-bold text-teal-700 hover:underline"
+              >
+                元の進度（Lv.{assignedStepIndex + 1}）へ戻る
+              </button>
+            )}
+          </div>
+          <div className="mt-2.5 grid gap-2 sm:grid-cols-[190px_1fr]">
+            <select
+              value={pickerStage}
+              onChange={(e) => {
+                const nextStage = e.target.value as StageGroup;
+                setPickerStage(nextStage);
+                const first = MICRO_STEPS_BY_STAGE[nextStage]?.[0];
+                if (first) setSelectedViewStepId(first.id);
+              }}
+              className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-900 focus:border-teal-700 focus:bg-white focus:outline-none"
+            >
+              {STAGE_GROUPS.map((st) => (
+                <option key={st} value={st}>
+                  {st} ({MICRO_STEPS_BY_STAGE[st].length})
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={activeStepId}
+              onChange={(e) => setSelectedViewStepId(e.target.value)}
+              className="min-w-0 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-900 focus:border-teal-700 focus:bg-white focus:outline-none"
+            >
+              {(MICRO_STEPS_BY_STAGE[pickerStage] ?? []).map((s) => (
+                <option key={s.id} value={s.id}>
+                  [{s.category}] {s.title}（{s.questionCount}問）
+                </option>
+              ))}
+            </select>
+          </div>
+        </section>
+      )}
+
+      {/* Previous-Level Review Banner (When reviewing an earlier level) */}
+      {!isFreeSelectMode && isReviewingOtherStep && (
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-xs font-semibold text-sky-900">
+          <span>
+            復習モード中：Lv.{stepIndex + 1}「{activeStep.frontmatter.title}」（元の進度 Lv.
+            {assignedStepIndex + 1} はそのまま保持されています）
+          </span>
+          <button
+            type="button"
+            onClick={() => setSelectedViewStepId(null)}
+            className="rounded-lg bg-sky-700 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-sky-800"
+          >
+            現在のレベル（Lv.{assignedStepIndex + 1}）に戻る
+          </button>
+        </div>
+      )}
+
       {/* Transition Notification Banner (Prevents missing worksheet switches!) */}
       {transitionBanner && (
         <div
@@ -304,10 +440,82 @@ export function StudentDashboard({
               )}
             </div>
 
-            <span className="text-xs font-medium text-slate-500">
-              全 {questionCount} 問 ・ 進度 {stepIndex + 1} / {totalSteps}
-            </span>
+            <div className="flex flex-wrap items-center gap-2.5">
+              {!isFreeSelectMode && reviewableSteps.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setReviewPickerOpen((prev) => !prev)}
+                  className="rounded-lg border border-teal-200 bg-white px-2.5 py-1 text-[11px] font-bold text-teal-800 transition hover:bg-teal-50"
+                >
+                  {reviewPickerOpen ? '復習リストを閉じる' : '前のレベルを復習する'}
+                </button>
+              )}
+              <span className="text-xs font-medium text-slate-500">
+                全 {questionCount} 問 ・ 進度 {stepIndex + 1} / {totalSteps}
+              </span>
+            </div>
           </div>
+
+          {/* Collapsible Past-Level Review Picker */}
+          {!isFreeSelectMode && reviewPickerOpen && reviewableSteps.length > 0 && (
+            <div className="mt-3.5 rounded-xl border border-teal-200/80 bg-white p-3.5 shadow-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] font-bold text-slate-700">
+                  これまでに進んだレベル（Lv.1〜Lv.{highestReachedIndex}）から選んで復習できます
+                </span>
+                {isReviewingOtherStep && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedViewStepId(null);
+                      setReviewPickerOpen(false);
+                    }}
+                    className="text-[11px] font-bold text-teal-700 hover:underline"
+                  >
+                    現在のレベル（Lv.{assignedStepIndex + 1}）へ戻る
+                  </button>
+                )}
+              </div>
+              <div className="mt-2.5 grid gap-2 sm:grid-cols-[175px_1fr]">
+                <select
+                  value={reviewStage}
+                  onChange={(e) => setReviewStage(e.target.value as StageGroup)}
+                  className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-semibold text-slate-900 focus:border-teal-700 focus:bg-white focus:outline-none"
+                >
+                  {reviewableStages.map((st) => (
+                    <option key={st} value={st}>
+                      {st}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={
+                    reviewableSteps.some((s) => s.id === activeStepId && s.stage === reviewStage)
+                      ? activeStepId
+                      : ''
+                  }
+                  onChange={(e) => {
+                    if (!e.target.value) return;
+                    setSelectedViewStepId(e.target.value);
+                    setReviewPickerOpen(false);
+                  }}
+                  className="min-w-0 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-medium text-slate-900 focus:border-teal-700 focus:bg-white focus:outline-none"
+                >
+                  <option value="">復習するレベルを選択してください...</option>
+                  {reviewableSteps
+                    .filter((s) => s.stage === reviewStage)
+                    .map((s) => {
+                      const sIdx = ALL_MICRO_STEPS.findIndex((all) => all.id === s.id);
+                      return (
+                        <option key={s.id} value={s.id}>
+                          Lv.{sIdx + 1} [{s.category}] {s.title}
+                        </option>
+                      );
+                    })}
+                </select>
+              </div>
+            </div>
+          )}
 
           <h1 className="mt-2.5 text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">
             {activeStep.frontmatter.title}

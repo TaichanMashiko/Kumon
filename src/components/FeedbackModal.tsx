@@ -59,10 +59,14 @@ export function FeedbackModal({
     setSubmitting(true);
     try {
       let aiTriage = undefined;
+      // タイムアウト付き(4秒)でAIトリアージを試行。遅い・混雑時は待たずに即時保存へ進む
+      const controller = new AbortController();
+      const timerId = window.setTimeout(() => controller.abort(), 4000);
       try {
         const res = await fetch('/api/triage-feedback', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
+          signal: controller.signal,
           body: JSON.stringify({
             category,
             message: message.trim(),
@@ -71,26 +75,68 @@ export function FeedbackModal({
           }),
         });
         if (res.ok) {
-          aiTriage = await res.json();
+          const raw = await res.json();
+          const validDecisions = ['adopted', 'pending_corroboration', 'rejected', 'ignored'];
+          const validPriorities = ['HIGH', 'MEDIUM', 'LOW'];
+          const validTargets = [
+            'noiseKeywords',
+            'policyConflictKeywords',
+            'highSignalBugKeywords',
+            'none',
+          ];
+          if (
+            raw &&
+            validDecisions.includes(raw.decision) &&
+            validPriorities.includes(raw.priority) &&
+            typeof raw.reason === 'string' &&
+            raw.reason.trim().length > 0 &&
+            typeof raw.judgedBy === 'string' &&
+            raw.judgedBy.trim().length > 0
+          ) {
+            aiTriage = {
+              decision: raw.decision,
+              priority: raw.priority,
+              reason: raw.reason.trim().slice(0, 1000),
+              judgedBy: raw.judgedBy.trim().slice(0, 100),
+              ...(raw.suggestedRuleUpdate &&
+              validTargets.includes(raw.suggestedRuleUpdate.target) &&
+              typeof raw.suggestedRuleUpdate.pattern === 'string'
+                ? {
+                    suggestedRuleUpdate: {
+                      target: raw.suggestedRuleUpdate.target,
+                      pattern: raw.suggestedRuleUpdate.pattern.slice(0, 200),
+                    },
+                  }
+                : {}),
+            };
+          }
         }
       } catch {
-        // Offline or local fallback: batch script will triage with Gemini API
+        // Timeout or offline fallback: save feedback immediately without blocking user
+      } finally {
+        window.clearTimeout(timerId);
       }
 
-      await saveAppFeedbackToFirestore({
-        id: `fb-${Date.now()}`,
-        userId: user.id,
-        userRole: user.role,
-        category,
-        message: message.trim(),
-        stepId: currentStepId || '',
-        stepTitle: currentStepTitle || '',
-        createdAt: new Date().toISOString(),
-        status: 'open',
-        ...(aiTriage ? { aiTriage } : {}),
-      });
+      // Firestore保存も6秒タイムアウト付きで安全に完了させる（ローカルにも即時保存済み）
+      await Promise.race([
+        saveAppFeedbackToFirestore({
+          id: `fb-${Date.now()}`,
+          userId: user.id,
+          userRole: user.role,
+          category,
+          message: message.trim(),
+          stepId: currentStepId || '',
+          stepTitle: currentStepTitle || '',
+          createdAt: new Date().toISOString(),
+          status: 'open',
+          ...(aiTriage ? { aiTriage } : {}),
+        }),
+        new Promise<void>((resolve) => window.setTimeout(resolve, 6000)),
+      ]);
       localStorage.setItem('mathstep_last_feedback_ts', String(Date.now()));
       setSubmitted(true);
+    } catch {
+      setErrorMsg('送信中にエラーが発生しました。時間をおいて再度お試しください。');
     } finally {
       setSubmitting(false);
     }

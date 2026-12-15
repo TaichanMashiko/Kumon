@@ -62,14 +62,22 @@ export default async function handler(req, res) {
 }`;
 
   try {
-    const result = await callGeminiRobust(apiKey, {
-      contents: [{ role: 'user', parts: [{ text: prompt }] }],
-      generationConfig: {
-        temperature: 0.2,
-        responseMimeType: 'application/json',
-        maxOutputTokens: 512,
+    // 高速・軽量モデルをタイムアウト付き(4.5秒)で優先実行し、送信待ちのハングを完全防止
+    const fastFetch = (url, init) =>
+      fetch(url, { ...init, signal: AbortSignal.timeout(4500) });
+
+    const result = await callGeminiRobust(
+      apiKey,
+      {
+        contents: [{ role: 'user', parts: [{ text: prompt }] }],
+        generationConfig: {
+          temperature: 0.2,
+          responseMimeType: 'application/json',
+          maxOutputTokens: 512,
+        },
       },
-    });
+      { fetchImpl: fastFetch, retryDelayMs: 250 }
+    );
 
     if (!result.ok) {
       throw new Error(`Gemini error ${result.status}`);

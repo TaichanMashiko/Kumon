@@ -43,6 +43,7 @@ rules_version = '2';
 //     Fields:
 //       - studentId: string (required, immutable, == studentId, 1..128 chars)
 //       - selfStudyEnabled: bool (required; true on student create, teacher-only to change)
+//       - freeSelectEnabled: bool (optional; omitted or false on student create, teacher-only to change)
 //       - passThresholdPercent: int (required, 50..100; 90 on student create, teacher-only to change)
 //       - completedStepIds: list (required, <= 1000 items)
 //       - currentStepId: string (required, 1..64 chars)
@@ -270,7 +271,7 @@ service cloud.firestore {
           'reviewQueueStepIds', 'clarityRatings', 'confusionNotes', 'approvals'
         ])
         && data.keys().hasOnly([
-          'studentId', 'selfStudyEnabled', 'passThresholdPercent', 'completedStepIds',
+          'studentId', 'selfStudyEnabled', 'freeSelectEnabled', 'passThresholdPercent', 'completedStepIds',
           'currentStepId', 'streakCount', 'totalSolvedProblems', 'activeVariantByStep',
           'reviewQueueStepIds', 'clarityRatings', 'confusionNotes', 'approvals',
           'activeRemediation', 'remediationOutcomes'
@@ -278,6 +279,7 @@ service cloud.firestore {
         && data.studentId == studentId
         && isValidKumonDocId(studentId)
         && data.selfStudyEnabled is bool
+        && (!('freeSelectEnabled' in data) || data.freeSelectEnabled is bool)
         && data.passThresholdPercent is int && data.passThresholdPercent >= 50 && data.passThresholdPercent <= 100
         && data.completedStepIds is list && data.completedStepIds.size() <= 1000
         && data.currentStepId is string && data.currentStepId.size() >= 1 && data.currentStepId.size() <= 64
@@ -593,7 +595,7 @@ service cloud.firestore {
     }
 
     // Student learning progress
-    // Owner can read/write their own progress (initialized with selfStudyEnabled == true and passThresholdPercent == 90; cannot toggle selfStudyEnabled or change passThresholdPercent after create);
+    // Owner can read/write their own progress (initialized with selfStudyEnabled == true, passThresholdPercent == 90, and freeSelectEnabled omitted/false; cannot modify selfStudyEnabled, passThresholdPercent, or freeSelectEnabled after create);
     // verified teachers have full read/write access to manage student progress.
     match /kumon_student_progress/{studentId} {
       allow read: if isKumonOwner(studentId) || isKumonTeacher();
@@ -605,6 +607,7 @@ service cloud.firestore {
             isKumonOwner(studentId)
             && incoming().selfStudyEnabled == true
             && incoming().passThresholdPercent == 90
+            && (!('freeSelectEnabled' in incoming()) || incoming().freeSelectEnabled == false)
           )
         );
 
@@ -616,6 +619,10 @@ service cloud.firestore {
             isKumonOwner(studentId)
             && incoming().selfStudyEnabled == existing().selfStudyEnabled
             && incoming().passThresholdPercent == existing().passThresholdPercent
+            && (
+              (!('freeSelectEnabled' in incoming()) && !('freeSelectEnabled' in existing())) ||
+              (('freeSelectEnabled' in incoming()) && ('freeSelectEnabled' in existing()) && incoming().freeSelectEnabled == existing().freeSelectEnabled)
+            )
           )
         );
 
