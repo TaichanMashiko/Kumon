@@ -1,5 +1,21 @@
 [
   {
+    "id": "autofix-1797312924510",
+    "appliedAt": "2026-12-15T05:35:24.494Z",
+    "issueNumber": "2",
+    "category": "問題のミス・解説のズレ",
+    "stepId": "E1-ADD2-006",
+    "stepTitle": "くり上がりのあるたし算（7＋□（反復））",
+    "reportExcerpt": "同じ答えが何度か続くことが多い",
+    "rootCause": "E1-ADD2-006 (7＋□（反復）) のステップパラメータ設定において aMin: 7, aMax: 7, bMin: 4, bMax: 9 と固定されているため、毎回 7＋4〜9 の同じ範囲の加算問題が生成され、同じ答えや順序が繰り返される原因となっていた。",
+    "summary": "7＋□（反復）ステップのパラメータにランダムなばらつきを持たせ、反復練習でも異なる組み合わせの問題が出題されるように修正しました。",
+    "filesChanged": [
+      "src/curriculum/elementaryCatalog.ts"
+    ],
+    "verifiedAudit": true,
+    "verifiedBuild": true
+  },
+  {
     "id": "autofix-init-1",
     "appliedAt": "2026-12-15T04:56:00.000Z",
     "issueNumber": "",

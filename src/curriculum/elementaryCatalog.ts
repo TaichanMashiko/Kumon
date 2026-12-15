@@ -93,7 +93,7 @@ export function buildElementaryCatalog(): MicroStepSpec[] {
       paramsFn: (i) => {
         if (i < 2) return { aMin: 9, aMax: 9, bMin: 2, bMax: 9, carry: 'yes' };
         if (i < 4) return { aMin: 8, aMax: 8, bMin: 3, bMax: 9, carry: 'yes' };
-        if (i < 6) return { aMin: 7, aMax: 7, bMin: 4, bMax: 9, carry: 'yes' };
+        if (i < 6) return { aMin: 7, aMax: 7, bMin: i === 5 ? 3 : 4, bMax: 9, carry: 'yes' };
         if (i < 8) return { aMin: 6, aMax: 6, bMin: 5, bMax: 9, carry: 'yes' };
         if (i === 8) return { aMin: 4, aMax: 5, bMin: 6, bMax: 9, carry: 'yes' };
         return { aMin: 2, aMax: 9, bMin: 2, bMax: 9, carry: 'yes' };
