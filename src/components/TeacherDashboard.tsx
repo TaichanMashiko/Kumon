@@ -1,5 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Check, CornerUpLeft, Download, Minus, Plus, Search, X } from 'lucide-react';
+import {
+  Check,
+  CornerUpLeft,
+  Download,
+  MessageSquare,
+  Minus,
+  Plus,
+  Search,
+  Users,
+  X,
+} from 'lucide-react';
 import {
   ALL_MICRO_STEPS,
   getRemediationSteps,
@@ -9,6 +19,11 @@ import {
   STAGE_TO_KUMON_RANK,
   type StageGroup,
 } from '../lib/contentLoader';
+import {
+  subscribeAppFeedbacks,
+  updateAppFeedbackStatus,
+  type AppFeedbackRecord,
+} from '../lib/firestoreSync';
 import { buildFeedbackExportLog, type ProgressMap } from '../lib/store';
 import type { UserAccount, VariantProblemSet } from '../types/curriculum';
 
@@ -37,7 +52,19 @@ interface TeacherDashboardProps {
   onResetDemo: () => void;
 }
 
-type TeacherTab = 'grading' | 'history' | 'variants';
+type TeacherTab = 'grading' | 'history' | 'variants' | 'feedback';
+
+function getClassGroupLabel(stu: UserAccount): string {
+  if (stu.grade && typeof stu.classNumber === 'number') {
+    return `${stu.grade} ${stu.classNumber}組`;
+  }
+  if (stu.grade) return stu.grade;
+  const match = (stu.classLabel || '').match(/^([^\s]+(?:\s+\d+組)?)/);
+  if (match && match[1] && !match[1].includes('番')) {
+    return match[1];
+  }
+  return stu.classLabel || 'クラス未設定';
+}
 
 export function TeacherDashboard({
   students,
@@ -54,42 +81,77 @@ export function TeacherDashboard({
   const [selectedStudentId, setSelectedStudentId] = useState<string>(students[0]?.id ?? '');
   const [activeTab, setActiveTab] = useState<TeacherTab>('grading');
   const [searchQuery, setSearchQuery] = useState<string>('');
-  const [gradeFilter, setGradeFilter] = useState<string>('ALL');
-  const [classFilter, setClassFilter] = useState<string>('ALL');
+  const [selectedClassKey, setSelectedClassKey] = useState<string>('ALL');
+  const [feedbackItems, setFeedbackItems] = useState<AppFeedbackRecord[]>([]);
 
-  const availableGrades = useMemo(
-    () =>
-      Array.from(
-        new Set(students.map((s) => s.grade).filter((g): g is string => Boolean(g)))
-      ),
-    [students]
-  );
+  useEffect(() => {
+    return subscribeAppFeedbacks((items) => {
+      setFeedbackItems(items);
+    });
+  }, []);
 
-  const availableClasses = useMemo(
-    () =>
-      Array.from(
-        new Set(
-          students
-            .filter((s) => gradeFilter === 'ALL' || s.grade === gradeFilter)
-            .map((s) => s.classNumber)
-            .filter((c): c is number => typeof c === 'number')
-        )
-      ).sort((a, b) => a - b),
-    [students, gradeFilter]
-  );
+  const classTabs = useMemo(() => {
+    const counts = new Map<string, { label: string; count: number; sortKey: string }>();
+    for (const s of students) {
+      const label = getClassGroupLabel(s);
+      const sortKey = `${s.grade || 'zzz'}-${String(s.classNumber ?? 99).padStart(2, '0')}-${label}`;
+      const existing = counts.get(label);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        counts.set(label, { label, count: 1, sortKey });
+      }
+    }
+    return Array.from(counts.values()).sort((a, b) =>
+      a.sortKey.localeCompare(b.sortKey, 'ja')
+    );
+  }, [students]);
 
   const filteredStudents = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return students.filter((s) => {
-      if (gradeFilter !== 'ALL' && s.grade !== gradeFilter) return false;
-      if (classFilter !== 'ALL' && String(s.classNumber ?? '') !== classFilter) {
+      if (selectedClassKey !== 'ALL' && getClassGroupLabel(s) !== selectedClassKey) {
         return false;
       }
       if (!q) return true;
-      const hay = `${s.name} ${s.classLabel} ${s.email} ${s.studentNumber ?? ''}番`.toLowerCase();
+      const hay = `${s.name} ${s.classLabel} ${getClassGroupLabel(s)} ${s.email} ${s.studentNumber ?? ''}番`.toLowerCase();
       return hay.includes(q);
     });
-  }, [students, searchQuery, gradeFilter, classFilter]);
+  }, [students, searchQuery, selectedClassKey]);
+
+  const groupedStudents = useMemo(() => {
+    const map = new Map<string, { label: string; sortKey: string; members: UserAccount[] }>();
+    for (const s of filteredStudents) {
+      const label = getClassGroupLabel(s);
+      const sortKey = `${s.grade || 'zzz'}-${String(s.classNumber ?? 99).padStart(2, '0')}-${label}`;
+      const existing = map.get(label);
+      if (existing) {
+        existing.members.push(s);
+      } else {
+        map.set(label, { label, sortKey, members: [s] });
+      }
+    }
+    return Array.from(map.values())
+      .sort((a, b) => a.sortKey.localeCompare(b.sortKey, 'ja'))
+      .map((group) => ({
+        ...group,
+        members: [...group.members].sort((a, b) => {
+          const nCmp = (a.studentNumber ?? 999) - (b.studentNumber ?? 999);
+          if (nCmp !== 0) return nCmp;
+          return a.name.localeCompare(b.name, 'ja');
+        }),
+      }));
+  }, [filteredStudents]);
+
+  const openFeedbackCount = useMemo(
+    () => feedbackItems.filter((f) => f.status !== 'resolved').length,
+    [feedbackItems]
+  );
+
+  const studentNameById = useMemo(
+    () => new Map(students.map((s) => [s.id, `${s.name}（${s.classLabel}）`])),
+    [students]
+  );
 
   const selectedStudent =
     students.find((s) => s.id === selectedStudentId) ?? filteredStudents[0] ?? students[0];
@@ -201,7 +263,19 @@ export function TeacherDashboard({
   const handleAssignStep = () => {
     if (!selectedStudent || !assignStepId) return;
     onAssignStep(selectedStudent.id, assignStepId);
-    showToast(`${selectedStudent.name} の学習レベルを変更しました`);
+    showToast(`${selectedStudent.name} の学習ステップを変更しました`);
+  };
+
+  const handleExportFeedbacks = () => {
+    const blob = new Blob([JSON.stringify(feedbackItems, null, 2)], {
+      type: 'application/json',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `student-feedback-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   const handleExportLogs = () => {
@@ -230,249 +304,464 @@ export function TeacherDashboard({
   };
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
-      <div className="grid gap-6 lg:grid-cols-[290px_1fr]">
-        {/* Left: Clean Student Directory */}
-        <aside className="rounded-2xl border border-neutral-200 bg-white p-4">
-          <div className="mb-3 space-y-2.5 px-1">
-            <div className="flex items-center justify-between">
-              <h2 className="text-xs font-bold tracking-wide text-neutral-500">
-                生徒一覧（{filteredStudents.length}/{students.length}）
-              </h2>
-              <div className="flex items-center gap-1.5 text-[11px]">
-                <button
-                  type="button"
-                  onClick={() => {
-                    onBulkToggleSelfStudy(true);
-                    showToast('全員の自習モードを有効にしました');
-                  }}
-                  className="font-medium text-blue-700 hover:underline"
-                >
-                  全員自習ON
-                </button>
-                <span className="text-neutral-300">|</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onBulkToggleSelfStudy(false);
-                    showToast('全員を通常モードに戻しました');
-                  }}
-                  className="font-medium text-neutral-500 hover:underline"
-                >
-                  OFF
-                </button>
-              </div>
-            </div>
-
-            <div className="flex items-center justify-end gap-1.5 text-[11px]">
+    <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
+      {/* Top Toolbar: Class Tabs + Instant Search + Bulk Controls */}
+      <section className="mb-5 rounded-2xl border border-neutral-200 bg-white p-4 shadow-2xs">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="relative min-w-[220px] flex-1 max-w-md">
+            <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-neutral-400" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="生徒名・クラス・出席番号で即検索..."
+              className="w-full rounded-xl border border-neutral-200 bg-neutral-50 py-2 pr-8 pl-9 text-xs font-medium text-neutral-900 placeholder:text-neutral-400 focus:border-teal-700 focus:bg-white focus:outline-none"
+            />
+            {searchQuery && (
               <button
                 type="button"
-                onClick={() => {
-                  onBulkToggleFreeSelect(true);
-                  showToast('全員のレベル自由選択モードを有効にしました');
-                }}
-                className="font-medium text-teal-700 hover:underline"
+                onClick={() => setSearchQuery('')}
+                className="absolute top-1/2 right-2.5 -translate-y-1/2 text-neutral-400 hover:text-neutral-700"
+                aria-label="検索をクリア"
               >
-                全員自由選択ON
+                <X className="h-3.5 w-3.5" />
               </button>
-              <span className="text-neutral-300">|</span>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3 text-xs">
+            <div className="flex items-center gap-1.5 rounded-lg border border-neutral-200 bg-neutral-50 px-2.5 py-1.5">
+              <span className="text-[11px] font-semibold text-neutral-500">全員自習</span>
               <button
                 type="button"
                 onClick={() => {
-                  onBulkToggleFreeSelect(false);
-                  showToast('全員のレベル自由選択モードを無効にしました');
+                  onBulkToggleSelfStudy(true);
+                  showToast('全員の自習モードを有効にしました');
                 }}
-                className="font-medium text-neutral-500 hover:underline"
+                className="rounded px-1.5 py-0.5 text-[11px] font-bold text-blue-700 hover:bg-blue-50"
+              >
+                ON
+              </button>
+              <span className="text-neutral-300">/</span>
+              <button
+                type="button"
+                onClick={() => {
+                  onBulkToggleSelfStudy(false);
+                  showToast('全員を通常モードに戻しました');
+                }}
+                className="rounded px-1.5 py-0.5 text-[11px] font-semibold text-neutral-600 hover:bg-neutral-200/70"
               >
                 OFF
               </button>
             </div>
 
-            {/* Instant Search + Grade/Class Quick Filter */}
-            <div className="space-y-1.5 pt-1">
-              <div className="relative">
-                <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-neutral-400" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="名前・組・番号で即検索..."
-                  className="w-full rounded-xl border border-neutral-200 bg-neutral-50 py-1.5 pr-7 pl-8 text-xs text-neutral-900 placeholder:text-neutral-400 focus:border-neutral-900 focus:bg-white focus:outline-none"
-                />
-                {searchQuery && (
-                  <button
-                    type="button"
-                    onClick={() => setSearchQuery('')}
-                    className="absolute top-1/2 right-2 -translate-y-1/2 text-neutral-400 hover:text-neutral-700"
-                    aria-label="検索をクリア"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                )}
-              </div>
-
-              {(availableGrades.length > 0 || availableClasses.length > 0) && (
-                <div className="grid grid-cols-2 gap-1.5">
-                  <select
-                    value={gradeFilter}
-                    onChange={(e) => {
-                      setGradeFilter(e.target.value);
-                      setClassFilter('ALL');
-                    }}
-                    className="rounded-lg border border-neutral-200 bg-neutral-50 px-2 py-1 text-[11px] font-semibold text-neutral-700 focus:border-neutral-900 focus:bg-white focus:outline-none"
-                  >
-                    <option value="ALL">全学年</option>
-                    {availableGrades.map((g) => (
-                      <option key={g} value={g}>
-                        {g}
-                      </option>
-                    ))}
-                  </select>
-
-                  <select
-                    value={classFilter}
-                    onChange={(e) => setClassFilter(e.target.value)}
-                    className="rounded-lg border border-neutral-200 bg-neutral-50 px-2 py-1 text-[11px] font-semibold text-neutral-700 focus:border-neutral-900 focus:bg-white focus:outline-none"
-                  >
-                    <option value="ALL">全組</option>
-                    {availableClasses.map((c) => (
-                      <option key={c} value={String(c)}>
-                        {c}組
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
+            <div className="flex items-center gap-1.5 rounded-lg border border-neutral-200 bg-neutral-50 px-2.5 py-1.5">
+              <span className="text-[11px] font-semibold text-neutral-500">全員自由選択</span>
+              <button
+                type="button"
+                onClick={() => {
+                  onBulkToggleFreeSelect(true);
+                  showToast('全員のステップ自由選択モードを有効にしました');
+                }}
+                className="rounded px-1.5 py-0.5 text-[11px] font-bold text-teal-700 hover:bg-teal-50"
+              >
+                ON
+              </button>
+              <span className="text-neutral-300">/</span>
+              <button
+                type="button"
+                onClick={() => {
+                  onBulkToggleFreeSelect(false);
+                  showToast('全員のステップ自由選択モードを無効にしました');
+                }}
+                className="rounded px-1.5 py-0.5 text-[11px] font-semibold text-neutral-600 hover:bg-neutral-200/70"
+              >
+                OFF
+              </button>
             </div>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('feedback')}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
+                activeTab === 'feedback'
+                  ? 'border-teal-700 bg-teal-700 text-white'
+                  : openFeedbackCount > 0
+                  ? 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'
+                  : 'border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-50'
+              }`}
+            >
+              <MessageSquare className="h-3.5 w-3.5" />
+              <span>生徒からの要望</span>
+              <span
+                className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
+                  activeTab === 'feedback'
+                    ? 'bg-white/20 text-white'
+                    : openFeedbackCount > 0
+                    ? 'bg-amber-600 text-white'
+                    : 'bg-neutral-200 text-neutral-700'
+                }`}
+              >
+                {feedbackItems.length}
+              </span>
+            </button>
+          </div>
+        </div>
+
+        {/* Class Quick-Filter Tabs */}
+        {classTabs.length > 0 && (
+          <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-neutral-100 pt-3">
+            <span className="mr-1 inline-flex items-center gap-1 text-[11px] font-bold text-neutral-500">
+              <Users className="h-3.5 w-3.5" />
+              クラス別：
+            </span>
+            <button
+              type="button"
+              onClick={() => setSelectedClassKey('ALL')}
+              className={`rounded-full px-3 py-1 text-xs font-bold transition ${
+                selectedClassKey === 'ALL'
+                  ? 'bg-neutral-900 text-white'
+                  : 'bg-neutral-100 text-neutral-700 hover:bg-neutral-200'
+              }`}
+            >
+              全クラス（{students.length}名）
+            </button>
+            {classTabs.map((ct) => (
+              <button
+                key={ct.label}
+                type="button"
+                onClick={() => setSelectedClassKey(ct.label)}
+                className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
+                  selectedClassKey === ct.label
+                    ? 'bg-teal-700 text-white'
+                    : 'bg-neutral-100 text-neutral-700 hover:bg-teal-50 hover:text-teal-900'
+                }`}
+              >
+                {ct.label}（{ct.count}名）
+              </button>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <div className="grid items-start gap-6 lg:grid-cols-[340px_1fr]">
+        {/* Left: Clean Class-Grouped Student Roster */}
+        <aside className="rounded-2xl border border-neutral-200 bg-white p-4">
+          <div className="mb-3 flex items-center justify-between px-1">
+            <h2 className="text-xs font-bold tracking-wide text-neutral-600">
+              生徒名簿（{filteredStudents.length} / {students.length}名）
+            </h2>
+            {selectedClassKey !== 'ALL' && (
+              <button
+                type="button"
+                onClick={() => setSelectedClassKey('ALL')}
+                className="text-[11px] font-semibold text-teal-700 hover:underline"
+              >
+                全クラスを表示
+              </button>
+            )}
           </div>
 
           {filteredStudents.length === 0 ? (
-            <p className="px-2 py-8 text-center text-xs text-neutral-400">
+            <p className="px-2 py-10 text-center text-xs text-neutral-400">
               {students.length === 0
                 ? '生徒がログインするとここに表示されます。'
                 : '条件に一致する生徒が見つかりません。'}
             </p>
           ) : (
-            <div className="max-h-[68vh] space-y-1.5 overflow-y-auto pr-0.5">
-              {filteredStudents.map((stu) => {
-                const prog = progressStore[stu.id];
-                const isSelected = stu.id === selectedStudent?.id;
-                const isSelfStudy = Boolean(prog?.selfStudyEnabled);
-                const isFreeSelect = Boolean(prog?.freeSelectEnabled);
-                const sum = prog ? getStepSummary(prog.currentStepId) : null;
-
-                return (
-                  <div
-                    key={stu.id}
-                    className={`rounded-xl border p-3 transition ${
-                      isSelected
-                        ? 'border-neutral-900 bg-neutral-50'
-                        : 'border-transparent hover:bg-neutral-50'
-                    }`}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => setSelectedStudentId(stu.id)}
-                      className="w-full text-left"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="truncate text-sm font-semibold text-neutral-900">
-                          {stu.name}
-                        </span>
-                        <span className="shrink-0 text-[11px] font-medium text-neutral-400">
-                          Lv.{sum ? sum.index + 1 : 1}
-                        </span>
-                      </div>
-                      <p className="mt-0.5 truncate text-[11px] font-medium text-neutral-400">
-                        {stu.classLabel}
-                      </p>
-                      <p className="mt-0.5 truncate text-xs text-neutral-500">
-                        {sum ? `${sum.stage}・${sum.title}` : ''}
-                      </p>
-                    </button>
-
-                    <div className="mt-2.5 space-y-1.5 border-t border-neutral-100 pt-2">
-                      <div className="flex items-center justify-between">
-                        <span className="text-[11px] text-neutral-500">自習モード</span>
-                        <button
-                          type="button"
-                          role="switch"
-                          aria-checked={isSelfStudy}
-                          onClick={() => {
-                            onToggleSelfStudy(stu.id, !isSelfStudy);
-                            showToast(
-                              `${stu.name} の自習モードを${!isSelfStudy ? '有効' : '無効'}にしました`
-                            );
-                          }}
-                          className={`relative inline-flex h-5 w-9 items-center rounded-full transition ${
-                            isSelfStudy ? 'bg-blue-700' : 'bg-neutral-200'
-                          }`}
-                        >
-                          <span
-                            className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition ${
-                              isSelfStudy ? 'translate-x-4.5' : 'translate-x-1'
-                            }`}
-                          />
-                        </button>
-                      </div>
-
-                      <div className="flex items-center justify-between">
-                        <span className="text-[11px] text-neutral-500">レベル自由選択</span>
-                        <button
-                          type="button"
-                          role="switch"
-                          aria-checked={isFreeSelect}
-                          onClick={() => {
-                            onToggleFreeSelect(stu.id, !isFreeSelect);
-                            showToast(
-                              `${stu.name} のレベル自由選択を${!isFreeSelect ? '有効' : '無効'}にしました`
-                            );
-                          }}
-                          className={`relative inline-flex h-5 w-9 items-center rounded-full transition ${
-                            isFreeSelect ? 'bg-teal-700' : 'bg-neutral-200'
-                          }`}
-                        >
-                          <span
-                            className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition ${
-                              isFreeSelect ? 'translate-x-4.5' : 'translate-x-1'
-                            }`}
-                          />
-                        </button>
-                      </div>
-                    </div>
+            <div className="max-h-[72vh] space-y-4 overflow-y-auto pr-1">
+              {groupedStudents.map((group) => (
+                <div key={group.label}>
+                  <div className="sticky top-0 z-10 mb-1.5 flex items-center justify-between rounded-lg bg-slate-100 px-3 py-1.5 text-[11px] font-bold text-slate-700">
+                    <span>{group.label}</span>
+                    <span className="text-slate-500">{group.members.length}名</span>
                   </div>
-                );
-              })}
+
+                  <div className="space-y-1">
+                    {group.members.map((stu) => {
+                      const prog = progressStore[stu.id];
+                      const isSelected = stu.id === selectedStudent?.id;
+                      const isSelfStudy = Boolean(prog?.selfStudyEnabled);
+                      const isFreeSelect = Boolean(prog?.freeSelectEnabled);
+                      const sum = prog ? getStepSummary(prog.currentStepId) : null;
+
+                      return (
+                        <button
+                          key={stu.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedStudentId(stu.id);
+                            if (activeTab === 'feedback') setActiveTab('grading');
+                          }}
+                          className={`w-full rounded-xl border px-3 py-2.5 text-left transition ${
+                            isSelected
+                              ? 'border-teal-700 bg-teal-50/70 shadow-2xs'
+                              : 'border-transparent bg-white hover:border-neutral-200 hover:bg-neutral-50'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex min-w-0 items-center gap-2">
+                              {typeof stu.studentNumber === 'number' && (
+                                <span
+                                  className={`shrink-0 rounded-md px-1.5 py-0.5 font-mono text-[11px] font-bold ${
+                                    isSelected
+                                      ? 'bg-teal-700 text-white'
+                                      : 'bg-neutral-100 text-neutral-600'
+                                  }`}
+                                >
+                                  {String(stu.studentNumber).padStart(2, '0')}番
+                                </span>
+                              )}
+                              <span className="truncate text-sm font-bold text-neutral-900">
+                                {stu.name}
+                              </span>
+                            </div>
+                            <span className="shrink-0 rounded-md bg-white/90 px-1.5 py-0.5 font-mono text-[11px] font-bold text-teal-800 ring-1 ring-teal-200/80">
+                              STEP {sum ? sum.index + 1 : 1}
+                            </span>
+                          </div>
+
+                          <div className="mt-1 flex items-center justify-between gap-2">
+                            <span className="truncate text-[11px] text-neutral-500">
+                              {sum ? `${sum.stage}・${sum.title}` : ''}
+                            </span>
+                            <div className="flex shrink-0 items-center gap-1">
+                              {isSelfStudy && (
+                                <span className="rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-bold text-blue-700">
+                                  自習
+                                </span>
+                              )}
+                              {isFreeSelect && (
+                                <span className="rounded bg-teal-100 px-1.5 py-0.5 text-[10px] font-bold text-teal-800">
+                                  自由
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
             </div>
           )}
         </aside>
 
         {/* Right: Student Control Workspace */}
         <main className="rounded-2xl border border-neutral-200 bg-white p-6 sm:p-8">
-          {!selectedStudent || !selectedProgress || !currentSummary ? (
+          {activeTab === 'feedback' ? (
+            <div className="space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-200 pb-4">
+                <div>
+                  <h1 className="text-lg font-bold text-neutral-900">
+                    生徒からのご意見・要望一覧（{feedbackItems.length}件）
+                  </h1>
+                  <p className="mt-0.5 text-xs text-neutral-500">
+                    未対応 {openFeedbackCount}件 ・ Firestore に送信されたすべての要望をリアルタイム表示しています
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleExportFeedbacks}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 px-3 py-1.5 text-xs font-semibold text-neutral-700 hover:bg-neutral-50"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    <span>JSON出力</span>
+                  </button>
+                  {selectedStudent && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('grading')}
+                      className="rounded-lg bg-neutral-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-neutral-800"
+                    >
+                      生徒管理に戻る
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {feedbackItems.length === 0 ? (
+                <p className="py-12 text-center text-xs text-neutral-400">
+                  まだご意見・要望は届いていません。
+                </p>
+              ) : (
+                <div className="space-y-3">
+                  {feedbackItems.map((fb) => {
+                    const isResolved = fb.status === 'resolved';
+                    const senderLabel =
+                      studentNameById.get(fb.userId) ||
+                      (fb.userRole === 'teacher' ? '教員' : `生徒 (${fb.userId.slice(0, 6)})`);
+                    const dateText = fb.createdAt
+                      ? new Date(fb.createdAt).toLocaleString('ja-JP', {
+                          year: 'numeric',
+                          month: 'numeric',
+                          day: 'numeric',
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })
+                      : '';
+                    return (
+                      <div
+                        key={fb.id}
+                        className={`rounded-xl border p-4 text-xs transition ${
+                          isResolved
+                            ? 'border-neutral-200 bg-neutral-50/70 opacity-75'
+                            : 'border-teal-200/90 bg-white shadow-2xs'
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="rounded-md bg-teal-50 px-2 py-0.5 text-[11px] font-bold text-teal-800">
+                              {fb.category}
+                            </span>
+                            {fb.aiTriage && (
+                              <span
+                                className={`rounded-md px-2 py-0.5 text-[10px] font-bold ${
+                                  fb.aiTriage.decision === 'adopted'
+                                    ? 'bg-amber-100 text-amber-900'
+                                    : fb.aiTriage.decision === 'pending_corroboration'
+                                    ? 'bg-sky-100 text-sky-900'
+                                    : 'bg-neutral-200 text-neutral-700'
+                                }`}
+                              >
+                                AI判定: {fb.aiTriage.decision} ({fb.aiTriage.priority})
+                              </span>
+                            )}
+                            <span className="font-semibold text-neutral-700">{senderLabel}</span>
+                            {fb.stepTitle && (
+                              <span className="text-neutral-400">・{fb.stepTitle}</span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono text-[11px] text-neutral-400">
+                              {dateText}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await updateAppFeedbackStatus(
+                                  fb,
+                                  isResolved ? 'open' : 'resolved'
+                                );
+                                showToast(
+                                  isResolved ? '未対応に戻しました' : '対応済みにしました'
+                                );
+                              }}
+                              className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+                                isResolved
+                                  ? 'border border-neutral-300 bg-white text-neutral-600 hover:bg-neutral-100'
+                                  : 'bg-teal-700 text-white hover:bg-teal-800'
+                              }`}
+                            >
+                              {isResolved ? '対応済（戻す）' : '対応済みにする'}
+                            </button>
+                          </div>
+                        </div>
+
+                        <p className="mt-2.5 whitespace-pre-wrap text-sm leading-relaxed font-medium text-neutral-900">
+                          {fb.message}
+                        </p>
+
+                        {fb.aiTriage?.reason && (
+                          <p className="mt-2 rounded-lg bg-neutral-100 px-3 py-1.5 text-[11px] text-neutral-600">
+                            AIトリアージ理由: {fb.aiTriage.reason}
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          ) : !selectedStudent || !selectedProgress || !currentSummary ? (
             <div className="py-16 text-center text-xs text-neutral-400">
-              左のリストから生徒を選択してください。
+              左の名簿から生徒を選択してください。
             </div>
           ) : (
             <>
-              {/* Student Header + Tabs */}
-              <div className="flex flex-wrap items-center justify-between gap-4 border-b border-neutral-200 pb-5">
-                <div>
-                  <h1 className="text-lg font-bold text-neutral-900">
-                    {selectedStudent.name}
-                  </h1>
-                  <p className="mt-0.5 text-xs text-neutral-500">
-                    {selectedStudent.classLabel} ・ Lv.{currentSummary.index + 1}/
-                    {ALL_MICRO_STEPS.length}（{currentSummary.stage}・{currentSummary.title}）
-                  </p>
+              {/* Student Header + Per-Student Mode Toggles + Tabs */}
+              <div className="space-y-4 border-b border-neutral-200 pb-5">
+                <div className="flex flex-wrap items-start justify-between gap-4">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h1 className="text-xl font-bold text-neutral-900">
+                        {selectedStudent.name}
+                      </h1>
+                      <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-700">
+                        {selectedStudent.classLabel}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-xs text-neutral-500">
+                      STEP {currentSummary.index + 1} / {ALL_MICRO_STEPS.length}（
+                      {currentSummary.stage}・{currentSummary.title}）
+                    </p>
+                  </div>
+
+                  {/* Per-Student Mode Switches (Moved here from cramped sidebar rows!) */}
+                  <div className="flex flex-wrap items-center gap-3 rounded-xl border border-neutral-200 bg-neutral-50 px-3.5 py-2">
+                    <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-neutral-700">
+                      <span>自習モード</span>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={Boolean(selectedProgress.selfStudyEnabled)}
+                        onClick={() => {
+                          const next = !selectedProgress.selfStudyEnabled;
+                          onToggleSelfStudy(selectedStudent.id, next);
+                          showToast(
+                            `${selectedStudent.name} の自習モードを${next ? '有効' : '無効'}にしました`
+                          );
+                        }}
+                        className={`relative inline-flex h-5 w-9 items-center rounded-full transition ${
+                          selectedProgress.selfStudyEnabled ? 'bg-blue-700' : 'bg-neutral-300'
+                        }`}
+                      >
+                        <span
+                          className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition ${
+                            selectedProgress.selfStudyEnabled ? 'translate-x-4.5' : 'translate-x-1'
+                          }`}
+                        />
+                      </button>
+                    </label>
+
+                    <span className="h-4 w-px bg-neutral-200" />
+
+                    <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-neutral-700">
+                      <span>ステップ自由選択</span>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={Boolean(selectedProgress.freeSelectEnabled)}
+                        onClick={() => {
+                          const next = !selectedProgress.freeSelectEnabled;
+                          onToggleFreeSelect(selectedStudent.id, next);
+                          showToast(
+                            `${selectedStudent.name} のステップ自由選択を${next ? '有効' : '無効'}にしました`
+                          );
+                        }}
+                        className={`relative inline-flex h-5 w-9 items-center rounded-full transition ${
+                          selectedProgress.freeSelectEnabled ? 'bg-teal-700' : 'bg-neutral-300'
+                        }`}
+                      >
+                        <span
+                          className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition ${
+                            selectedProgress.freeSelectEnabled ? 'translate-x-4.5' : 'translate-x-1'
+                          }`}
+                        />
+                      </button>
+                    </label>
+                  </div>
                 </div>
 
-                <div className="flex rounded-lg bg-neutral-100 p-1 text-xs font-semibold">
+                <div className="flex flex-wrap rounded-lg bg-neutral-100 p-1 text-xs font-semibold">
                   {(
                     [
                       ['grading', '採点・ステップ設定'],
                       ['history', `得点履歴・メモ (${selectedProgress.approvals.length})`],
                       ['variants', `類題バンク (${variantPool.length})`],
+                      ['feedback', `生徒からの要望 (${feedbackItems.length})`],
                     ] as const
                   ).map(([tabKey, label]) => (
                     <button
@@ -496,7 +785,7 @@ export function TeacherDashboard({
                 <div className="mt-6 space-y-8">
                   <section className="space-y-3">
                     <label className="block text-xs font-bold text-neutral-700">
-                      学習レベルの指定（全 {ALL_MICRO_STEPS.length} ステップから選択）
+                      学習ステップの指定（全 {ALL_MICRO_STEPS.length} ステップから選択）
                     </label>
                     <div className="grid gap-2.5 sm:grid-cols-[180px_1fr_auto]">
                       <select
@@ -645,7 +934,7 @@ export function TeacherDashboard({
                     <div className="flex items-center justify-between pt-1">
                       <span className="text-xs text-neutral-500">
                         {accuracyPercent >= threshold
-                          ? '合格として次のレベルへ進みます'
+                          ? '合格として次のステップへ進みます'
                           : `${threshold}%未満のため同問題数の類題へ切り替わります`}
                       </span>
                       <button
@@ -676,7 +965,7 @@ export function TeacherDashboard({
                           }`}
                         >
                           {isCurrentlyFailing
-                            ? '不合格のためのおすすめ戻りレベル（前提単元へ戻して基礎を固める）'
+                            ? '不合格のためのおすすめ戻りステップ（前提単元へ戻して基礎を固める）'
                             : 'つまずき時の戻り学習リンク（前提単元）'}
                         </h3>
                         <span className="text-[11px] text-neutral-500">
@@ -713,7 +1002,7 @@ export function TeacherDashboard({
                                   </span>
                                 )}
                                 <span>
-                                  {rem.stage}（Lv.{rem.index + 1}）
+                                  {rem.stage}（STEP {rem.index + 1}）
                                 </span>
                               </div>
                               <div className="mt-0.5 truncate font-semibold text-neutral-800">
@@ -787,7 +1076,7 @@ export function TeacherDashboard({
                           対面採点 <strong className="text-neutral-900">{teacherCount}</strong> 回
                         </span>
                         <span className="rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-1.5 font-semibold text-amber-900">
-                          複数回繰り返したレベル{' '}
+                          複数回繰り返したステップ{' '}
                           <strong>{repeatedLevelCount}</strong> 件
                         </span>
                         {avgAccuracy !== null && (
@@ -810,7 +1099,7 @@ export function TeacherDashboard({
                     {/* Level-by-Level Repetition & Score Progression */}
                     <div>
                       <h3 className="text-xs font-bold text-neutral-700">
-                        レベル別 得点・繰り返し挑戦の記録
+                        ステップ別 得点・繰り返し挑戦の記録
                       </h3>
                       {stepGroups.length === 0 ? (
                         <p className="mt-2 text-xs text-neutral-400">
@@ -826,7 +1115,7 @@ export function TeacherDashboard({
                                 <div className="flex flex-wrap items-center justify-between gap-2">
                                   <div className="flex flex-wrap items-center gap-2">
                                     <span className="rounded bg-neutral-100 px-1.5 py-0.5 font-mono text-[11px] font-bold text-neutral-600">
-                                      Lv.{s.index + 1}
+                                      STEP {s.index + 1}
                                     </span>
                                     <span className="font-bold text-neutral-900">
                                       {s.stage}・{s.title}
@@ -915,7 +1204,7 @@ export function TeacherDashboard({
                                       {dateText}
                                     </span>
                                     <span className="font-semibold text-neutral-900">
-                                      Lv.{s.index + 1} {s.title}
+                                      STEP {s.index + 1} {s.title}
                                     </span>
                                     <span
                                       className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${

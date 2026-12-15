@@ -167,26 +167,25 @@ export function StudentAvatarCard({ studentName, progress }: StudentAvatarCardPr
     notesCount * 25 +
     progress.streakCount * 15;
 
-  const xpPerLevel = 150;
-  const charLevel = Math.floor(totalXp / xpPerLevel) + 1;
-  const xpInCurrentLevel = totalXp % xpPerLevel;
-  const progressPercent = Math.min(100, Math.round((xpInCurrentLevel / xpPerLevel) * 100));
-  const xpRemaining = xpPerLevel - xpInCurrentLevel;
+  const xpPerRank = 150;
+  const charRank = Math.floor(totalXp / xpPerRank) + 1;
+  const xpInCurrentRank = totalXp % xpPerRank;
+  const progressPercent = Math.min(100, Math.round((xpInCurrentRank / xpPerRank) * 100));
 
   const tier =
-    [...CHARACTER_TIERS].reverse().find((t) => charLevel >= t.minLevel) ??
+    [...CHARACTER_TIERS].reverse().find((t) => charRank >= t.minLevel) ??
     CHARACTER_TIERS[0];
 
   return (
     <section
-      aria-label="がんばりアバターと成長ステータス"
+      aria-label="がんばりアバターと成長ランク"
       className={`mb-5 rounded-2xl border border-slate-200/90 bg-gradient-to-r ${tier.accentBg} px-5 py-4 shadow-[0_1px_6px_rgba(15,23,42,0.04)]`}
     >
       <div className="flex flex-wrap items-center gap-4">
         <div className="relative shrink-0">
           <CharacterAvatarSvg stageKey={tier.stageKey} />
           <span className="absolute -right-1 -bottom-1 rounded-full bg-slate-900 px-2 py-0.5 text-[10px] font-bold text-white shadow-xs">
-            Lv.{charLevel}
+            Rank {charRank}
           </span>
         </div>
 
@@ -194,10 +193,7 @@ export function StudentAvatarCard({ studentName, progress }: StudentAvatarCardPr
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-sm font-bold text-slate-900">{studentName}</span>
             <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${tier.badgeColor}`}>
-              {tier.title}
-            </span>
-            <span className="text-[11px] font-semibold text-slate-500">
-              累計 {totalXp.toLocaleString()} XP
+              がんばりランク {charRank}・{tier.title}
             </span>
           </div>
 
@@ -209,7 +205,7 @@ export function StudentAvatarCard({ studentName, progress }: StudentAvatarCardPr
               />
             </div>
             <span className="shrink-0 text-[11px] font-semibold text-slate-600">
-              次のレベルまであと {xpRemaining} XP
+              次のランクまで {progressPercent}%
             </span>
           </div>
 

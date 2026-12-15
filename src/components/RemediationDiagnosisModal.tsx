@@ -66,13 +66,13 @@ export function RemediationDiagnosisModal({
         recommendedStep: matched,
         explanation:
           data.explanation ||
-          `まずは土台となる「${matched.title}」を90%以上でクリアしてから戻ると、このレベルもスムーズに解けるようになります。`,
+          `まずは土台となる「${matched.title}」を90%以上でクリアしてから戻ると、このステップもスムーズに解けるようになります。`,
       });
     } catch {
       const fallback = candidates[0];
       setDiagnosis({
         recommendedStep: fallback,
-        explanation: `まずは土台となる「${fallback.title}」を復習してから、もう一度このレベルに挑戦しましょう。`,
+        explanation: `まずは土台となる「${fallback.title}」を復習してから、もう一度このステップに挑戦しましょう。`,
       });
     } finally {
       setDiagnosing(false);
@@ -96,7 +96,7 @@ export function RemediationDiagnosisModal({
           どこがいちばん難しく感じましたか？
         </h2>
         <p className="mt-1 text-xs leading-relaxed text-slate-500">
-          同じレベルで何度も止まるときは、1つ前の土台を復習する方が結果的に早く合格できます。つまずいた理由を教えてください。
+          同じステップで何度も止まるときは、1つ前の土台を復習する方が結果的に早く合格できます。つまずいた理由を教えてください。
         </p>
 
         {!diagnosis ? (
@@ -142,7 +142,7 @@ export function RemediationDiagnosisModal({
                 onClick={() => onStayOnCurrent(freeText.trim() || undefined)}
                 className="text-xs font-medium text-slate-500 hover:text-slate-900"
               >
-                このまま同じレベルの類題を解く
+                このまま同じステップの類題を解く
               </button>
               <button
                 type="button"
@@ -151,7 +151,7 @@ export function RemediationDiagnosisModal({
                 className="inline-flex items-center gap-2 rounded-xl bg-teal-700 px-5 py-2.5 text-xs font-bold text-white transition hover:bg-teal-800 disabled:opacity-50"
               >
                 {diagnosing && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                <span>おすすめの戻りレベルを診断する</span>
+                <span>おすすめの戻りステップを診断する</span>
               </button>
             </div>
           </div>
@@ -159,10 +159,10 @@ export function RemediationDiagnosisModal({
           <div className="mt-5 space-y-4">
             <div className="rounded-xl border border-teal-200 bg-teal-50/60 p-4">
               <div className="text-[11px] font-bold text-teal-800">
-                おすすめの戻り学習レベル
+                おすすめの戻り学習ステップ
               </div>
               <div className="mt-1 text-base font-bold text-slate-900">
-                レベル {diagnosis.recommendedStep.index + 1}：{diagnosis.recommendedStep.title}
+                ステップ {diagnosis.recommendedStep.index + 1}：{diagnosis.recommendedStep.title}
               </div>
               <div className="text-xs text-slate-500">
                 {diagnosis.recommendedStep.stage} ／ {diagnosis.recommendedStep.category}
@@ -171,7 +171,7 @@ export function RemediationDiagnosisModal({
                 {diagnosis.explanation}
               </p>
               <p className="mt-2 text-[11px] text-teal-900/80">
-                ※ この基礎レベルを90%以上でクリアすると、自動的に元のレベルへ戻ります。
+                ※ この基礎ステップを90%以上でクリアすると、自動的に元のステップへ戻ります。
               </p>
             </div>
 
@@ -190,12 +190,12 @@ export function RemediationDiagnosisModal({
                         onClick={() =>
                           setDiagnosis({
                             recommendedStep: alt,
-                            explanation: `「${alt.title}」から復習して、土台をしっかり固めてから元のレベルへ戻りましょう。`,
+                            explanation: `「${alt.title}」から復習して、土台をしっかり固めてから元のステップへ戻りましょう。`,
                           })
                         }
                         className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-medium text-slate-700 hover:border-teal-400"
                       >
-                        Lv.{alt.index + 1} {alt.title}
+                        STEP {alt.index + 1} {alt.title}
                       </button>
                     ))}
                 </div>
@@ -208,7 +208,7 @@ export function RemediationDiagnosisModal({
                 onClick={() => onStayOnCurrent(combinedReason)}
                 className="text-xs font-medium text-slate-500 hover:text-slate-900"
               >
-                元のレベルで再挑戦する
+                元のステップで再挑戦する
               </button>
               <button
                 type="button"
@@ -218,7 +218,7 @@ export function RemediationDiagnosisModal({
                 className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-5 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-teal-800"
               >
                 <CornerUpLeft className="h-3.5 w-3.5" />
-                <span>この基礎レベルに戻って復習する</span>
+                <span>この基礎ステップに戻って復習する</span>
               </button>
             </div>
           </div>

@@ -16,9 +16,9 @@ interface AiTutorPanelProps {
 }
 
 const QUICK_PROMPTS = [
-  'この単元のポイントをわかりやすく教えて',
-  '(1)番の解き方のヒントだけ教えて',
-  '途中の式変形がわからない',
+  '(1)番を1ステップずつ一緒に解きたい',
+  'この単元の考え方を図や具体例で教えて',
+  '途中計算が合っているか確認してほしい',
 ];
 
 export function AiTutorPanel({
@@ -152,7 +152,7 @@ export function AiTutorPanel({
               {messages.length === 0 && (
                 <div className="space-y-3 pt-4">
                   <p className="text-xs leading-relaxed text-neutral-500">
-                    わからない箇所を入力してください。解き方のヒントを段階的にお伝えします。
+                    答えをそのまま出すのではなく、1ステップずつ対話しながら一緒に解きます。わからない問題番号や途中の計算を送ってみてください。
                   </p>
                   <div className="flex flex-col gap-2">
                     {QUICK_PROMPTS.map((q) => (
@@ -224,7 +224,7 @@ export function AiTutorPanel({
                 type="text"
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
-                placeholder="質問を入力..."
+                placeholder="質問や途中計算の答えを入力..."
                 disabled={loading}
                 className="flex-1 rounded-xl border border-neutral-200 bg-neutral-50 px-3.5 py-2.5 text-xs text-neutral-900 placeholder:text-neutral-400 focus:border-neutral-900 focus:bg-white focus:outline-none"
               />

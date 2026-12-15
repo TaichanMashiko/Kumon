@@ -108,6 +108,15 @@ function fmtSigned(n: number): string {
   return n >= 0 ? `+ ${n}` : `- ${Math.abs(n)}`;
 }
 
+function fmtComplex(re: number, im: number): string {
+  if (re === 0 && im === 0) return '0';
+  const imAbs = Math.abs(im);
+  const imUnit = imAbs === 1 ? 'i' : `${imAbs}i`;
+  if (re === 0) return im < 0 ? `-${imUnit}` : imUnit;
+  if (im === 0) return `${re}`;
+  return im < 0 ? `${re} - ${imUnit}` : `${re} + ${imUnit}`;
+}
+
 function fmtTerm(coef: number, variable: string, isFirst = false): string {
   if (coef === 0) return '';
   const abs = Math.abs(coef);
@@ -433,10 +442,18 @@ function generateSingleProblem(
         };
       }
       if (shape === 'circle') {
-        const r = randInt(rng, 2, 10);
+        const r = randInt(rng, 2, 16);
+        const useDiameter = rng() < 0.45;
+        const area = Number((r * r * 3.14).toFixed(2));
+        if (useDiameter) {
+          return {
+            prompt: `直径 $${2 * r}\\text{ cm}$ の円の面積を求めよ。（円周率は $3.14$ とする）`,
+            answer: `$${area}\\text{ cm}^2$`,
+          };
+        }
         return {
           prompt: `半径 $${r}\\text{ cm}$ の円の面積を求めよ。（円周率は $3.14$ とする）`,
-          answer: `$${Number((r * r * 3.14).toFixed(2))}\\text{ cm}^2$`,
+          answer: `$${area}\\text{ cm}^2$`,
         };
       }
       return {
@@ -561,26 +578,31 @@ function generateSingleProblem(
 
     case 'expand_poly': {
       const kind = (params.kind as string) || 'x_ab';
-      const a = randNonZero(rng, -8, 8);
-      const b = randNonZero(rng, -8, 8);
+      const a = randNonZero(rng, -12, 12);
+      const b = randNonZero(rng, -12, 12);
       if (kind === 'square') {
+        const c = rng() < 0.35 ? randInt(rng, 2, 4) : 1;
+        const k = randNonZero(rng, -12, 12);
         return {
-          prompt: `$(${fmtLinear(1, a)})^2$ を展開せよ。`,
-          answer: `$${fmtQuad(1, 2 * a, a * a)}$`,
+          prompt: `$(${fmtLinear(c, k)})^2$ を展開せよ。`,
+          answer: `$${fmtQuad(c * c, 2 * c * k, k * k)}$`,
         };
       }
       if (kind === 'diff_sq') {
-        const k = randInt(rng, 2, 12);
+        const c = rng() < 0.4 ? randInt(rng, 2, 4) : 1;
+        const k = randInt(rng, 2, 15);
+        const xTerm = c === 1 ? 'x' : `${c}x`;
+        const x2Term = c === 1 ? 'x^2' : `${c * c}x^2`;
         return {
-          prompt: `$(x + ${k})(x - ${k})$ を展開せよ。`,
-          answer: `$x^2 - ${k * k}$`,
+          prompt: `$(${xTerm} + ${k})(${xTerm} - ${k})$ を展開せよ。`,
+          answer: `$${x2Term} - ${k * k}$`,
         };
       }
       if (kind === 'ax_b_cx_d') {
-        const c1 = randInt(rng, 2, 4);
-        const c2 = randInt(rng, 1, 3);
-        const d1 = randNonZero(rng, -5, 5);
-        const d2 = randNonZero(rng, -5, 5);
+        const c1 = randInt(rng, 2, 5);
+        const c2 = randInt(rng, 1, 4);
+        const d1 = randNonZero(rng, -7, 7);
+        const d2 = randNonZero(rng, -7, 7);
         return {
           prompt: `$(${fmtLinear(c1, d1)})(${fmtLinear(c2, d2)})$ を展開せよ。`,
           answer: `$${fmtQuad(c1 * c2, c1 * d2 + c2 * d1, d1 * d2)}$`,
@@ -595,24 +617,28 @@ function generateSingleProblem(
     case 'factor_poly': {
       const kind = (params.kind as string) || 'monic';
       if (kind === 'diff_sq') {
-        const k = randInt(rng, 2, 12);
+        const c = rng() < 0.4 ? randInt(rng, 2, 4) : 1;
+        let k = randInt(rng, 2, 15);
+        while (c > 1 && gcd(c, k) > 1) k += 1;
+        const xTerm = c === 1 ? 'x' : `${c}x`;
+        const x2Term = c === 1 ? 'x^2' : `${c * c}x^2`;
         return {
-          prompt: `$x^2 - ${k * k}$ を因数分解せよ。`,
-          answer: `$(x + ${k})(x - ${k})$`,
+          prompt: `$${x2Term} - ${k * k}$ を因数分解せよ。`,
+          answer: `$(${xTerm} + ${k})(${xTerm} - ${k})$`,
         };
       }
       if (kind === 'tasuki') {
-        const a = randInt(rng, 2, 4);
-        const c = randInt(rng, 1, 3);
-        const b = randNonZero(rng, -5, 5);
-        const d = randNonZero(rng, -5, 5);
+        const a = randInt(rng, 2, 5);
+        const c = randInt(rng, 1, 4);
+        const b = randNonZero(rng, -7, 7);
+        const d = randNonZero(rng, -7, 7);
         return {
           prompt: `$${fmtQuad(a * c, a * d + b * c, b * d)}$ を因数分解せよ。`,
           answer: `$(${fmtLinear(a, b)})(${fmtLinear(c, d)})$`,
         };
       }
-      const a = randNonZero(rng, -8, 8);
-      const b = randNonZero(rng, -8, 8);
+      const a = randNonZero(rng, -12, 12);
+      const b = randNonZero(rng, -12, 12);
       return {
         prompt: `$${fmtQuad(1, a + b, a * b)}$ を因数分解せよ。`,
         answer: `$(${fmtLinear(1, a)})(${fmtLinear(1, b)})$`,
@@ -622,8 +648,8 @@ function generateSingleProblem(
     case 'sqrt_calc': {
       const kind = (params.kind as string) || 'simplify';
       if (kind === 'rationalize') {
-        const r = pick(rng, [2, 3, 5, 6, 7]);
-        const num = randInt(rng, 1, 6);
+        const r = pick(rng, [2, 3, 5, 6, 7, 10, 11, 13]);
+        const num = randInt(rng, 1, 12);
         const g = gcd(num, r);
         const top = num / g === 1 ? `\\sqrt{${r}}` : `${num / g}\\sqrt{${r}}`;
         const bot = r / g;
@@ -632,8 +658,8 @@ function generateSingleProblem(
           answer: bot === 1 ? `$${top}$` : `$\\displaystyle \\frac{${top}}{${bot}}$`,
         };
       }
-      const k = randInt(rng, 2, 6);
-      const r = pick(rng, [2, 3, 5, 6, 7]);
+      const k = randInt(rng, 2, 10);
+      const r = pick(rng, [2, 3, 5, 6, 7, 10, 11]);
       const n = k * k * r;
       return {
         prompt: `$\\sqrt{${n}}$ を $a\\sqrt{b}$ の形にせよ。`,
@@ -642,8 +668,8 @@ function generateSingleProblem(
     }
 
     case 'quad_eq': {
-      const r1 = randNonZero(rng, -7, 7);
-      const r2 = randNonZero(rng, -7, 7);
+      const r1 = randNonZero(rng, -9, 9);
+      const r2 = randNonZero(rng, -9, 9);
       const ans = r1 === r2 ? `$x = ${r1}$` : `$x = ${Math.min(r1, r2)}, \\ ${Math.max(r1, r2)}$`;
       return {
         prompt: `$${fmtQuad(1, -(r1 + r2), r1 * r2)} = 0$ を解け。`,
@@ -659,11 +685,36 @@ function generateSingleProblem(
         [8, 15, 17],
         [9, 12, 15],
         [7, 24, 25],
+        [10, 24, 26],
+        [12, 16, 20],
+        [15, 20, 25],
+        [9, 40, 41],
+        [12, 35, 37],
       ];
-      const [a, b, c] = pick(rng, triples);
+      const mode = randInt(rng, 0, 2);
+      if (mode === 0) {
+        const [a, b, c] = pick(rng, triples);
+        return {
+          prompt: `直角をはさむ2辺の長さが $${a}, \\ ${b}$ の直角三角形の斜辺の長さを求めよ。`,
+          answer: `$${c}$`,
+        };
+      }
+      if (mode === 1) {
+        const [a, b, c] = pick(rng, triples);
+        const swap = rng() < 0.5;
+        const known = swap ? b : a;
+        const missing = swap ? a : b;
+        return {
+          prompt: `斜辺の長さが $${c}$、他の1辺の長さが $${known}$ の直角三角形の残りの1辺を求めよ。`,
+          answer: `$${missing}$`,
+        };
+      }
+      const a = randInt(rng, 2, 9);
+      const b = randInt(rng, a, 10);
+      const sq = a * a + b * b;
       return {
         prompt: `直角をはさむ2辺の長さが $${a}, \\ ${b}$ の直角三角形の斜辺の長さを求めよ。`,
-        answer: `$${c}$`,
+        answer: `$${simplifySqrt(sq).tex}$`,
       };
     }
 
@@ -712,8 +763,8 @@ function generateSingleProblem(
 
     case 'hs_comb_perm': {
       const mode = (params.mode as string) || 'P';
-      const n = randInt(rng, 5, 9);
-      const r = randInt(rng, 2, Math.min(4, n - 1));
+      const n = randInt(rng, 4, 12);
+      const r = randInt(rng, 1, Math.min(5, n - 1));
       if (mode === 'C') {
         return { prompt: `$_{${n}}\\mathrm{C}_{${r}}$ を計算せよ。`, answer: `$${nCr(n, r)}$` };
       }
@@ -721,22 +772,31 @@ function generateSingleProblem(
     }
 
     case 'hs_complex': {
-      const a = randNonZero(rng, -5, 5);
-      const b = randNonZero(rng, -5, 5);
-      const c = randNonZero(rng, -5, 5);
-      const d = randNonZero(rng, -5, 5);
+      const a = randNonZero(rng, -6, 6);
+      const b = randNonZero(rng, -6, 6);
+      const c = randNonZero(rng, -6, 6);
+      const d = randNonZero(rng, -6, 6);
       const isMul = Boolean(params.isMul);
+      const z1 = fmtComplex(a, b);
+      const z2 = fmtComplex(c, d);
       if (isMul) {
         const re = a * c - b * d;
         const im = a * d + b * c;
         return {
-          prompt: `$(${a} ${fmtSigned(b)}i)(${c} ${fmtSigned(d)}i)$ を計算せよ。`,
-          answer: `$${re} ${fmtSigned(im)}i$`,
+          prompt: `$(${z1})(${z2})$ を計算せよ。`,
+          answer: `$${fmtComplex(re, im)}$`,
+        };
+      }
+      const isSub = rng() < 0.45;
+      if (isSub) {
+        return {
+          prompt: `$(${z1}) - (${z2})$ を計算せよ。`,
+          answer: `$${fmtComplex(a - c, b - d)}$`,
         };
       }
       return {
-        prompt: `$(${a} ${fmtSigned(b)}i) + (${c} ${fmtSigned(d)}i)$ を計算せよ。`,
-        answer: `$${a + c} ${fmtSigned(b + d)}i$`,
+        prompt: `$(${z1}) + (${z2})$ を計算せよ。`,
+        answer: `$${fmtComplex(a + c, b + d)}$`,
       };
     }
 
@@ -815,18 +875,25 @@ function generateSingleProblem(
     }
 
     case 'hs3_int_sub': {
-      const k = randInt(rng, 1, 5);
-      const n = randInt(rng, 2, 5);
-      const pwr = randInt(rng, 2, 3);
-      if (pwr === 2) {
+      const k = randInt(rng, 1, 12);
+      const n = randInt(rng, 2, 7);
+      const mode = randInt(rng, 0, 2);
+      if (mode === 0) {
         return {
           prompt: `$\\displaystyle \\int 2x(x^2 + ${k})^{${n}} \\, dx$`,
           answer: `$\\displaystyle \\frac{1}{${n + 1}}(x^2 + ${k})^{${n + 1}} + C$`,
         };
       }
+      if (mode === 1) {
+        return {
+          prompt: `$\\displaystyle \\int 3x^2(x^3 + ${k})^{${n}} \\, dx$`,
+          answer: `$\\displaystyle \\frac{1}{${n + 1}}(x^3 + ${k})^{${n + 1}} + C$`,
+        };
+      }
+      const a = randInt(rng, 2, 5);
       return {
-        prompt: `$\\displaystyle \\int 3x^2(x^3 + ${k})^{${n}} \\, dx$`,
-        answer: `$\\displaystyle \\frac{1}{${n + 1}}(x^3 + ${k})^{${n + 1}} + C$`,
+        prompt: `$\\displaystyle \\int (${a}x + ${k})^{${n}} \\, dx$`,
+        answer: `$\\displaystyle \\frac{1}{${a * (n + 1)}}(${a}x + ${k})^{${n + 1}} + C$`,
       };
     }
 
@@ -851,7 +918,7 @@ function buildStructuralVariant(
   base: GeneratedProblem,
   variantNumber: number
 ): GeneratedProblem {
-  // 小1〜小2の狭い範囲のたし算・ひき算は、類題時に「虫食い」「文章題」へ構造変化させて本当の理解を問う
+  // 小1〜小3の狭い範囲のたし算・ひき算・かけ算・わり算は、類題時に「虫食い」「逆算」「文章題」へ構造変化させて本当の理解を問う
   if (spec.template === 'add') {
     const m = base.prompt.match(/^\$(\d+)\s*\+\s*(\d+)\$$/);
     if (m) {
@@ -865,8 +932,8 @@ function buildStructuralVariant(
       if (mode === 1) {
         return { prompt: `$\\square + ${b} = ${sum}$`, answer: `$\\square = ${a}$` };
       }
-      const items = ['りんご', 'みかん', 'えんぴつ', 'あめ', 'カード'];
-      const item = items[Math.floor(rng() * items.length)];
+      const items = ['りんご', 'みかん', 'えんぴつ', 'あめ', 'カード', 'どんぐり'];
+      const item = items[(variantNumber + a + b) % items.length];
       return {
         prompt: `${item}が $${a}$ こあります。$${b}$ こふえると、あわせて何こですか。`,
         answer: `$${sum}$ こ`,
@@ -879,35 +946,98 @@ function buildStructuralVariant(
       const a = Number(m[1]);
       const b = Number(m[2]);
       const diff = a - b;
-      const mode = (variantNumber + Math.floor(rng() * 2)) % 2;
+      const mode = (variantNumber + Math.floor(rng() * 3)) % 3;
       if (mode === 0) {
         return { prompt: `$${a} - \\square = ${diff}$`, answer: `$\\square = ${b}$` };
       }
-      const items = ['おりがみ', 'あめ', 'シール', 'どんぐり'];
-      const item = items[Math.floor(rng() * items.length)];
+      if (mode === 1) {
+        return { prompt: `$\\square - ${b} = ${diff}$`, answer: `$\\square = ${a}$` };
+      }
+      const items = ['おりがみ', 'あめ', 'シール', 'どんぐり', 'えんぴつ'];
+      const item = items[(variantNumber + a + b) % items.length];
       return {
         prompt: `${item}が $${a}$ こあります。$${b}$ こつかうと、のこりは何こですか。`,
         answer: `$${diff}$ こ`,
       };
     }
   }
+  if (spec.template === 'mul') {
+    const m = base.prompt.match(/^\$(\d+)\s*\\times\s*(\d+)\$$/);
+    if (m) {
+      const a = Number(m[1]);
+      const b = Number(m[2]);
+      const prod = a * b;
+      const mode = (variantNumber + Math.floor(rng() * 3)) % 3;
+      if (mode === 0) {
+        return { prompt: `$${a} \\times \\square = ${prod}$`, answer: `$\\square = ${b}$` };
+      }
+      if (mode === 1) {
+        return { prompt: `$\\square \\times ${b} = ${prod}$`, answer: `$\\square = ${a}$` };
+      }
+      const sets = ['ふくろ', 'はこ', 'おさら', 'グループ'];
+      const unit = sets[(variantNumber + a + b) % sets.length];
+      return {
+        prompt: `1${unit}に $${a}$ こずつ入っています。$${b}$ ${unit}で全部で何こですか。`,
+        answer: `$${prod}$ こ`,
+      };
+    }
+  }
+  if (spec.template === 'mul_blank') {
+    const m = base.prompt.match(/^\$(\d+)\s*\\times\s*\\square\s*=\s*(\d+)\$$/);
+    if (m) {
+      const a = Number(m[1]);
+      const prod = Number(m[2]);
+      const b = Math.round(prod / a);
+      const mode = (variantNumber + Math.floor(rng() * 2)) % 2;
+      if (mode === 0) {
+        return { prompt: `$\\square \\times ${a} = ${prod}$`, answer: `$\\square = ${b}$` };
+      }
+      return {
+        prompt: `$${a}$ こずつ分けると全部で $${prod}$ こになります。何人分ですか。`,
+        answer: `$${b}$ 人分`,
+      };
+    }
+  }
+  if (spec.template === 'div_exact') {
+    const m = base.prompt.match(/^\$(\d+)\s*\\div\s*(\d+)\$$/);
+    if (m) {
+      const a = Number(m[1]);
+      const b = Number(m[2]);
+      const q = Math.round(a / b);
+      const mode = (variantNumber + Math.floor(rng() * 3)) % 3;
+      if (mode === 0) {
+        return { prompt: `$${a} \\div \\square = ${q}$`, answer: `$\\square = ${b}$` };
+      }
+      if (mode === 1) {
+        return { prompt: `$\\square \\div ${b} = ${q}$`, answer: `$\\square = ${a}$` };
+      }
+      return {
+        prompt: `$${a}$ このあめを $${b}$ 人で同じ数ずつ分けると、1人分は何こですか。`,
+        answer: `$${q}$ こ`,
+      };
+    }
+  }
+  if (spec.template === 'div_rem') {
+    const m = base.prompt.match(/^\$(\d+)\s*\\div\s*(\d+)\$$/);
+    if (m) {
+      const a = Number(m[1]);
+      const b = Number(m[2]);
+      const q = Math.floor(a / b);
+      const r = a % b;
+      return {
+        prompt: `$${a}$ まいのおりがみを $${b}$ 人で同じ数ずつ分けると、1人何まいになって何まいあまりますか。`,
+        answer: `${q} あまり ${r}`,
+      };
+    }
+  }
   return base;
 }
 
-export function generateWorksheetData(
+function generateWorksheetProblems(
   spec: MicroStepSpec,
-  variantNumber = 0
-): GeneratedWorksheet {
-  // v0 の問題集合を先に把握し、類題 (variantNumber > 0) では極力重複を排除する
-  const excludePrompts = new Set<string>();
-  if (variantNumber > 0) {
-    const baseRng = createRng(`${spec.id}::v0`);
-    for (let i = 0; i < spec.questionCount; i += 1) {
-      const p0 = generateSingleProblem(baseRng, spec.template, spec.params, i);
-      excludePrompts.add(p0.prompt);
-    }
-  }
-
+  variantNumber: number,
+  excludePrompts: Set<string>
+): GeneratedProblem[] {
   const rng = createRng(`${spec.id}::v${variantNumber}::salt${variantNumber * 997}`);
   const problems: GeneratedProblem[] = [];
   const usageCount = new Map<string, number>();
@@ -917,18 +1047,18 @@ export function generateWorksheetData(
     let bestProb: GeneratedProblem | null = null;
     let bestScore = Infinity;
 
-    for (let retry = 0; retry < 40; retry += 1) {
+    for (let retry = 0; retry < 50; retry += 1) {
       const candidate = generateSingleProblem(
         rng,
         spec.template,
         spec.params,
-        i + retry * 3 + variantNumber * 11
+        i + retry * 3 + variantNumber * 17
       );
       const used = usageCount.get(candidate.prompt) ?? 0;
       const inExclude = excludePrompts.has(candidate.prompt) ? 1 : 0;
       const isAdjacent = candidate.prompt === prevPrompt ? 1 : 0;
-      // スコアが小さいほど良い: 隣接重複を強く回避 > 使用回数が少ない > v0と被らない
-      const score = isAdjacent * 10000 + used * 100 + inExclude * 10;
+      // スコアが小さいほど良い: 隣接重複を強く回避 > 今回の重複を回避 > 前回(v0/直前類題)と被らない
+      const score = isAdjacent * 10000 + used * 200 + inExclude * 50;
 
       if (score < bestScore) {
         bestScore = score;
@@ -939,22 +1069,57 @@ export function generateWorksheetData(
 
     let prob = bestProb!;
 
-    // 定義域が狭い単元（例: 和が5まで、10からひく計算）で新しい組み合わせが尽きた場合は、虫食い・文章題へ構造変換！
+    // 定義域が狭い単元（九九の1つの段・和が5まで・10からひく計算など）で新しい組み合わせが尽きた場合は、
+    // 虫食い・逆算・文章題へ構造変換して「同じ問題の順番違い」を防ぐ！
     if (
       variantNumber > 0 &&
       (excludePrompts.has(prob.prompt) || (usageCount.get(prob.prompt) ?? 0) > 0)
     ) {
-      const transformed = buildStructuralVariant(rng, spec, prob, variantNumber + i);
-      const tUsed = usageCount.get(transformed.prompt) ?? 0;
-      const pUsed = usageCount.get(prob.prompt) ?? 0;
-      if (transformed.prompt !== prevPrompt && tUsed <= pUsed) {
-        prob = transformed;
+      let bestTransformed = prob;
+      for (let t = 0; t < 4; t += 1) {
+        const transformed = buildStructuralVariant(rng, spec, prob, variantNumber * 5 + i + t);
+        const tUsed = usageCount.get(transformed.prompt) ?? 0;
+        const pUsed = usageCount.get(bestTransformed.prompt) ?? 0;
+        const tEx = excludePrompts.has(transformed.prompt) ? 1 : 0;
+        const pEx = excludePrompts.has(bestTransformed.prompt) ? 1 : 0;
+        if (
+          transformed.prompt !== prevPrompt &&
+          (tEx < pEx || (tEx === pEx && tUsed < pUsed) || (tEx === 0 && tUsed === 0))
+        ) {
+          bestTransformed = transformed;
+          if (tEx === 0 && tUsed === 0) break;
+        }
       }
+      prob = bestTransformed;
     }
 
     usageCount.set(prob.prompt, (usageCount.get(prob.prompt) ?? 0) + 1);
     problems.push(prob);
   }
+
+  return problems;
+}
+
+export function generateWorksheetData(
+  spec: MicroStepSpec,
+  variantNumber = 0
+): GeneratedWorksheet {
+  // 類題 (variantNumber > 0) では「実際に表示された v0」および直前類題の問題集合を正確に除外する
+  const excludePrompts = new Set<string>();
+  if (variantNumber > 0) {
+    const v0Problems = generateWorksheetProblems(spec, 0, new Set());
+    for (const p0 of v0Problems) {
+      excludePrompts.add(p0.prompt);
+    }
+    if (variantNumber > 1) {
+      const prevProblems = generateWorksheetProblems(spec, variantNumber - 1, new Set(excludePrompts));
+      for (const pp of prevProblems) {
+        excludePrompts.add(pp.prompt);
+      }
+    }
+  }
+
+  const problems = generateWorksheetProblems(spec, variantNumber, excludePrompts);
 
   return {
     explanation: spec.explanation,

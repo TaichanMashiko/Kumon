@@ -353,17 +353,25 @@ export function generateExamProblem(
     }
 
     case 'hs1_qf_disc': {
-      const b = randInt(rng, 1, 4) * 2;
-      const kLimit = (b * b) / 4;
+      const m = randNonZero(rng, -9, 9);
+      const b = m * 2;
+      const kLimit = m * m;
       const mode = (params.mode as string) || 'two';
       if (mode === 'touch') {
         return {
-          prompt: `2次関数 $y = x^2 + ${b}x + k$ のグラフが $x$ 軸に接するとき、定数 $k$ の値を求めよ。`,
+          prompt: `2次関数 $y = x^2 ${fmtSigned(b)}x + k$ のグラフが $x$ 軸に接するとき、定数 $k$ の値を求めよ。`,
           answer: `$D = 0$ より $k = ${kLimit}$`,
         };
       }
+      const askNoReal = rng() < 0.35;
+      if (askNoReal) {
+        return {
+          prompt: `2次方程式 $x^2 ${fmtSigned(b)}x + k = 0$ が実数解をもたないとき、定数 $k$ の値の範囲を求めよ。`,
+          answer: `$D < 0$ より $k > ${kLimit}$`,
+        };
+      }
       return {
-        prompt: `2次方程式 $x^2 + ${b}x + k = 0$ が異なる2つの実数解をもつとき、定数 $k$ の値の範囲を求めよ。`,
+        prompt: `2次方程式 $x^2 ${fmtSigned(b)}x + k = 0$ が異なる2つの実数解をもつとき、定数 $k$ の値の範囲を求めよ。`,
         answer: `$D > 0$ より $k < ${kLimit}$`,
       };
     }
@@ -409,26 +417,52 @@ export function generateExamProblem(
     case 'hs1_sine_cosine': {
       const mode = (params.mode as string) || 'area';
       if (mode === 'sine') {
-        const a = randInt(rng, 2, 8) * 2;
+        const angleType = randInt(rng, 0, 2);
+        if (angleType === 0) {
+          const deg = pick(rng, [30, 150]);
+          const a = randInt(rng, 2, 16);
+          return {
+            prompt: `$\\triangle\\mathrm{ABC}$ で $a = ${a}, \\ A = ${deg}^\\circ$ のとき、外接円の半径 $R$ を求めよ。`,
+            answer: `$2R = \\frac{${a}}{\\sin ${deg}^\\circ}$ より $R = ${a}$`,
+          };
+        }
+        if (angleType === 1) {
+          const deg = pick(rng, [45, 135]);
+          const k = randInt(rng, 2, 10);
+          return {
+            prompt: `$\\triangle\\mathrm{ABC}$ で $a = ${k}\\sqrt{2}, \\ A = ${deg}^\\circ$ のとき、外接円の半径 $R$ を求めよ。`,
+            answer: `$2R = \\frac{${k}\\sqrt{2}}{\\sin ${deg}^\\circ}$ より $R = ${k}$`,
+          };
+        }
+        const deg = pick(rng, [60, 120]);
+        const k = randInt(rng, 2, 10);
         return {
-          prompt: `$\\triangle\\mathrm{ABC}$ で $a = ${a}, \\ A = 30^\\circ$ のとき、外接円の半径 $R$ を求めよ。`,
-          answer: `$2R = \\frac{${a}}{\\sin 30^\\circ}$ より $R = ${a}$`,
+          prompt: `$\\triangle\\mathrm{ABC}$ で $a = ${k}\\sqrt{3}, \\ A = ${deg}^\\circ$ のとき、外接円の半径 $R$ を求めよ。`,
+          answer: `$2R = \\frac{${k}\\sqrt{3}}{\\sin ${deg}^\\circ}$ より $R = ${k}$`,
         };
       }
       if (mode === 'cosine') {
-        const b = randInt(rng, 2, 6);
-        const c = randInt(rng, 2, 6);
-        const a2 = b * b + c * c - b * c; // cos 60 = 1/2
+        const b = randInt(rng, 2, 9);
+        const c = randInt(rng, 2, 9);
+        const deg = pick(rng, [60, 120]);
+        const a2 = deg === 60 ? b * b + c * c - b * c : b * b + c * c + b * c;
         return {
-          prompt: `$\\triangle\\mathrm{ABC}$ で $b = ${b}, \\ c = ${c}, \\ A = 60^\\circ$ のとき、$a^2$ の値を求めよ。`,
-          answer: `$a^2 = ${b}^2 + ${c}^2 - 2\\cdot ${b}\\cdot ${c}\\cos 60^\\circ = ${a2}$`,
+          prompt: `$\\triangle\\mathrm{ABC}$ で $b = ${b}, \\ c = ${c}, \\ A = ${deg}^\\circ$ のとき、$a^2$ の値を求めよ。`,
+          answer: `$a^2 = ${b}^2 + ${c}^2 - 2\\cdot ${b}\\cdot ${c}\\cos ${deg}^\\circ = ${a2}$`,
         };
       }
-      const b = randInt(rng, 2, 8) * 2;
-      const c = randInt(rng, 3, 9);
+      const deg = pick(rng, [30, 60, 120, 150]);
+      const b = randInt(rng, 2, 10) * 2;
+      const c = randInt(rng, 3, 11);
+      if (deg === 30 || deg === 150) {
+        return {
+          prompt: `$\\triangle\\mathrm{ABC}$ で $b = ${b}, \\ c = ${c}, \\ A = ${deg}^\\circ$ のとき、面積 $S$ を求めよ。`,
+          answer: `$S = \\frac{1}{2}\\cdot ${b}\\cdot ${c}\\sin ${deg}^\\circ = ${fmtFrac(b * c, 4)}$`,
+        };
+      }
       return {
-        prompt: `$\\triangle\\mathrm{ABC}$ で $b = ${b}, \\ c = ${c}, \\ A = 30^\\circ$ のとき、面積 $S$ を求めよ。`,
-        answer: `$S = \\frac{1}{2}\\cdot ${b}\\cdot ${c}\\sin 30^\\circ = ${(b * c) / 4}$`,
+        prompt: `$\\triangle\\mathrm{ABC}$ で $b = ${b}, \\ c = ${c}, \\ A = ${deg}^\\circ$ のとき、面積 $S$ を求めよ。`,
+        answer: `$S = \\frac{1}{2}\\cdot ${b}\\cdot ${c}\\sin ${deg}^\\circ = ${fmtFrac(b * c, 4)}\\sqrt{3}$`,
       };
     }
 
@@ -448,9 +482,9 @@ export function generateExamProblem(
     case 'hsa_prob_events': {
       const mode = (params.mode as string) || 'rep';
       if (mode === 'complement') {
-        const kind = randInt(rng, 0, 2);
+        const kind = randInt(rng, 0, 3);
         if (kind === 0) {
-          const n = randInt(rng, 2, 6);
+          const n = randInt(rng, 2, 8);
           const den = Math.pow(2, n);
           return {
             prompt: `1枚の硬貨を $${n}$ 回投げるとき、少なくとも1回は表が出る確率を求めよ。`,
@@ -458,22 +492,56 @@ export function generateExamProblem(
           };
         }
         if (kind === 1) {
-          const n = randInt(rng, 2, 5);
+          const n = randInt(rng, 2, 7);
           const den = Math.pow(2, n);
           return {
             prompt: `1枚の硬貨を $${n}$ 回投げるとき、少なくとも1回は裏が出る確率を求めよ。`,
             answer: `$1 - \\left(\\frac{1}{2}\\right)^{${n}} = \\frac{${den - 1}}{${den}}$`,
           };
         }
-        const n = randInt(rng, 2, 3);
-        const den = Math.pow(6, n);
-        const comp = Math.pow(5, n);
+        if (kind === 2) {
+          const n = randInt(rng, 2, 4);
+          const target = pick(rng, ['6の目', '1の目', '5以上の目', '3の倍数の目']);
+          const failNum = target === '5以上の目' || target === '3の倍数の目' ? 2 : 5;
+          const failDen = target === '5以上の目' || target === '3の倍数の目' ? 3 : 6;
+          const den = Math.pow(failDen, n);
+          const comp = Math.pow(failNum, n);
+          return {
+            prompt: `1個のさいころを $${n}$ 回投げるとき、少なくとも1回は${target}が出る確率を求めよ。`,
+            answer: `$1 - \\left(\\frac{${failNum}}{${failDen}}\\right)^{${n}} = ${fmtFrac(den - comp, den)}$`,
+          };
+        }
+        const red = randInt(rng, 2, 5);
+        const white = randInt(rng, 3, 6);
+        const tot = red + white;
+        const allPairs = nCr(tot, 2);
+        const whitePairs = nCr(white, 2);
         return {
-          prompt: `1個のさいころを $${n}$ 回投げるとき、少なくとも1回は $6$ の目が出る確率を求めよ。`,
-          answer: `$1 - \\left(\\frac{5}{6}\\right)^{${n}} = ${fmtFrac(den - comp, den)}$`,
+          prompt: `赤玉 $${red}$ 個、白玉 $${white}$ 個が入った袋から同時に $2$ 個取り出すとき、少なくとも $1$ 個は赤玉である確率を求めよ。`,
+          answer: `$1 - \\frac{_{${white}}\\mathrm{C}_2}{_{${tot}}\\mathrm{C}_2} = ${fmtFrac(allPairs - whitePairs, allPairs)}$`,
         };
       }
-      const n = randInt(rng, 3, 5);
+      const isDice = rng() < 0.45;
+      if (isDice) {
+        const n = randInt(rng, 3, 5);
+        const k = randInt(rng, 1, n - 1);
+        const isThird = rng() < 0.5;
+        if (isThird) {
+          const num = nCr(n, k) * Math.pow(2, n - k);
+          const den = Math.pow(3, n);
+          return {
+            prompt: `1個のさいころを $${n}$ 回投げるとき、$3$ の倍数の目がちょうど $${k}$ 回出る確率を求めよ。`,
+            answer: `$_{${n}}\\mathrm{C}_{${k}}\\left(\\frac{1}{3}\\right)^{${k}}\\left(\\frac{2}{3}\\right)^{${n - k}} = ${fmtFrac(num, den)}$`,
+          };
+        }
+        const num = nCr(n, k);
+        const den = Math.pow(2, n);
+        return {
+          prompt: `1個のさいころを $${n}$ 回投げるとき、偶数の目がちょうど $${k}$ 回出る確率を求めよ。`,
+          answer: `$_{${n}}\\mathrm{C}_{${k}}\\left(\\frac{1}{2}\\right)^{${n}} = ${fmtFrac(num, den)}$`,
+        };
+      }
+      const n = randInt(rng, 3, 7);
       const k = randInt(rng, 1, n - 1);
       const num = nCr(n, k);
       const den = Math.pow(2, n);
@@ -579,7 +647,75 @@ export function generateExamProblem(
     }
 
     case 'hs2_trig_add': {
-      const bank: GeneratedProblem[] = [
+      const cat = randInt(rng, 0, 2);
+      if (cat === 0) {
+        // 三角関数の合成（係数kを変えて多様な類題を生成）
+        const k = randInt(rng, 1, 4);
+        const ks = k === 1 ? '' : `${k}`;
+        const synthForms: Array<{ expr: string; ans: string }> = [
+          {
+            expr: `${ks}\\sin\\theta + ${ks}\\sqrt{3}\\cos\\theta`,
+            ans: `${2 * k}\\sin\\left(\\theta + \\frac{\\pi}{3}\\right)`,
+          },
+          {
+            expr: `${ks}\\sqrt{3}\\sin\\theta + ${ks}\\cos\\theta`,
+            ans: `${2 * k}\\sin\\left(\\theta + \\frac{\\pi}{6}\\right)`,
+          },
+          {
+            expr: `${ks}\\sin\\theta - ${ks}\\sqrt{3}\\cos\\theta`,
+            ans: `${2 * k}\\sin\\left(\\theta - \\frac{\\pi}{3}\\right)`,
+          },
+          {
+            expr: `${ks}\\sqrt{3}\\sin\\theta - ${ks}\\cos\\theta`,
+            ans: `${2 * k}\\sin\\left(\\theta - \\frac{\\pi}{6}\\right)`,
+          },
+          {
+            expr: `${ks}\\sin\\theta + ${ks}\\cos\\theta`,
+            ans: `${ks}\\sqrt{2}\\sin\\left(\\theta + \\frac{\\pi}{4}\\right)`,
+          },
+          {
+            expr: `${ks}\\sin\\theta - ${ks}\\cos\\theta`,
+            ans: `${ks}\\sqrt{2}\\sin\\left(\\theta - \\frac{\\pi}{4}\\right)`,
+          },
+        ];
+        const f = pick(rng, synthForms);
+        return {
+          prompt: `$${f.expr}$ を $r\\sin(\\theta + \\alpha)$（$-\\pi < \\alpha \\le \\pi$）の形に合成せよ。`,
+          answer: `$\\displaystyle ${f.ans}$`,
+        };
+      }
+      if (cat === 1) {
+        // 2倍角の公式（複数のピタゴラス数・tan値）
+        const sub = randInt(rng, 0, 2);
+        const triples: Array<[number, number, number]> = [
+          [3, 4, 5],
+          [4, 3, 5],
+          [5, 12, 13],
+          [12, 5, 13],
+          [8, 15, 17],
+        ];
+        if (sub === 0) {
+          const [s, c, h] = pick(rng, triples);
+          return {
+            prompt: `$\\sin\\alpha = \\frac{${s}}{${h}}, \\ \\cos\\alpha = \\frac{${c}}{${h}}$ のとき、$\\sin 2\\alpha$ を求めよ。`,
+            answer: `$\\displaystyle 2\\sin\\alpha\\cos\\alpha = ${fmtFrac(2 * s * c, h * h)}$`,
+          };
+        }
+        if (sub === 1) {
+          const [, c, h] = pick(rng, triples);
+          return {
+            prompt: `$\\cos\\alpha = \\frac{${c}}{${h}}$ のとき、$\\cos 2\\alpha$ を求めよ。`,
+            answer: `$\\displaystyle 2\\cos^2\\alpha - 1 = ${fmtFrac(2 * c * c - h * h, h * h)}$`,
+          };
+        }
+        const t = randInt(rng, 2, 6);
+        return {
+          prompt: `$\\tan\\alpha = ${t}$ のとき、$\\tan 2\\alpha$ を求めよ。`,
+          answer: `$\\displaystyle \\frac{2\\tan\\alpha}{1-\\tan^2\\alpha} = ${fmtFrac(2 * t, 1 - t * t)}$`,
+        };
+      }
+      // 加法定理の特殊角
+      const addBank: GeneratedProblem[] = [
         {
           prompt: '加法定理を用いて $\\sin 75^\\circ$ の値を求めよ。',
           answer: '$\\displaystyle \\frac{\\sqrt{6} + \\sqrt{2}}{4}$',
@@ -597,31 +733,23 @@ export function generateExamProblem(
           answer: '$\\displaystyle \\frac{\\sqrt{6} + \\sqrt{2}}{4}$',
         },
         {
-          prompt: '$\\sin\\theta + \\sqrt{3}\\cos\\theta$ を $r\\sin(\\theta + \\alpha)$ の形に合成せよ。',
-          answer: '$\\displaystyle 2\\sin\\left(\\theta + \\frac{\\pi}{3}\\right)$',
+          prompt: '加法定理を用いて $\\sin 105^\\circ$ の値を求めよ。',
+          answer: '$\\displaystyle \\frac{\\sqrt{6} + \\sqrt{2}}{4}$',
         },
         {
-          prompt: '$\\sqrt{3}\\sin\\theta + \\cos\\theta$ を $r\\sin(\\theta + \\alpha)$ の形に合成せよ。',
-          answer: '$\\displaystyle 2\\sin\\left(\\theta + \\frac{\\pi}{6}\\right)$',
+          prompt: '加法定理を用いて $\\cos 105^\\circ$ の値を求めよ。',
+          answer: '$\\displaystyle \\frac{\\sqrt{2} - \\sqrt{6}}{4}$',
         },
         {
-          prompt: '$\\sin\\theta - \\cos\\theta$ を $r\\sin(\\theta + \\alpha)$ の形に合成せよ。',
-          answer: '$\\displaystyle \\sqrt{2}\\sin\\left(\\theta - \\frac{\\pi}{4}\\right)$',
+          prompt: '加法定理を用いて $\\tan 75^\\circ$ の値を求めよ。',
+          answer: '$2 + \\sqrt{3}$',
         },
         {
-          prompt: '$\\sin\\alpha = \\frac{3}{5}, \\ \\cos\\alpha = \\frac{4}{5}$ のとき、$\\sin 2\\alpha$ を求めよ。',
-          answer: '$\\displaystyle 2\\sin\\alpha\\cos\\alpha = \\frac{24}{25}$',
-        },
-        {
-          prompt: '$\\cos\\alpha = \\frac{3}{5}$ のとき、$\\cos 2\\alpha$ を求めよ。',
-          answer: '$\\displaystyle 2\\cos^2\\alpha - 1 = -\\frac{7}{25}$',
-        },
-        {
-          prompt: '$\\tan\\alpha = 2$ のとき、$\\tan 2\\alpha$ を求めよ。',
-          answer: '$\\displaystyle \\frac{2\\tan\\alpha}{1-\\tan^2\\alpha} = -\\frac{4}{3}$',
+          prompt: '加法定理を用いて $\\tan 15^\\circ$ の値を求めよ。',
+          answer: '$2 - \\sqrt{3}$',
         },
       ];
-      return pick(rng, bank);
+      return pick(rng, addBank);
     }
 
     case 'hs2_exp_log_eq': {
@@ -706,21 +834,30 @@ export function generateExamProblem(
     }
 
     case 'hsb_binomial_dist': {
-      const n = pick(rng, [18, 24, 36, 48, 60]);
-      const den = pick(rng, [2, 3, 6]);
-      const exp = n / den;
-      const variance = fmtFrac(n * (den - 1), den * den);
+      const n = pick(rng, [12, 18, 24, 30, 36, 48, 60, 72, 90, 120]);
+      const pList: Array<[number, number]> = [
+        [1, 2],
+        [1, 3],
+        [2, 3],
+        [1, 4],
+        [3, 4],
+        [1, 6],
+        [5, 6],
+      ];
+      const [num, den] = pick(rng, pList);
+      const exp = fmtFrac(n * num, den);
+      const variance = fmtFrac(n * num * (den - num), den * den);
       return {
-        prompt: `確率変数 $X$ が二項分布 $B\\left(${n}, \\ \\frac{1}{${den}}\\right)$ に従うとき、期待値 $E(X)$ と分散 $V(X)$ を求めよ。`,
+        prompt: `確率変数 $X$ が二項分布 $B\\left(${n}, \\ \\frac{${num}}{${den}}\\right)$ に従うとき、期待値 $E(X)$ と分散 $V(X)$ を求めよ。`,
         answer: `$E(X) = ${exp}, \\ V(X) = ${variance}$`,
       };
     }
 
     // ===== 数学C =====
     case 'hsc_vec_angle_perp': {
-      const a1 = randNonZero(rng, -4, 4);
-      const a2 = randNonZero(rng, 1, 4);
-      const k = randNonZero(rng, -3, 3);
+      const a1 = randNonZero(rng, -5, 5);
+      const a2 = randNonZero(rng, 1, 5);
+      const k = randNonZero(rng, -4, 4);
       const b2 = k * a1;
       const x = -k * a2;
       return {
@@ -732,49 +869,69 @@ export function generateExamProblem(
     case 'hsc_conics': {
       const mode = (params.mode as string) || 'parabola';
       if (mode === 'ellipse') {
-        const b = randInt(rng, 2, 4);
-        const c = randInt(rng, 1, 3);
+        const b = randInt(rng, 2, 7);
+        const c = randInt(rng, 1, 6);
         const a2 = b * b + c * c;
+        const vertical = rng() < 0.35;
+        if (vertical) {
+          return {
+            prompt: `楕円 $\\displaystyle \\frac{x^2}{${b * b}} + \\frac{y^2}{${a2}} = 1$ の焦点の座標を求めよ。`,
+            answer: `$(0, \\ \\pm ${c})$`,
+          };
+        }
         return {
           prompt: `楕円 $\\displaystyle \\frac{x^2}{${a2}} + \\frac{y^2}{${b * b}} = 1$ の焦点の座標を求めよ。`,
           answer: `$(\\pm ${c}, \\ 0)$`,
         };
       }
-      const p = randInt(rng, 1, 6);
+      const p = randNonZero(rng, -10, 10);
+      const vertical = rng() < 0.4;
+      if (vertical) {
+        return {
+          prompt: `放物線 $x^2 = ${4 * p}y$ の焦点の座標と準線の方程式を求めよ。`,
+          answer: `焦点 $(0, \\ ${p})$、準線 $y = ${-p}$`,
+        };
+      }
       return {
         prompt: `放物線 $y^2 = ${4 * p}x$ の焦点の座標と準線の方程式を求めよ。`,
-        answer: `焦点 $(${p}, \\ 0)$、準線 $x = -${p}$`,
+        answer: `焦点 $(${p}, \\ 0)$、準線 $x = ${-p}$`,
       };
     }
 
     case 'hsc_complex_polar': {
-      const bank: GeneratedProblem[] = [
-        {
-          prompt: '複素数 $z = 1 + \\sqrt{3}i$ を極形式で表せ（$0 \\le \\theta < 2\\pi$）。',
-          answer: '$\\displaystyle 2\\left(\\cos\\frac{\\pi}{3} + i\\sin\\frac{\\pi}{3}\\right)$',
-        },
-        {
-          prompt: '複素数 $z = \\sqrt{3} + i$ を極形式で表せ（$0 \\le \\theta < 2\\pi$）。',
-          answer: '$\\displaystyle 2\\left(\\cos\\frac{\\pi}{6} + i\\sin\\frac{\\pi}{6}\\right)$',
-        },
-        {
-          prompt: '複素数 $z = 1 + i$ を極形式で表せ（$0 \\le \\theta < 2\\pi$）。',
-          answer: '$\\displaystyle \\sqrt{2}\\left(\\cos\\frac{\\pi}{4} + i\\sin\\frac{\\pi}{4}\\right)$',
-        },
-        {
-          prompt: 'ド・モアブルの定理を用いて $(1 + i)^4$ を計算せよ。',
-          answer: '$-4$',
-        },
-        {
-          prompt: 'ド・モアブルの定理を用いて $\\left(\\cos\\frac{\\pi}{6} + i\\sin\\frac{\\pi}{6}\\right)^3$ を計算せよ。',
-          answer: '$i$',
-        },
-        {
-          prompt: 'ド・モアブルの定理を用いて $(1 + \\sqrt{3}i)^3$ を計算せよ。',
-          answer: '$-8$',
-        },
+      const cat = randInt(rng, 0, 1);
+      if (cat === 0) {
+        const k = randInt(rng, 1, 4);
+        const ks = k === 1 ? '' : `${k}`;
+        const forms: Array<{ z: string; r: string; ang: string }> = [
+          { z: `${k} + ${ks}\\sqrt{3}i`, r: `${2 * k}`, ang: '\\frac{\\pi}{3}' },
+          { z: `${ks}\\sqrt{3} + ${ks}i`, r: `${2 * k}`, ang: '\\frac{\\pi}{6}' },
+          { z: `${k} + ${ks}i`, r: `${ks}\\sqrt{2}`, ang: '\\frac{\\pi}{4}' },
+          { z: `-${k} + ${ks}\\sqrt{3}i`, r: `${2 * k}`, ang: '\\frac{2\\pi}{3}' },
+          { z: `-${ks}\\sqrt{3} + ${ks}i`, r: `${2 * k}`, ang: '\\frac{5\\pi}{6}' },
+          { z: `-${k} + ${ks}i`, r: `${ks}\\sqrt{2}`, ang: '\\frac{3\\pi}{4}' },
+          { z: `-${k} - ${ks}i`, r: `${ks}\\sqrt{2}`, ang: '\\frac{5\\pi}{4}' },
+          { z: `${k} - ${ks}\\sqrt{3}i`, r: `${2 * k}`, ang: '\\frac{5\\pi}{3}' },
+        ];
+        const f = pick(rng, forms);
+        return {
+          prompt: `複素数 $z = ${f.z}$ を極形式で表せ（$0 \\le \\theta < 2\\pi$）。`,
+          answer: `$\\displaystyle ${f.r}\\left(\\cos ${f.ang} + i\\sin ${f.ang}\\right)$`,
+        };
+      }
+      const dmBank: GeneratedProblem[] = [
+        { prompt: 'ド・モアブルの定理を用いて $(1 + i)^4$ を計算せよ。', answer: '$-4$' },
+        { prompt: 'ド・モアブルの定理を用いて $(1 + i)^6$ を計算せよ。', answer: '$-8i$' },
+        { prompt: 'ド・モアブルの定理を用いて $(1 + i)^8$ を計算せよ。', answer: '$16$' },
+        { prompt: 'ド・モアブルの定理を用いて $(1 - i)^4$ を計算せよ。', answer: '$-4$' },
+        { prompt: 'ド・モアブルの定理を用いて $(1 + \\sqrt{3}i)^3$ を計算せよ。', answer: '$-8$' },
+        { prompt: 'ド・モアブルの定理を用いて $(1 + \\sqrt{3}i)^6$ を計算せよ。', answer: '$64$' },
+        { prompt: 'ド・モアブルの定理を用いて $(\\sqrt{3} + i)^6$ を計算せよ。', answer: '$-64$' },
+        { prompt: 'ド・モアブルの定理を用いて $\\left(\\cos\\frac{\\pi}{6} + i\\sin\\frac{\\pi}{6}\\right)^3$ を計算せよ。', answer: '$i$' },
+        { prompt: 'ド・モアブルの定理を用いて $\\left(\\cos\\frac{\\pi}{4} + i\\sin\\frac{\\pi}{4}\\right)^6$ を計算せよ。', answer: '$-i$' },
+        { prompt: 'ド・モアブルの定理を用いて $\\left(\\cos\\frac{\\pi}{3} + i\\sin\\frac{\\pi}{3}\\right)^6$ を計算せよ。', answer: '$1$' },
       ];
-      return pick(rng, bank);
+      return pick(rng, dmBank);
     }
 
     // ===== 数学Ⅲ =====
@@ -841,41 +998,64 @@ export function generateExamProblem(
     }
 
     case 'hs3_int_parts': {
-      const bank: GeneratedProblem[] = [
-        {
-          prompt: '$\\displaystyle \\int x e^x \\, dx$ を求めよ。',
-          answer: '$(x - 1)e^x + C$',
-        },
-        {
-          prompt: '$\\displaystyle \\int x \\cos x \\, dx$ を求めよ。',
-          answer: '$x\\sin x + \\cos x + C$',
-        },
-        {
-          prompt: '$\\displaystyle \\int x \\sin x \\, dx$ を求めよ。',
-          answer: '$-x\\cos x + \\sin x + C$',
-        },
-        {
-          prompt: '$\\displaystyle \\int \\log x \\, dx$ を求めよ。',
-          answer: '$x\\log x - x + C$',
-        },
-        {
-          prompt: '$\\displaystyle \\int x e^{2x} \\, dx$ を求めよ。',
-          answer: '$\\displaystyle \\frac{1}{4}(2x - 1)e^{2x} + C$',
-        },
-        {
-          prompt: '$\\displaystyle \\int_0^1 x e^x \\, dx$ を求めよ。',
-          answer: '$1$',
-        },
-        {
-          prompt: '$\\displaystyle \\int_1^e \\log x \\, dx$ を求めよ。',
-          answer: '$1$',
-        },
-        {
-          prompt: '$\\displaystyle \\int_0^{\\frac{\\pi}{2}} x \\cos x \\, dx$ を求めよ。',
-          answer: '$\\displaystyle \\frac{\\pi}{2} - 1$',
-        },
+      const cat = randInt(rng, 0, 3);
+      if (cat === 0) {
+        const a = randInt(rng, 1, 6);
+        const ax = a === 1 ? 'x' : `${a}x`;
+        const ans =
+          a === 1
+            ? '$(x - 1)e^x + C$'
+            : `$\\displaystyle \\frac{1}{${a * a}}(${a}x - 1)e^{${a}x} + C$`;
+        return {
+          prompt: `$\\displaystyle \\int x e^{${ax}} \\, dx$ を求めよ。`,
+          answer: ans,
+        };
+      }
+      if (cat === 1) {
+        const a = randInt(rng, 1, 5);
+        const ax = a === 1 ? 'x' : `${a}x`;
+        if (rng() < 0.5) {
+          const ans =
+            a === 1
+              ? '$x\\sin x + \\cos x + C$'
+              : `$\\displaystyle \\frac{x}{${a}}\\sin ${ax} + \\frac{1}{${a * a}}\\cos ${ax} + C$`;
+          return {
+            prompt: `$\\displaystyle \\int x \\cos ${ax} \\, dx$ を求めよ。`,
+            answer: ans,
+          };
+        }
+        const ans =
+          a === 1
+            ? '$-x\\cos x + \\sin x + C$'
+            : `$\\displaystyle -\\frac{x}{${a}}\\cos ${ax} + \\frac{1}{${a * a}}\\sin ${ax} + C$`;
+        return {
+          prompt: `$\\displaystyle \\int x \\sin ${ax} \\, dx$ を求めよ。`,
+          answer: ans,
+        };
+      }
+      if (cat === 2) {
+        const k = randInt(rng, 0, 4);
+        if (k === 0) {
+          return {
+            prompt: '$\\displaystyle \\int \\log x \\, dx$ を求めよ。',
+            answer: '$x\\log x - x + C$',
+          };
+        }
+        const xp = k === 1 ? 'x' : `x^{${k}}`;
+        const n = k + 1;
+        return {
+          prompt: `$\\displaystyle \\int ${xp} \\log x \\, dx$ を求めよ。`,
+          answer: `$\\displaystyle \\frac{x^{${n}}}{${n}}\\log x - \\frac{x^{${n}}}{${n * n}} + C$`,
+        };
+      }
+      const defBank: GeneratedProblem[] = [
+        { prompt: '$\\displaystyle \\int_0^1 x e^x \\, dx$ を求めよ。', answer: '$1$' },
+        { prompt: '$\\displaystyle \\int_1^e \\log x \\, dx$ を求めよ。', answer: '$1$' },
+        { prompt: '$\\displaystyle \\int_0^{\\frac{\\pi}{2}} x \\cos x \\, dx$ を求めよ。', answer: '$\\displaystyle \\frac{\\pi}{2} - 1$' },
+        { prompt: '$\\displaystyle \\int_0^{\\pi} x \\sin x \\, dx$ を求めよ。', answer: '$\\pi$' },
+        { prompt: '$\\displaystyle \\int_1^e x \\log x \\, dx$ を求めよ。', answer: '$\\displaystyle \\frac{e^2 + 1}{4}$' },
       ];
-      return pick(rng, bank);
+      return pick(rng, defBank);
     }
 
     case 'hs3_int_volume': {
@@ -952,11 +1132,20 @@ export function generateExamProblem(
     }
 
     case 'univ_complex_rot': {
-      const a = randInt(rng, 1, 4);
-      const b = randInt(rng, 1, 4);
+      const a = randInt(rng, 1, 6);
+      const b = randInt(rng, 1, 6);
+      const bi = b === 1 ? 'i' : `${b}i`;
+      const ai = a === 1 ? 'i' : `${a}i`;
+      const clockwise = rng() < 0.45;
+      if (clockwise) {
+        return {
+          prompt: `複素数平面上で、点 $z = ${a} + ${bi}$ を原点のまわりに $-\\frac{\\pi}{2}$ だけ回転した点 $w$ を求めよ。`,
+          answer: `$w = -i(${a} + ${bi}) = ${b} - ${ai}$`,
+        };
+      }
       return {
-        prompt: `複素数平面上で、点 $z = ${a} + ${b}i$ を原点のまわりに $\\frac{\\pi}{2}$ だけ回転した点 $w$ を求めよ。`,
-        answer: `$w = i(${a} + ${b}i) = -${b} + ${a}i$`,
+        prompt: `複素数平面上で、点 $z = ${a} + ${bi}$ を原点のまわりに $\\frac{\\pi}{2}$ だけ回転した点 $w$ を求めよ。`,
+        answer: `$w = i(${a} + ${bi}) = -${b} + ${ai}$`,
       };
     }
 
@@ -1331,14 +1520,33 @@ export function generateExamProblem(
     case 'hsc_hyperbola_polar': {
       const mode = (params.mode as string) || 'hyperbola';
       if (mode === 'polar') {
-        const r = randInt(rng, 2, 6);
+        const r = randInt(rng, 2, 10);
+        const angleCase = randInt(rng, 0, 3);
+        if (angleCase === 0) {
+          return {
+            prompt: `極座標 $\\left(${r}, \\ \\frac{\\pi}{3}\\right)$ で表される点の直交座標 $(x, y)$ を求めよ。`,
+            answer: `$\\displaystyle \\left(${fmtFrac(r, 2)}, \\ ${fmtFrac(r, 2)}\\sqrt{3}\\right)$`,
+          };
+        }
+        if (angleCase === 1) {
+          return {
+            prompt: `極座標 $\\left(${r}, \\ \\frac{\\pi}{6}\\right)$ で表される点の直交座標 $(x, y)$ を求めよ。`,
+            answer: `$\\displaystyle \\left(${fmtFrac(r, 2)}\\sqrt{3}, \\ ${fmtFrac(r, 2)}\\right)$`,
+          };
+        }
+        if (angleCase === 2) {
+          return {
+            prompt: `極座標 $\\left(${r}, \\ \\frac{2\\pi}{3}\\right)$ で表される点の直交座標 $(x, y)$ を求めよ。`,
+            answer: `$\\displaystyle \\left(-${fmtFrac(r, 2)}, \\ ${fmtFrac(r, 2)}\\sqrt{3}\\right)$`,
+          };
+        }
         return {
-          prompt: `極座標 $\\left(${r}, \\ \\frac{\\pi}{3}\\right)$ で表される点の直交座標 $(x, y)$ を求めよ。`,
-          answer: `$\\displaystyle \\left(${fmtFrac(r, 2)}, \\ ${fmtFrac(r, 2)}\\sqrt{3}\\right)$`,
+          prompt: `極座標 $\\left(${r}, \\ \\frac{5\\pi}{6}\\right)$ で表される点の直交座標 $(x, y)$ を求めよ。`,
+          answer: `$\\displaystyle \\left(-${fmtFrac(r, 2)}\\sqrt{3}, \\ ${fmtFrac(r, 2)}\\right)$`,
         };
       }
-      const a = randInt(rng, 2, 4);
-      const b = randInt(rng, 2, 4);
+      const a = randInt(rng, 2, 7);
+      const b = randInt(rng, 2, 7);
       return {
         prompt: `双曲線 $\\displaystyle \\frac{x^2}{${a * a}} - \\frac{y^2}{${b * b}} = 1$ の漸近線の方程式を求めよ。`,
         answer: `$\\displaystyle y = \\pm ${fmtFrac(b, a)}x$`,
@@ -1347,24 +1555,26 @@ export function generateExamProblem(
 
     case 'hsc_complex_geom': {
       const kind = randInt(rng, 0, 3);
-      const a = randInt(rng, 1, 5);
-      const b = randInt(rng, 1, 5);
+      const a = randInt(rng, 1, 6);
+      const b = randInt(rng, 1, 6);
+      const bi = b === 1 ? 'i' : `${b}i`;
+      const ai = a === 1 ? 'i' : `${a}i`;
       if (kind === 0) {
         return {
-          prompt: `複素数平面上で、方程式 $|z - ${a}| = |z - ${b}i|$ を満たす点 $z$ はどのような図形を描くか。`,
-          answer: `2点 $${a}$ と $${b}i$ を結ぶ線分の垂直二等分線`,
+          prompt: `複素数平面上で、方程式 $|z - ${a}| = |z - ${bi}|$ を満たす点 $z$ はどのような図形を描くか。`,
+          answer: `2点 $${a}$ と $${bi}$ を結ぶ線分の垂直二等分線`,
         };
       }
       if (kind === 1) {
-        const r = randInt(rng, 2, 6);
+        const r = randInt(rng, 2, 7);
         return {
-          prompt: `複素数平面上で、方程式 $|z - (${a} + ${b}i)| = ${r}$ を満たす点 $z$ はどのような図形を描くか。`,
-          answer: `点 $${a} + ${b}i$ を中心とする半径 $${r}$ の円`,
+          prompt: `複素数平面上で、方程式 $|z - (${a} + ${bi})| = ${r}$ を満たす点 $z$ はどのような図形を描くか。`,
+          answer: `点 $${a} + ${bi}$ を中心とする半径 $${r}$ の円`,
         };
       }
       if (kind === 2) {
         return {
-          prompt: `複素数平面上で、3点 $\\alpha, \\beta, \\gamma$ について $\\frac{\\gamma - \\alpha}{\\beta - \\alpha} = ${a}i$ であるとき、2直線 $\\mathrm{AB}$ と $\\mathrm{AC}$ の位置関係を答えよ。`,
+          prompt: `複素数平面上で、3点 $\\alpha, \\beta, \\gamma$ について $\\frac{\\gamma - \\alpha}{\\beta - \\alpha} = ${ai}$ であるとき、2直線 $\\mathrm{AB}$ と $\\mathrm{AC}$ の位置関係を答えよ。`,
           answer: '純虚数より $\\mathrm{AB} \\perp \\mathrm{AC}$（垂直に交わる）',
         };
       }

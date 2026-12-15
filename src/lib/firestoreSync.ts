@@ -67,6 +67,51 @@ export async function saveAppFeedbackToFirestore(
   }
 }
 
+export function subscribeAppFeedbacks(
+  onUpdate: (items: AppFeedbackRecord[]) => void
+): Unsubscribe {
+  if (!isFirebaseConfigured || !db) {
+    try {
+      const local = JSON.parse(
+        localStorage.getItem('mathstep_app_feedback_v1') || '[]'
+      ) as AppFeedbackRecord[];
+      onUpdate(local);
+    } catch {
+      onUpdate([]);
+    }
+    return () => {};
+  }
+
+  return onSnapshot(
+    collection(db, COL_APP_FEEDBACK),
+    (snap) => {
+      const list = snap.docs
+        .map((d) => d.data() as AppFeedbackRecord)
+        .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+      onUpdate(list);
+    },
+    (err) => {
+      console.error('[Firestore] フィードバック一覧の取得に失敗しました:', err);
+      onUpdate([]);
+    }
+  );
+}
+
+export async function updateAppFeedbackStatus(
+  feedback: AppFeedbackRecord,
+  status: 'open' | 'resolved'
+): Promise<void> {
+  if (!isFirebaseConfigured || !db) return;
+  try {
+    await setDoc(
+      doc(db, COL_APP_FEEDBACK, feedback.id),
+      stripUndefined({ ...feedback, status })
+    );
+  } catch (err) {
+    console.error('[Firestore] フィードバック状態の更新に失敗しました:', err);
+  }
+}
+
 export function createDefaultStudentProgress(studentId: string): StudentProgress {
   return {
     studentId,

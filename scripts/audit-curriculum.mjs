@@ -74,9 +74,15 @@ function verifyMathAnswer(prompt, answer) {
     }
   }
 
-  // 3. 平方完成・2次方程式・3次式などで明らかな記号破損（"+ -", "--" 等）がないか検査
+  // 3. 平方完成・2次方程式・3次式・複素数などで明らかな記号破損（"+ -", "0 + 12i", "+ 0i", "+ 1i" 等）がないか検査
   if (/\+\s*-/.test(cleanA) && !cleanA.includes('\\pm')) {
     return `符号表記の不整合("+ -"): ${cleanA}`;
+  }
+  if (/(?:^|[^\d])0\s*[+\-]\s*\d*i(?![a-zA-Z])/.test(cleanA) || /[+\-]\s*0i(?![a-zA-Z])/.test(cleanA)) {
+    return `複素数の不要な0表記: ${cleanA}`;
+  }
+  if (/(?:^|[^\d])1i(?![a-zA-Z])/.test(cleanA)) {
+    return `複素数の不要な係数1表記("1i"): ${cleanA}`;
   }
 
   return null;

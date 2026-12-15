@@ -270,15 +270,15 @@ export function StudentDashboard({
       setTransitionBanner({
         kind: 'pass',
         message: result.nextStepId
-          ? `レベル ${prevLevel}「${prevTitle}」に合格（${accuracy}%）しました！新しいレベルへ進みました。`
-          : `全レベルを完了しました（正答率 ${accuracy}%）！`,
+          ? `ステップ ${prevLevel}「${prevTitle}」に合格（${accuracy}%）しました！新しいステップへ進みました。`
+          : `全ステップを完了しました（正答率 ${accuracy}%）！`,
       });
     } else {
       const nextFailCount = consecutiveFailsOnStep + 1;
       setLastFailedAccuracy(accuracy);
       setTransitionBanner({
         kind: 'retry',
-        message: `正答率 ${accuracy}%（合格基準 ${passThreshold}%）でした。同じレベルの類題（全${questionCount}問）に切り替わりました。`,
+        message: `正答率 ${accuracy}%（合格基準 ${passThreshold}%）でした。同じステップの類題（全${questionCount}問）に切り替わりました。`,
       });
       // 同じステップで2回以上90%未満だった場合、つまずき診断＆戻り学習モーダルを自動表示！
       if (nextFailCount >= 2 && remediationSteps.length > 0) {
@@ -328,15 +328,15 @@ export function StudentDashboard({
         </div>
       )}
 
-      {/* Free Level Selection Bar (Enabled by Teacher — Default OFF) */}
+      {/* Free Step Selection Bar (Enabled by Teacher — Default OFF) */}
       {isFreeSelectMode && (
         <section
-          aria-label="レベル自由選択"
+          aria-label="ステップ自由選択"
           className="mb-5 rounded-xl border border-teal-200 bg-white px-4 py-3.5 shadow-xs"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs font-bold text-teal-900">
-              レベル自由選択モード（全 {totalSteps} ステップから自由に選択できます）
+              ステップ自由選択モード（全 {totalSteps} ステップから自由に選択できます）
             </span>
             {isReviewingOtherStep && (
               <button
@@ -344,7 +344,7 @@ export function StudentDashboard({
                 onClick={() => setSelectedViewStepId(null)}
                 className="text-[11px] font-bold text-teal-700 hover:underline"
               >
-                元の進度（Lv.{assignedStepIndex + 1}）へ戻る
+                元の進度（STEP {assignedStepIndex + 1}）へ戻る
               </button>
             )}
           </div>
@@ -381,11 +381,11 @@ export function StudentDashboard({
         </section>
       )}
 
-      {/* Previous-Level Review Banner (When reviewing an earlier level) */}
+      {/* Previous-Step Review Banner (When reviewing an earlier step) */}
       {!isFreeSelectMode && isReviewingOtherStep && (
         <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-xs font-semibold text-sky-900">
           <span>
-            復習モード中：Lv.{stepIndex + 1}「{activeStep.frontmatter.title}」（元の進度 Lv.
+            復習モード中：STEP {stepIndex + 1}「{activeStep.frontmatter.title}」（元の進度 STEP{' '}
             {assignedStepIndex + 1} はそのまま保持されています）
           </span>
           <button
@@ -393,7 +393,7 @@ export function StudentDashboard({
             onClick={() => setSelectedViewStepId(null)}
             className="rounded-lg bg-sky-700 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-sky-800"
           >
-            現在のレベル（Lv.{assignedStepIndex + 1}）に戻る
+            現在のステップ（STEP {assignedStepIndex + 1}）に戻る
           </button>
         </div>
       )}
@@ -428,7 +428,7 @@ export function StudentDashboard({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2">
               <span className="rounded-md bg-teal-700 px-2.5 py-1 text-xs font-bold text-white">
-                レベル {stepIndex + 1}
+                ステップ {stepIndex + 1}
               </span>
               <span className="text-xs font-semibold text-teal-900/70">
                 {activeStep.frontmatter.stage} ／ {activeStep.frontmatter.category}
@@ -447,7 +447,7 @@ export function StudentDashboard({
                   onClick={() => setReviewPickerOpen((prev) => !prev)}
                   className="rounded-lg border border-teal-200 bg-white px-2.5 py-1 text-[11px] font-bold text-teal-800 transition hover:bg-teal-50"
                 >
-                  {reviewPickerOpen ? '復習リストを閉じる' : '前のレベルを復習する'}
+                  {reviewPickerOpen ? '復習リストを閉じる' : '前のステップを復習する'}
                 </button>
               )}
               <span className="text-xs font-medium text-slate-500">
@@ -456,12 +456,12 @@ export function StudentDashboard({
             </div>
           </div>
 
-          {/* Collapsible Past-Level Review Picker */}
+          {/* Collapsible Past-Step Review Picker */}
           {!isFreeSelectMode && reviewPickerOpen && reviewableSteps.length > 0 && (
             <div className="mt-3.5 rounded-xl border border-teal-200/80 bg-white p-3.5 shadow-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-[11px] font-bold text-slate-700">
-                  これまでに進んだレベル（Lv.1〜Lv.{highestReachedIndex}）から選んで復習できます
+                  これまでに進んだステップ（STEP 1〜STEP {highestReachedIndex}）から選んで復習できます
                 </span>
                 {isReviewingOtherStep && (
                   <button
@@ -472,7 +472,7 @@ export function StudentDashboard({
                     }}
                     className="text-[11px] font-bold text-teal-700 hover:underline"
                   >
-                    現在のレベル（Lv.{assignedStepIndex + 1}）へ戻る
+                    現在のステップ（STEP {assignedStepIndex + 1}）へ戻る
                   </button>
                 )}
               </div>
@@ -501,14 +501,14 @@ export function StudentDashboard({
                   }}
                   className="min-w-0 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-medium text-slate-900 focus:border-teal-700 focus:bg-white focus:outline-none"
                 >
-                  <option value="">復習するレベルを選択してください...</option>
+                  <option value="">復習するステップを選択してください...</option>
                   {reviewableSteps
                     .filter((s) => s.stage === reviewStage)
                     .map((s) => {
                       const sIdx = ALL_MICRO_STEPS.findIndex((all) => all.id === s.id);
                       return (
                         <option key={s.id} value={s.id}>
-                          Lv.{sIdx + 1} [{s.category}] {s.title}
+                          STEP {sIdx + 1} [{s.category}] {s.title}
                         </option>
                       );
                     })}
@@ -677,7 +677,7 @@ export function StudentDashboard({
               <div className="rounded-xl border border-teal-200/80 bg-teal-50/40 p-5">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
                   <span className="text-xs font-bold text-teal-950">
-                    自己採点（正答率 {passThreshold}% 以上で次のレベルへ）
+                    自己採点（正答率 {passThreshold}% 以上で次のステップへ）
                   </span>
                   <span className="text-sm font-bold text-teal-900">
                     {correctCount} / {questionCount} 問正解（{currentAccuracy}%）
@@ -824,7 +824,7 @@ export function StudentDashboard({
               この採点結果を送信しますか？
             </h2>
             <p className="mt-1 text-xs text-slate-500">
-              レベル {stepIndex + 1}：{activeStep.frontmatter.title}
+              ステップ {stepIndex + 1}：{activeStep.frontmatter.title}
             </p>
 
             <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4 text-center">
@@ -839,8 +839,8 @@ export function StudentDashboard({
                 }`}
               >
                 {willPass
-                  ? `合格です！送信すると次のレベル（レベル ${stepIndex + 2}）へ進みます。`
-                  : `${passThreshold}%未満のため、送信すると同じレベルの類題（全${questionCount}問）に切り替わります。`}
+                  ? `合格です！送信すると次のステップ（ステップ ${stepIndex + 2}）へ進みます。`
+                  : `${passThreshold}%未満のため、送信すると同じステップの類題（全${questionCount}問）に切り替わります。`}
               </p>
             </div>
 
@@ -882,7 +882,7 @@ export function StudentDashboard({
             setTransitionBanner({
               kind: 'retry',
               message:
-                'おすすめの基礎レベルへ移動しました。90%以上で合格すると自動で元のレベルへ戻ります。',
+                'おすすめの基礎ステップへ移動しました。90%以上で合格すると自動で元のステップへ戻ります。',
             });
             window.scrollTo({ top: 0, behavior: 'smooth' });
           }}
