@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Check, CornerUpLeft, Download, Minus, Plus } from 'lucide-react';
+import { Check, CornerUpLeft, Download, Minus, Plus, Search, X } from 'lucide-react';
 import {
   ALL_MICRO_STEPS,
   getRemediationSteps,
@@ -53,8 +53,46 @@ export function TeacherDashboard({
 }: TeacherDashboardProps) {
   const [selectedStudentId, setSelectedStudentId] = useState<string>(students[0]?.id ?? '');
   const [activeTab, setActiveTab] = useState<TeacherTab>('grading');
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [gradeFilter, setGradeFilter] = useState<string>('ALL');
+  const [classFilter, setClassFilter] = useState<string>('ALL');
 
-  const selectedStudent = students.find((s) => s.id === selectedStudentId) ?? students[0];
+  const availableGrades = useMemo(
+    () =>
+      Array.from(
+        new Set(students.map((s) => s.grade).filter((g): g is string => Boolean(g)))
+      ),
+    [students]
+  );
+
+  const availableClasses = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          students
+            .filter((s) => gradeFilter === 'ALL' || s.grade === gradeFilter)
+            .map((s) => s.classNumber)
+            .filter((c): c is number => typeof c === 'number')
+        )
+      ).sort((a, b) => a - b),
+    [students, gradeFilter]
+  );
+
+  const filteredStudents = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return students.filter((s) => {
+      if (gradeFilter !== 'ALL' && s.grade !== gradeFilter) return false;
+      if (classFilter !== 'ALL' && String(s.classNumber ?? '') !== classFilter) {
+        return false;
+      }
+      if (!q) return true;
+      const hay = `${s.name} ${s.classLabel} ${s.email} ${s.studentNumber ?? ''}番`.toLowerCase();
+      return hay.includes(q);
+    });
+  }, [students, searchQuery, gradeFilter, classFilter]);
+
+  const selectedStudent =
+    students.find((s) => s.id === selectedStudentId) ?? filteredStudents[0] ?? students[0];
   const selectedProgress = selectedStudent ? progressStore[selectedStudent.id] : undefined;
   const currentSummary = selectedProgress
     ? getStepSummary(selectedProgress.currentStepId)
@@ -196,10 +234,10 @@ export function TeacherDashboard({
       <div className="grid gap-6 lg:grid-cols-[290px_1fr]">
         {/* Left: Clean Student Directory */}
         <aside className="rounded-2xl border border-neutral-200 bg-white p-4">
-          <div className="mb-3 space-y-2 px-1">
+          <div className="mb-3 space-y-2.5 px-1">
             <div className="flex items-center justify-between">
               <h2 className="text-xs font-bold tracking-wide text-neutral-500">
-                生徒一覧（{students.length}）
+                生徒一覧（{filteredStudents.length}/{students.length}）
               </h2>
               <div className="flex items-center gap-1.5 text-[11px]">
                 <button
@@ -225,6 +263,7 @@ export function TeacherDashboard({
                 </button>
               </div>
             </div>
+
             <div className="flex items-center justify-end gap-1.5 text-[11px]">
               <button
                 type="button"
@@ -248,15 +287,74 @@ export function TeacherDashboard({
                 OFF
               </button>
             </div>
+
+            {/* Instant Search + Grade/Class Quick Filter */}
+            <div className="space-y-1.5 pt-1">
+              <div className="relative">
+                <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-neutral-400" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="名前・組・番号で即検索..."
+                  className="w-full rounded-xl border border-neutral-200 bg-neutral-50 py-1.5 pr-7 pl-8 text-xs text-neutral-900 placeholder:text-neutral-400 focus:border-neutral-900 focus:bg-white focus:outline-none"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    className="absolute top-1/2 right-2 -translate-y-1/2 text-neutral-400 hover:text-neutral-700"
+                    aria-label="検索をクリア"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+
+              {(availableGrades.length > 0 || availableClasses.length > 0) && (
+                <div className="grid grid-cols-2 gap-1.5">
+                  <select
+                    value={gradeFilter}
+                    onChange={(e) => {
+                      setGradeFilter(e.target.value);
+                      setClassFilter('ALL');
+                    }}
+                    className="rounded-lg border border-neutral-200 bg-neutral-50 px-2 py-1 text-[11px] font-semibold text-neutral-700 focus:border-neutral-900 focus:bg-white focus:outline-none"
+                  >
+                    <option value="ALL">全学年</option>
+                    {availableGrades.map((g) => (
+                      <option key={g} value={g}>
+                        {g}
+                      </option>
+                    ))}
+                  </select>
+
+                  <select
+                    value={classFilter}
+                    onChange={(e) => setClassFilter(e.target.value)}
+                    className="rounded-lg border border-neutral-200 bg-neutral-50 px-2 py-1 text-[11px] font-semibold text-neutral-700 focus:border-neutral-900 focus:bg-white focus:outline-none"
+                  >
+                    <option value="ALL">全組</option>
+                    {availableClasses.map((c) => (
+                      <option key={c} value={String(c)}>
+                        {c}組
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </div>
           </div>
 
-          {students.length === 0 ? (
+          {filteredStudents.length === 0 ? (
             <p className="px-2 py-8 text-center text-xs text-neutral-400">
-              生徒がログインするとここに表示されます。
+              {students.length === 0
+                ? '生徒がログインするとここに表示されます。'
+                : '条件に一致する生徒が見つかりません。'}
             </p>
           ) : (
-            <div className="space-y-1.5">
-              {students.map((stu) => {
+            <div className="max-h-[68vh] space-y-1.5 overflow-y-auto pr-0.5">
+              {filteredStudents.map((stu) => {
                 const prog = progressStore[stu.id];
                 const isSelected = stu.id === selectedStudent?.id;
                 const isSelfStudy = Boolean(prog?.selfStudyEnabled);
@@ -277,14 +375,17 @@ export function TeacherDashboard({
                       onClick={() => setSelectedStudentId(stu.id)}
                       className="w-full text-left"
                     >
-                      <div className="flex items-center justify-between">
-                        <span className="text-sm font-semibold text-neutral-900">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="truncate text-sm font-semibold text-neutral-900">
                           {stu.name}
                         </span>
-                        <span className="text-[11px] font-medium text-neutral-400">
+                        <span className="shrink-0 text-[11px] font-medium text-neutral-400">
                           Lv.{sum ? sum.index + 1 : 1}
                         </span>
                       </div>
+                      <p className="mt-0.5 truncate text-[11px] font-medium text-neutral-400">
+                        {stu.classLabel}
+                      </p>
                       <p className="mt-0.5 truncate text-xs text-neutral-500">
                         {sum ? `${sum.stage}・${sum.title}` : ''}
                       </p>

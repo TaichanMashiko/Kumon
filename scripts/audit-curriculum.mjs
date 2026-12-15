@@ -165,6 +165,20 @@ async function main() {
           `[${spec.id}:${verName}] 問題数不一致: 期待=${spec.questionCount}, 実際=${ws.problems.length}`
         );
       }
+      const uniquePrompts = new Set(ws.problems.map((pr) => pr.prompt));
+      if (uniquePrompts.size < Math.min(4, ws.problems.length)) {
+        errors.push(
+          `[${spec.id}:${verName}] 同一問題の重複が多すぎます（ユニーク ${uniquePrompts.size}/${ws.problems.length}問）: 例="${ws.problems[0]?.prompt}"`
+        );
+      }
+      for (let pIdx = 1; pIdx < ws.problems.length; pIdx += 1) {
+        if (ws.problems[pIdx].prompt === ws.problems[pIdx - 1].prompt) {
+          errors.push(
+            `[${spec.id}:${verName}] 連続して同じ問題が出題されています (#${pIdx}と#${pIdx + 1}): "${ws.problems[pIdx].prompt}"`
+          );
+          break;
+        }
+      }
       ws.problems.forEach((prob, pIdx) => {
         const combined = `${prob.prompt} ${prob.answer}`;
         if (

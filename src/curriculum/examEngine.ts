@@ -371,15 +371,33 @@ export function generateExamProblem(
     case 'hs1_trig_rel': {
       const triples: Array<[number, number, number]> = [
         [3, 4, 5],
+        [4, 3, 5],
         [5, 12, 13],
+        [12, 5, 13],
         [8, 15, 17],
+        [15, 8, 17],
+        [7, 24, 25],
+        [24, 7, 25],
       ];
       const [opp, adj, hyp] = pick(rng, triples);
       const obtuse = Boolean(params.obtuse);
+      const givenCos = rng() > 0.5;
       if (obtuse) {
+        if (givenCos) {
+          return {
+            prompt: `$90^\\circ < \\theta < 180^\\circ$ で $\\cos\\theta = -\\frac{${adj}}{${hyp}}$ のとき、$\\sin\\theta$ と $\\tan\\theta$ を求めよ。`,
+            answer: `$\\sin\\theta = \\frac{${opp}}{${hyp}}, \\ \\tan\\theta = -\\frac{${opp}}{${adj}}$`,
+          };
+        }
         return {
           prompt: `$90^\\circ < \\theta < 180^\\circ$ で $\\sin\\theta = \\frac{${opp}}{${hyp}}$ のとき、$\\cos\\theta$ と $\\tan\\theta$ を求めよ。`,
           answer: `$\\cos\\theta = -\\frac{${adj}}{${hyp}}, \\ \\tan\\theta = -\\frac{${opp}}{${adj}}$`,
+        };
+      }
+      if (givenCos) {
+        return {
+          prompt: `$0^\\circ < \\theta < 90^\\circ$ で $\\cos\\theta = \\frac{${adj}}{${hyp}}$ のとき、$\\sin\\theta$ と $\\tan\\theta$ を求めよ。`,
+          answer: `$\\sin\\theta = \\frac{${opp}}{${hyp}}, \\ \\tan\\theta = \\frac{${opp}}{${adj}}$`,
         };
       }
       return {
@@ -430,14 +448,32 @@ export function generateExamProblem(
     case 'hsa_prob_events': {
       const mode = (params.mode as string) || 'rep';
       if (mode === 'complement') {
-        const n = randInt(rng, 2, 4);
-        const den = Math.pow(2, n);
+        const kind = randInt(rng, 0, 2);
+        if (kind === 0) {
+          const n = randInt(rng, 2, 6);
+          const den = Math.pow(2, n);
+          return {
+            prompt: `1枚の硬貨を $${n}$ 回投げるとき、少なくとも1回は表が出る確率を求めよ。`,
+            answer: `$1 - \\left(\\frac{1}{2}\\right)^{${n}} = \\frac{${den - 1}}{${den}}$`,
+          };
+        }
+        if (kind === 1) {
+          const n = randInt(rng, 2, 5);
+          const den = Math.pow(2, n);
+          return {
+            prompt: `1枚の硬貨を $${n}$ 回投げるとき、少なくとも1回は裏が出る確率を求めよ。`,
+            answer: `$1 - \\left(\\frac{1}{2}\\right)^{${n}} = \\frac{${den - 1}}{${den}}$`,
+          };
+        }
+        const n = randInt(rng, 2, 3);
+        const den = Math.pow(6, n);
+        const comp = Math.pow(5, n);
         return {
-          prompt: `1枚の硬貨を $${n}$ 回投げるとき、少なくとも1回は表が出る確率を求めよ。`,
-          answer: `$1 - \\left(\\frac{1}{2}\\right)^{${n}} = \\frac{${den - 1}}{${den}}$`,
+          prompt: `1個のさいころを $${n}$ 回投げるとき、少なくとも1回は $6$ の目が出る確率を求めよ。`,
+          answer: `$1 - \\left(\\frac{5}{6}\\right)^{${n}} = ${fmtFrac(den - comp, den)}$`,
         };
       }
-      const n = randInt(rng, 3, 4);
+      const n = randInt(rng, 3, 5);
       const k = randInt(rng, 1, n - 1);
       const num = nCr(n, k);
       const den = Math.pow(2, n);
@@ -612,17 +648,18 @@ export function generateExamProblem(
     case 'hs2_tangent_extrema': {
       const mode = (params.mode as string) || 'tangent';
       if (mode === 'extrema') {
-        const a = randInt(rng, 1, 3);
-        const maxVal = 4 * a * a * a;
-        // f(x) = x^3 - 3a^2 x -> f'(x) = 3(x-a)(x+a)
+        const a = randInt(rng, 1, 5);
+        const c = randInt(rng, -5, 5);
+        const maxVal = 2 * a * a * a + c;
+        const minVal = -2 * a * a * a + c;
+        const cStr = c === 0 ? '' : ` ${fmtSigned(c)}`;
         return {
-          prompt: `関数 $f(x) = x^3 - ${3 * a * a}x$ の極大値と極小値を求めよ。`,
-          answer: `極大値 $${2 * a * a * a}$ ($x=-${a}$)、極小値 $-${2 * a * a * a}$ ($x=${a}$)${maxVal ? '' : ''}`,
+          prompt: `関数 $f(x) = x^3 - ${3 * a * a}x${cStr}$ の極大値と極小値を求めよ。`,
+          answer: `極大値 $${maxVal}$ ($x=-${a}$)、極小値 $${minVal}$ ($x=${a}$)`,
         };
       }
-      const k = randInt(rng, 1, 4);
-      const c = randNonZero(rng, -4, 4);
-      // y = x^2 + c at x = k -> y0 = k^2 + c, slope = 2k
+      const k = randInt(rng, 1, 5);
+      const c = randNonZero(rng, -5, 5);
       const y0 = k * k + c;
       const slope = 2 * k;
       const intercept = y0 - slope * k;
@@ -861,29 +898,34 @@ export function generateExamProblem(
     }
 
     case 'univ_const_sep': {
-      const a = randInt(rng, 1, 3);
-      const peak = 2 * a * a * a;
+      const a = randInt(rng, 1, 5);
+      const c = randInt(rng, -4, 4);
+      const hi = 2 * a * a * a + c;
+      const lo = -2 * a * a * a + c;
+      const cStr = c === 0 ? '' : ` ${fmtSigned(c)}`;
       return {
-        prompt: `3次方程式 $x^3 - ${3 * a * a}x - k = 0$ が異なる3つの実数解をもつとき、定数 $k$ の値の範囲を求めよ。`,
-        answer: `$k = x^3 - ${3 * a * a}x$ と定数分離し、極大値 $${peak}$・極小値 $-${peak}$ より **$-${peak} < k < ${peak}$**`,
+        prompt: `3次方程式 $x^3 - ${3 * a * a}x${cStr} - k = 0$ が異なる3つの実数解をもつとき、定数 $k$ の値の範囲を求めよ。`,
+        answer: `$k = x^3 - ${3 * a * a}x${cStr}$ と定数分離し、極大値 $${hi}$・極小値 $${lo}$ より **$${lo} < k < ${hi}$**`,
       };
     }
 
     case 'univ_int_equation': {
       const mode = (params.mode as string) || 'const';
       if (mode === 'var') {
-        const a = randInt(rng, 2, 5);
-        const b = randNonZero(rng, -4, 4);
+        const a = randInt(rng, 2, 6);
+        const b = randNonZero(rng, -5, 5);
         return {
           prompt: `等式 $\\displaystyle \\int_1^x f(t) \\, dt = x^3 ${fmtSigned(a)}x^2 ${fmtSigned(b)}x + c$ を満たす関数 $f(x)$ と定数 $c$ を求めよ。`,
           answer: `両辺を $x$ で微分して $f(x) = 3x^2 ${fmtSigned(2 * a)}x ${fmtSigned(b)}$、$x=1$ 代入より $c = ${-(1 + a + b)}$`,
         };
       }
-      const k = randInt(rng, 2, 5);
-      // f(x) = kx + int_0^1 f(t) dt -> a = k/2 + a? Wait: let's use f(x) = kx + 2*int_0^1 f(t) dt -> a = k/2 + 2a -> a = -k/2
+      const k = randInt(rng, 1, 8);
+      const m = pick(rng, [2, 3]);
+      // f(x) = 2(m-1)k x + m * int_0^1 f(t) dt -> a = (m-1)k + m*a => (m-1)a = -(m-1)k => a = -k
+      const coef = 2 * (m - 1) * k;
       return {
-        prompt: `等式 $\\displaystyle f(x) = ${k * 2}x + 2\\int_0^1 f(t) \\, dt$ を満たす関数 $f(x)$ を求めよ。`,
-        answer: `$a = \\int_0^1 f(t)\\,dt$ とおくと $a = ${k} + 2a \\implies a = -${k}$、よって $f(x) = ${k * 2}x - ${k * 2}$`,
+        prompt: `等式 $\\displaystyle f(x) = ${coef}x + ${m}\\int_0^1 f(t) \\, dt$ を満たす関数 $f(x)$ を求めよ。`,
+        answer: `$a = \\int_0^1 f(t)\\,dt$ とおくと $a = ${(m - 1) * k} + ${m}a \\implies a = -${k}$、よって $f(x) = ${coef}x - ${m * k}$`,
       };
     }
 
@@ -919,15 +961,45 @@ export function generateExamProblem(
     }
 
     case 'univ_riemann_sum': {
-      const p = pick(rng, [1, 2, 3]);
-      return {
-        prompt: `区分求積法を用いて $\\displaystyle \\lim_{n \\to \\infty} \\frac{1}{n} \\sum_{k=1}^{n} \\left(\\frac{k}{n}\\right)^{${p}}$ の極限値を求めよ。`,
-        answer: `$\\displaystyle \\int_0^1 x^{${p}} \\, dx = \\frac{1}{${p + 1}}$`,
-      };
+      const bank: GeneratedProblem[] = [
+        {
+          prompt: '区分求積法を用いて $\\displaystyle \\lim_{n \\to \\infty} \\frac{1}{n} \\sum_{k=1}^{n} \\left(\\frac{k}{n}\\right)$ の極限値を求めよ。',
+          answer: '$\\displaystyle \\int_0^1 x \\, dx = \\frac{1}{2}$',
+        },
+        {
+          prompt: '区分求積法を用いて $\\displaystyle \\lim_{n \\to \\infty} \\frac{1}{n} \\sum_{k=1}^{n} \\left(\\frac{k}{n}\\right)^2$ の極限値を求めよ。',
+          answer: '$\\displaystyle \\int_0^1 x^2 \\, dx = \\frac{1}{3}$',
+        },
+        {
+          prompt: '区分求積法を用いて $\\displaystyle \\lim_{n \\to \\infty} \\frac{1}{n} \\sum_{k=1}^{n} \\left(\\frac{k}{n}\\right)^3$ の極限値を求めよ。',
+          answer: '$\\displaystyle \\int_0^1 x^3 \\, dx = \\frac{1}{4}$',
+        },
+        {
+          prompt: '区分求積法を用いて $\\displaystyle \\lim_{n \\to \\infty} \\frac{1}{n} \\sum_{k=1}^{n} \\left(\\frac{k}{n}\\right)^4$ の極限値を求めよ。',
+          answer: '$\\displaystyle \\int_0^1 x^4 \\, dx = \\frac{1}{5}$',
+        },
+        {
+          prompt: '区分求積法を用いて $\\displaystyle \\lim_{n \\to \\infty} \\frac{1}{n} \\sum_{k=1}^{n} e^{\\frac{k}{n}}$ の極限値を求めよ。',
+          answer: '$\\displaystyle \\int_0^1 e^x \\, dx = e - 1$',
+        },
+        {
+          prompt: '区分求積法を用いて $\\displaystyle \\lim_{n \\to \\infty} \\sum_{k=1}^{n} \\frac{1}{n + k}$ の極限値を求めよ。',
+          answer: '$\\displaystyle \\int_0^1 \\frac{1}{1+x} \\, dx = \\log 2$',
+        },
+        {
+          prompt: '区分求積法を用いて $\\displaystyle \\lim_{n \\to \\infty} \\frac{1}{n} \\sum_{k=1}^{n} \\sqrt{\\frac{k}{n}}$ の極限値を求めよ。',
+          answer: '$\\displaystyle \\int_0^1 \\sqrt{x} \\, dx = \\frac{2}{3}$',
+        },
+        {
+          prompt: '区分求積法を用いて $\\displaystyle \\lim_{n \\to \\infty} \\frac{1}{n} \\sum_{k=1}^{n} \\sin\\left(\\frac{k\\pi}{n}\\right)$ の極限値を求めよ。',
+          answer: '$\\displaystyle \\int_0^1 \\sin(\\pi x) \\, dx = \\frac{2}{\\pi}$',
+        },
+      ];
+      return pick(rng, bank);
     }
 
     case 'univ_trig_sub_int': {
-      const a = randInt(rng, 1, 4);
+      const a = randInt(rng, 1, 6);
       return {
         prompt: `$x = ${a}\\sin\\theta$ と置換して、定積分 $\\displaystyle \\int_0^{${a}} \\sqrt{${a * a} - x^2} \\, dx$ を求めよ。`,
         answer: `$\\displaystyle ${a * a}\\int_0^{\\frac{\\pi}{2}} \\cos^2\\theta \\, d\\theta = ${fmtFrac(a * a, 4)}\\pi$`,
@@ -935,10 +1007,23 @@ export function generateExamProblem(
     }
 
     case 'univ_prob_recurrence': {
-      const n = randInt(rng, 2, 4);
+      const n = randInt(rng, 2, 6);
+      const kind = randInt(rng, 0, 2);
+      if (kind === 0) {
+        return {
+          prompt: `1個のさいころを $n$ 回投げて出た目の和が偶数になる確率を $p_n$ とする。$p_1$ と $p_{n+1}$ の漸化式を求め、$p_{${n}}$ を求めよ。`,
+          answer: `$p_1 = \\frac{1}{2}, \\ p_{n+1} = \\frac{1}{2}p_n + \\frac{1}{2}(1-p_n) = \\frac{1}{2}$ より $p_{${n}} = \\frac{1}{2}$`,
+        };
+      }
+      if (kind === 1) {
+        return {
+          prompt: `1枚の硬貨を $n$ 回投げて表が偶数回（$0$ 回も含む）出る確率を $p_n$ とする。$p_{n+1}$ と $p_n$ の漸化式および $p_{${n}}$ を求めよ。`,
+          answer: `$p_1 = \\frac{1}{2}, \\ p_{n+1} = \\frac{1}{2}p_n + \\frac{1}{2}(1-p_n) = \\frac{1}{2}$ より $p_{${n}} = \\frac{1}{2}$`,
+        };
+      }
       return {
-        prompt: `1個のさいころを $n$ 回投げて出た目の和が偶数になる確率を $p_n$ とする。$p_1$ と $p_{n+1}$ を $p_n$ で表す漸化式を求め、$p_{${n}}$ を求めよ。`,
-        answer: `$p_1 = \\frac{1}{2}, \\ p_{n+1} = \\frac{1}{2}p_n + \\frac{1}{2}(1-p_n) = \\frac{1}{2}$ より $p_{${n}} = \\frac{1}{2}$`,
+        prompt: `正三角形 $\\mathrm{ABC}$ の頂点 $\\mathrm{A}$ にある動点が、1秒ごとに他の2頂点へ等確率で移動する。$n$ 秒後に頂点 $\\mathrm{A}$ にいる確率を $p_n$ とするとき、$p_{n+1}$ を $p_n$ で表し $p_{${Math.min(n, 4)}}$ を求めよ。`,
+        answer: `$p_0=1, \\ p_{n+1} = \\frac{1}{2}(1 - p_n)$ より $p_n = \\frac{1}{3} + \\frac{2}{3}\\left(-\\frac{1}{2}\\right)^n$`,
       };
     }
 
@@ -967,8 +1052,14 @@ export function generateExamProblem(
     }
 
     case 'hs1_qf_root_loc': {
-      const a = randInt(rng, 1, 3);
-      // x^2 - 2ax + k = 0 has two distinct positive roots -> axis a>0 (OK), D/4 = a^2 - k > 0 => k < a^2, f(0) = k > 0
+      const a = randInt(rng, 1, 8);
+      const isNeg = rng() > 0.5;
+      if (isNeg) {
+        return {
+          prompt: `2次方程式 $x^2 + ${2 * a}x + k = 0$ が異なる2つの負の解をもつとき、定数 $k$ の値の範囲を求めよ。`,
+          answer: `軸 $x=-${a}<0$、$D/4 = ${a * a} - k > 0$、$f(0) = k > 0$ より **$0 < k < ${a * a}$**`,
+        };
+      }
       return {
         prompt: `2次方程式 $x^2 - ${2 * a}x + k = 0$ が異なる2つの正の解をもつとき、定数 $k$ の値の範囲を求めよ。`,
         answer: `軸 $x=${a}>0$、$D/4 = ${a * a} - k > 0$、$f(0) = k > 0$ より **$0 < k < ${a * a}$**`,
@@ -999,8 +1090,8 @@ export function generateExamProblem(
     case 'hsa_perm_comb_adv': {
       const mode = (params.mode as string) || 'circle';
       if (mode === 'same') {
-        const a = randInt(rng, 2, 3);
-        const b = randInt(rng, 2, 3);
+        const a = randInt(rng, 2, 5);
+        const b = randInt(rng, 2, 4);
         const total = a + b;
         return {
           prompt: `同じ文字 $\\mathrm{A}$ が $${a}$ 個、$\\mathrm{B}$ が $${b}$ 個の計 $${total}$ 個を一列に並べる方法は何通りあるか。`,
@@ -1008,14 +1099,14 @@ export function generateExamProblem(
         };
       }
       if (mode === 'rep_comb') {
-        const n = 3;
-        const r = randInt(rng, 3, 6);
+        const n = randInt(rng, 3, 5);
+        const r = randInt(rng, 2, 6);
         return {
-          prompt: `3種類の果物から重複を許して $${r}$ 個選ぶ組合せは何通りあるか（$_3\\mathrm{H}_{${r}}$）。`,
+          prompt: `$${n}$ 種類の果物から重複を許して $${r}$ 個選ぶ組合せは何通りあるか（$_{${n}}\\mathrm{H}_{${r}}$）。`,
           answer: `$_{${n + r - 1}}\\mathrm{C}_{${r}} = ${nCr(n + r - 1, r)}$ 通り`,
         };
       }
-      const n = randInt(rng, 4, 7);
+      const n = randInt(rng, 4, 8);
       let fact = 1;
       for (let i = 2; i <= n - 1; i += 1) fact *= i;
       return {
@@ -1094,6 +1185,26 @@ export function generateExamProblem(
           prompt: '一次不定方程式 $5x - 2y = 1$ の整数解をすべて求めよ（$k$ を整数とする）。',
           answer: '特殊解 $(1, 2)$ より $x = 2k + 1, \\ y = 5k + 2$',
         },
+        {
+          prompt: '一次不定方程式 $7x - 5y = 1$ の整数解をすべて求めよ（$k$ を整数とする）。',
+          answer: '特殊解 $(-2, -3)$ より $x = 5k - 2, \\ y = 7k - 3$',
+        },
+        {
+          prompt: '一次不定方程式 $8x + 3y = 1$ の整数解をすべて求めよ（$k$ を整数とする）。',
+          answer: '特殊解 $(-1, 3)$ より $x = 3k - 1, \\ y = -8k + 3$',
+        },
+        {
+          prompt: '一次不定方程式 $9x - 4y = 1$ の整数解をすべて求めよ（$k$ を整数とする）。',
+          answer: '特殊解 $(1, 2)$ より $x = 4k + 1, \\ y = 9k + 2$',
+        },
+        {
+          prompt: '一次不定方程式 $6x + 5y = 1$ の整数解をすべて求めよ（$k$ を整数とする）。',
+          answer: '特殊解 $(1, -1)$ より $x = 5k + 1, \\ y = -6k - 1$',
+        },
+        {
+          prompt: '一次不定方程式 $11x - 3y = 1$ の整数解をすべて求めよ（$k$ を整数とする）。',
+          answer: '特殊解 $(-1, -4)$ より $x = 3k - 1, \\ y = 11k - 4$',
+        },
       ];
       return pick(rng, bank);
     }
@@ -1151,6 +1262,11 @@ export function generateExamProblem(
           { prompt: '$0 \\le \\theta < 2\\pi$ のとき、方程式 $\\sin\\theta = \\frac{\\sqrt{3}}{2}$ を解け。', answer: '$\\displaystyle \\theta = \\frac{\\pi}{3}, \\ \\frac{2}{3}\\pi$' },
           { prompt: '$0 \\le \\theta < 2\\pi$ のとき、方程式 $\\cos\\theta = -\\frac{1}{2}$ を解け。', answer: '$\\displaystyle \\theta = \\frac{2}{3}\\pi, \\ \\frac{4}{3}\\pi$' },
           { prompt: '$0 \\le \\theta < 2\\pi$ のとき、方程式 $\\tan\\theta = 1$ を解け。', answer: '$\\displaystyle \\theta = \\frac{\\pi}{4}, \\ \\frac{5}{4}\\pi$' },
+          { prompt: '$0 \\le \\theta < 2\\pi$ のとき、方程式 $\\sin\\theta = -\\frac{1}{2}$ を解け。', answer: '$\\displaystyle \\theta = \\frac{7}{6}\\pi, \\ \\frac{11}{6}\\pi$' },
+          { prompt: '$0 \\le \\theta < 2\\pi$ のとき、方程式 $\\cos\\theta = \\frac{\\sqrt{2}}{2}$ を解け。', answer: '$\\displaystyle \\theta = \\frac{\\pi}{4}, \\ \\frac{7}{4}\\pi$' },
+          { prompt: '$0 \\le \\theta < 2\\pi$ のとき、方程式 $\\sin\\theta = \\frac{\\sqrt{2}}{2}$ を解け。', answer: '$\\displaystyle \\theta = \\frac{\\pi}{4}, \\ \\frac{3}{4}\\pi$' },
+          { prompt: '$0 \\le \\theta < 2\\pi$ のとき、方程式 $\\cos\\theta = -\\frac{\\sqrt{3}}{2}$ を解け。', answer: '$\\displaystyle \\theta = \\frac{5}{6}\\pi, \\ \\frac{7}{6}\\pi$' },
+          { prompt: '$0 \\le \\theta < 2\\pi$ のとき、方程式 $\\tan\\theta = \\sqrt{3}$ を解け。', answer: '$\\displaystyle \\theta = \\frac{\\pi}{3}, \\ \\frac{4}{3}\\pi$' },
         ];
         return pick(rng, bank);
       }
@@ -1230,29 +1346,36 @@ export function generateExamProblem(
     }
 
     case 'hsc_complex_geom': {
-      const bank: GeneratedProblem[] = [
-        {
-          prompt: '複素数平面上で、方程式 $|z - 2| = |z - 4i|$ を満たす点 $z$ はどのような図形を描くか。',
-          answer: '2点 $2$ と $4i$ を結ぶ線分の垂直二等分線',
-        },
-        {
-          prompt: '複素数平面上で、方程式 $|z - (1 + 2i)| = 3$ を満たす点 $z$ はどのような図形を描くか。',
-          answer: '点 $1 + 2i$ を中心とする半径 $3$ の円',
-        },
-        {
-          prompt: '複素数平面上で、3点 $\\alpha, \\beta, \\gamma$ について $\\frac{\\gamma - \\alpha}{\\beta - \\alpha}$ が純虚数であるとき、2直線 $\\mathrm{AB}$ と $\\mathrm{AC}$ の位置関係を答えよ。',
-          answer: '$\\mathrm{AB} \\perp \\mathrm{AC}$（垂直に交わる）',
-        },
-        {
-          prompt: '複素数平面上で、3点 $\\alpha, \\beta, \\gamma$ について $\\frac{\\gamma - \\alpha}{\\beta - \\alpha}$ が実数であるとき、3点の位置関係を答えよ。',
-          answer: '3点 $\\mathrm{A, B, C}$ は一直線上にある',
-        },
-      ];
-      return pick(rng, bank);
+      const kind = randInt(rng, 0, 3);
+      const a = randInt(rng, 1, 5);
+      const b = randInt(rng, 1, 5);
+      if (kind === 0) {
+        return {
+          prompt: `複素数平面上で、方程式 $|z - ${a}| = |z - ${b}i|$ を満たす点 $z$ はどのような図形を描くか。`,
+          answer: `2点 $${a}$ と $${b}i$ を結ぶ線分の垂直二等分線`,
+        };
+      }
+      if (kind === 1) {
+        const r = randInt(rng, 2, 6);
+        return {
+          prompt: `複素数平面上で、方程式 $|z - (${a} + ${b}i)| = ${r}$ を満たす点 $z$ はどのような図形を描くか。`,
+          answer: `点 $${a} + ${b}i$ を中心とする半径 $${r}$ の円`,
+        };
+      }
+      if (kind === 2) {
+        return {
+          prompt: `複素数平面上で、3点 $\\alpha, \\beta, \\gamma$ について $\\frac{\\gamma - \\alpha}{\\beta - \\alpha} = ${a}i$ であるとき、2直線 $\\mathrm{AB}$ と $\\mathrm{AC}$ の位置関係を答えよ。`,
+          answer: '純虚数より $\\mathrm{AB} \\perp \\mathrm{AC}$（垂直に交わる）',
+        };
+      }
+      return {
+        prompt: `複素数平面上で、3点 $\\alpha, \\beta, \\gamma$ について $\\frac{\\gamma - \\alpha}{\\beta - \\alpha} = ${a}$ であるとき、3点 $\\mathrm{A, B, C}$ の位置関係を答えよ。`,
+        answer: '実数より 3点 $\\mathrm{A, B, C}$ は一直線上にある',
+      };
     }
 
     case 'hs3_lim_squeeze_cont': {
-      const a = randInt(rng, 1, 5);
+      const a = randInt(rng, 1, 8);
       return {
         prompt: `はさみうちの原理を用いて $\\displaystyle \\lim_{x \\to \\infty} \\frac{\\sin ${a}x}{x}$ を求めよ。`,
         answer: `$-\\frac{1}{x} \\le \\frac{\\sin ${a}x}{x} \\le \\frac{1}{x}$ より極限値は **$0$**`,
@@ -1262,19 +1385,52 @@ export function generateExamProblem(
     case 'hs3_diff_quot_inflect': {
       const mode = (params.mode as string) || 'quot';
       if (mode === 'ineq') {
-        return {
-          prompt: '$x > 0$ のとき、微分を用いて不等式 $e^x > 1 + x$ が成り立つことを示す手順の要点を述べよ。',
-          answer: '$f(x) = e^x - (1+x)$ とおくと $f(0) = 0$ かつ $x > 0$ で $f\'(x) = e^x - 1 > 0$ より単調増加となるため $f(x) > 0$',
-        };
+        const bank: GeneratedProblem[] = [
+          {
+            prompt: '$x > 0$ のとき、微分を用いて不等式 $e^x > 1 + x$ が成り立つことを示す手順の要点を述べよ。',
+            answer: '$f(x) = e^x - (1+x)$ とおくと $f(0) = 0$ かつ $x > 0$ で $f\'(x) = e^x - 1 > 0$ より単調増加となるため $f(x) > 0$',
+          },
+          {
+            prompt: '$x > 0$ のとき、微分を用いて不等式 $\\log(1 + x) < x$ を示す手順の要点を述べよ。',
+            answer: '$f(x) = x - \\log(1+x)$ とおくと $f(0) = 0$ かつ $f\'(x) = \\frac{x}{1+x} > 0 \\ (x>0)$ より単調増加なので $f(x) > 0$',
+          },
+          {
+            prompt: '$x > 0$ のとき、微分を用いて不等式 $\\sin x < x$ を示す手順の要点を述べよ。',
+            answer: '$f(x) = x - \\sin x$ とおくと $f(0) = 0$ かつ $f\'(x) = 1 - \\cos x \\ge 0$（恒等的に0でない）より単調増加なので $f(x) > 0$',
+          },
+          {
+            prompt: '$0 < x < \\frac{\\pi}{2}$ のとき、微分を用いて不等式 $\\tan x > x$ を示す手順の要点を述べよ。',
+            answer: '$f(x) = \\tan x - x$ とおくと $f(0) = 0$ かつ $f\'(x) = \\frac{1}{\\cos^2 x} - 1 = \\tan^2 x > 0$ より単調増加なので $f(x) > 0$',
+          },
+          {
+            prompt: '$x > 0$ のとき、微分を用いて不等式 $e^x > 1 + x + \\frac{1}{2}x^2$ を示す手順の要点を述べよ。',
+            answer: '$g(x) = e^x - 1 - x - \\frac{1}{2}x^2$ とおくと $g(0) = 0$ かつ $g\'(x) = e^x - 1 - x > 0 \\ (x>0)$ より単調増加なので $g(x) > 0$',
+          },
+          {
+            prompt: '$x > 0$ のとき、微分を用いて不等式 $\\cos x > 1 - \\frac{1}{2}x^2$ を示す手順の要点を述べよ。',
+            answer: '$f(x) = \\cos x - 1 + \\frac{1}{2}x^2$ とおくと $f(0) = 0$ かつ $f\'(x) = x - \\sin x > 0 \\ (x>0)$ より単調増加なので $f(x) > 0$',
+          },
+          {
+            prompt: '$x > 0$ のとき、微分を用いて不等式 $x - \\log x \\ge 1$ を示す手順の要点を述べよ。',
+            answer: '$f(x) = x - \\log x$ とおくと $f\'(x) = \\frac{x-1}{x}$ より $x = 1$ で最小値 $f(1) = 1$ をとるため $f(x) \\ge 1$',
+          },
+          {
+            prompt: '$x > 0$ のとき、微分を用いて不等式 $e^x \\ge ex$ を示す手順の要点を述べよ。',
+            answer: '$f(x) = e^x - ex$ とおくと $f\'(x) = e^x - e$ より $x = 1$ で最小値 $f(1) = 0$ をとるため $f(x) \\ge 0$',
+          },
+        ];
+        return pick(rng, bank);
       }
       if (mode === 'inflect') {
-        const a = randInt(rng, 1, 3);
+        const a = randInt(rng, 1, 6);
+        const c = randInt(rng, -5, 5);
+        const cStr = c === 0 ? '' : ` ${fmtSigned(c)}`;
         return {
-          prompt: `曲線 $y = x^3 - ${3 * a}x^2 + 1$ の変曲点の $x$ 座標を求めよ。`,
+          prompt: `曲線 $y = x^3 - ${3 * a}x^2${cStr}$ の変曲点の $x$ 座標を求めよ。`,
           answer: `$y'' = 6x - ${6 * a} = 0$ より $x = ${a}$（前後で $y''$ の符号変化あり）`,
         };
       }
-      const a = randInt(rng, 1, 4);
+      const a = randInt(rng, 1, 7);
       return {
         prompt: `商の微分公式を用いて $\\displaystyle y = \\frac{x}{x + ${a}}$ を微分せよ。`,
         answer: `$\\displaystyle y' = \\frac{${a}}{(x + ${a})^2}$`,
@@ -1284,16 +1440,18 @@ export function generateExamProblem(
     case 'hs3_int_yvol_len': {
       const mode = (params.mode as string) || 'yvol';
       if (mode === 'length') {
-        const a = randInt(rng, 2, 5);
+        const a = randInt(rng, 2, 8);
         return {
           prompt: `媒介変数表示 $x = ${a}\\cos t, \\ y = ${a}\\sin t \\ (0 \\le t \\le \\pi)$ で表される曲線の長さ $L$ を求めよ。`,
           answer: `$\\displaystyle L = \\int_0^{\\pi} \\sqrt{(-${a}\\sin t)^2 + (${a}\\cos t)^2}\\,dt = ${a}\\pi$`,
         };
       }
-      const h = randInt(rng, 2, 5);
+      const k = randInt(rng, 1, 3);
+      const h = randInt(rng, 2, 7);
+      const kStr = k === 1 ? '' : `${k}`;
       return {
-        prompt: `曲線 $y = x^2 \\ (x \\ge 0)$ と $y$ 軸および直線 $y = ${h}$ で囲まれた図形を $y$ 軸のまわりに1回転した体積 $V$ を求めよ。`,
-        answer: `$\\displaystyle V = \\pi \\int_0^{${h}} x^2\\,dy = \\pi \\int_0^{${h}} y\\,dy = ${fmtFrac(h * h, 2)}\\pi$`,
+        prompt: `曲線 $y = ${kStr}x^2 \\ (x \\ge 0)$ と $y$ 軸および直線 $y = ${h}$ で囲まれた図形を $y$ 軸のまわりに1回転した体積 $V$ を求めよ。`,
+        answer: `$\\displaystyle V = \\pi \\int_0^{${h}} x^2\\,dy = \\pi \\int_0^{${h}} \\frac{y}{${k}}\\,dy = ${fmtFrac(h * h, 2 * k)}\\pi$`,
       };
     }
 
@@ -1301,15 +1459,15 @@ export function generateExamProblem(
       const bank: GeneratedProblem[] = [
         {
           prompt: '【国公立二次・誘導大問】関数 $f(x) = \\frac{\\log x}{x} \\ (x > 0)$ について、(1) $f\'(x) = 0$ を解け。(2) $f(x)$ の最大値を求めよ。(3) $e^{\\pi}$ と $\\pi^e$ の大小を比較せよ。',
-          answer: '(1) $x = e$ (2) 最大値 $\\frac{1}{e}$（$x=e$） (3) $f(e) > f(\\pi)$ より $\\frac{1}{e} > \\frac{\\log \\pi}{\\pi} \\implies e^{\\pi} > \\pi^e$',
+          answer: '(1) $x = e$ (2) 最大値 $\\frac{1}{e}$（$x=e$） (3) $f(e) > f(\\pi)$ より $e^{\\pi} > \\pi^e$',
         },
         {
           prompt: '【国公立二次・誘導大問】$n$ を自然数とするとき、(1) $n^3 - n$ を因数分解せよ。(2) $n^3 - n$ が $6$ の倍数であることを示せ。',
-          answer: '(1) $(n-1)n(n+1)$ (2) 連続する3整数の積なので2の倍数かつ3の倍数となり、$2$ と $3$ は互いに素だから $6$ の倍数',
+          answer: '(1) $(n-1)n(n+1)$ (2) 連続3整数の積なので2の倍数かつ3の倍数、2と3は互いに素より6の倍数',
         },
         {
           prompt: '【国公立二次・誘導大問】座標空間の3点 $\\mathrm{A}(1,0,0), \\ \\mathrm{B}(0,1,0), \\ \\mathrm{C}(0,0,1)$ について、(1) $\\triangle\\mathrm{ABC}$ の面積を求めよ。(2) 原点 $\\mathrm{O}$ から平面 $\\mathrm{ABC}$ への距離を求めよ。',
-          answer: '(1) 1辺 $\\sqrt{2}$ の正三角形なので $S = \\frac{\\sqrt{3}}{2}$ (2) 四面体 $\\mathrm{OABC}$ の体積 $\\frac{1}{6} = \\frac{1}{3} S h$ より $h = \\frac{1}{\\sqrt{3}} = \\frac{\\sqrt{3}}{3}$',
+          answer: '(1) $S = \\frac{\\sqrt{3}}{2}$ (2) 体積 $\\frac{1}{6} = \\frac{1}{3} S h$ より $h = \\frac{\\sqrt{3}}{3}$',
         },
         {
           prompt: '【国公立二次・誘導大問】曲線 $C: y = e^x$ について、(1) $C$ 上の点 $(t, e^t)$ における接線の方程式を求めよ。(2) 原点を通る接線の接点と方程式を求めよ。',
@@ -1317,7 +1475,27 @@ export function generateExamProblem(
         },
         {
           prompt: '【国公立二次・誘導大問】数列 $a_1 = 1, \\ a_{n+1} = 2a_n + 3$ について、(1) $b_n = a_n + 3$ の満たす漸化式を求めよ。(2) $a_n$ の一般項を求めよ。(3) $\\sum_{k=1}^n a_k$ を求めよ。',
-          answer: '(1) $b_{n+1} = 2b_n, \\ b_1 = 4$ (2) $a_n = 2^{n+1} - 3$ (3) $4(2^n - 1) - 3n = 2^{n+2} - 3n - 4$',
+          answer: '(1) $b_{n+1} = 2b_n, \\ b_1 = 4$ (2) $a_n = 2^{n+1} - 3$ (3) $2^{n+2} - 3n - 4$',
+        },
+        {
+          prompt: '【国公立二次・誘導大問】曲線 $y = \\log x$ について、(1) 点 $(t, \\log t)$ における接線の方程式を求めよ。(2) 原点を通る接線の接点と方程式を求めよ。',
+          answer: '(1) $y = \\frac{1}{t}x + \\log t - 1$ (2) $t = e$、接点 $(e, 1)$、接線 $y = \\frac{1}{e}x$',
+        },
+        {
+          prompt: '【国公立二次・誘導大問】$I_n = \\int_0^1 x^n e^x \\, dx$ について、(1) $I_0$ を求めよ。(2) 部分積分を用いて $I_{n+1}$ と $I_n$ の漸化式を求めよ。(3) $I_1$ を求めよ。',
+          answer: '(1) $I_0 = e - 1$ (2) $I_{n+1} = e - (n+1)I_n$ (3) $I_1 = 1$',
+        },
+        {
+          prompt: '【国公立二次・誘導大問】放物線 $C: y = x^2$ と直線 $y = 2x + 3$ について、(1) 交点の $x$ 座標を求めよ。(2) 囲まれた部分の面積 $S$ を求めよ。',
+          answer: '(1) $x = -1, 3$ (2) $\\frac{1}{6}$公式より $S = \\frac{1}{6}(3 - (-1))^3 = \\frac{32}{3}$',
+        },
+        {
+          prompt: '【国公立二次・誘導大問】複素数 $z = \\cos\\frac{\\pi}{3} + i\\sin\\frac{\\pi}{3}$ について、(1) $z^3$ を求めよ。(2) $1 + z + z^2 + z^3 + z^4 + z^5$ の値を求めよ。',
+          answer: '(1) $z^3 = -1$ (2) $z^6 = 1, \\ z \\ne 1$ より $\\frac{1 - z^6}{1 - z} = 0$',
+        },
+        {
+          prompt: '【国公立二次・誘導大問】2次関数 $f(x) = x^2 - 2ax + 3a$ について、(1) 頂点の座標を $a$ で表せ。(2) すべての実数 $x$ について $f(x) > 0$ となる $a$ の範囲を求めよ。',
+          answer: '(1) $(a, -a^2 + 3a)$ (2) 頂点の $y$ 座標 $> 0$ より $0 < a < 3$',
         },
       ];
       return pick(rng, bank);

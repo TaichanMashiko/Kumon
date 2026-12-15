@@ -910,31 +910,49 @@ export function generateWorksheetData(
 
   const rng = createRng(`${spec.id}::v${variantNumber}::salt${variantNumber * 997}`);
   const problems: GeneratedProblem[] = [];
-  const seen = new Set<string>();
+  const usageCount = new Map<string, number>();
 
   for (let i = 0; i < spec.questionCount; i += 1) {
-    let prob = generateSingleProblem(rng, spec.template, spec.params, i + variantNumber * 7);
-    let foundFresh = !seen.has(prob.prompt) && !excludePrompts.has(prob.prompt);
+    const prevPrompt = problems[problems.length - 1]?.prompt;
+    let bestProb: GeneratedProblem | null = null;
+    let bestScore = Infinity;
 
-    for (let retry = 0; retry < 30 && !foundFresh; retry += 1) {
-      prob = generateSingleProblem(
+    for (let retry = 0; retry < 40; retry += 1) {
+      const candidate = generateSingleProblem(
         rng,
         spec.template,
         spec.params,
         i + retry * 3 + variantNumber * 11
       );
-      foundFresh = !seen.has(prob.prompt) && !excludePrompts.has(prob.prompt);
+      const used = usageCount.get(candidate.prompt) ?? 0;
+      const inExclude = excludePrompts.has(candidate.prompt) ? 1 : 0;
+      const isAdjacent = candidate.prompt === prevPrompt ? 1 : 0;
+      // スコアが小さいほど良い: 隣接重複を強く回避 > 使用回数が少ない > v0と被らない
+      const score = isAdjacent * 10000 + used * 100 + inExclude * 10;
+
+      if (score < bestScore) {
+        bestScore = score;
+        bestProb = candidate;
+      }
+      if (score === 0) break;
     }
 
-    // 定義域が狭い単元（例: 和が5まで）で新しい組み合わせが尽きた場合は、虫食い・文章題へ構造変換！
-    if (variantNumber > 0 && (excludePrompts.has(prob.prompt) || seen.has(prob.prompt))) {
+    let prob = bestProb!;
+
+    // 定義域が狭い単元（例: 和が5まで、10からひく計算）で新しい組み合わせが尽きた場合は、虫食い・文章題へ構造変換！
+    if (
+      variantNumber > 0 &&
+      (excludePrompts.has(prob.prompt) || (usageCount.get(prob.prompt) ?? 0) > 0)
+    ) {
       const transformed = buildStructuralVariant(rng, spec, prob, variantNumber + i);
-      if (!seen.has(transformed.prompt)) {
+      const tUsed = usageCount.get(transformed.prompt) ?? 0;
+      const pUsed = usageCount.get(prob.prompt) ?? 0;
+      if (transformed.prompt !== prevPrompt && tUsed <= pUsed) {
         prob = transformed;
       }
     }
 
-    seen.add(prob.prompt);
+    usageCount.set(prob.prompt, (usageCount.get(prob.prompt) ?? 0) + 1);
     problems.push(prob);
   }
 

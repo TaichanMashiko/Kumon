@@ -125,7 +125,7 @@ export function buildElementaryCatalog(): MicroStepSpec[] {
         aMax: i < 2 ? 5 : i < 4 ? 8 : 10,
         bMin: 1,
         bMax: i < 2 ? 4 : i < 4 ? 7 : 9,
-        borrow: 'no',
+        borrow: i >= 6 && i < 8 ? 'any' : 'no',
       }),
     }),
     ...expandSeries({
