@@ -97,6 +97,7 @@ export function TeacherDashboard({
   const [selectedClassKey, setSelectedClassKey] = useState<string>('ALL');
   const [feedbackItems, setFeedbackItems] = useState<AppFeedbackRecord[]>([]);
   const [autoFixLogs, setAutoFixLogs] = useState<AutoFixLogEntry[]>([]);
+  const [zoomedScreenshot, setZoomedScreenshot] = useState<string | null>(null);
 
   useEffect(() => {
     return subscribeAppFeedbacks((items) => {
@@ -686,6 +687,32 @@ export function TeacherDashboard({
                         <p className="mt-2.5 whitespace-pre-wrap text-sm leading-relaxed font-medium text-neutral-900">
                           {fb.message}
                         </p>
+
+                        {fb.screenshotDataUrl && (
+                          <div className="mt-3">
+                            <button
+                              type="button"
+                              onClick={() => setZoomedScreenshot(fb.screenshotDataUrl || null)}
+                              className="group relative inline-block overflow-hidden rounded-lg border border-neutral-200 bg-neutral-50 transition hover:border-teal-500"
+                              title="クリックして拡大表示"
+                            >
+                              <img
+                                src={fb.screenshotDataUrl}
+                                alt="生徒が添付したスクリーンショット"
+                                className="max-h-48 max-w-full object-contain"
+                              />
+                              <span className="absolute right-2 bottom-2 rounded bg-neutral-900/75 px-2 py-0.5 text-[10px] font-bold text-white opacity-90 group-hover:bg-teal-700">
+                                クリックで拡大
+                              </span>
+                            </button>
+                          </div>
+                        )}
+
+                        {fb.aiTriage?.visualSummary && (
+                          <p className="mt-2 rounded-lg bg-teal-50 px-3 py-1.5 text-[11px] text-teal-900">
+                            スクショ画像AI解析: {fb.aiTriage.visualSummary}
+                          </p>
+                        )}
 
                         {fb.aiTriage?.reason && (
                           <p className="mt-2 rounded-lg bg-neutral-100 px-3 py-1.5 text-[11px] text-neutral-600">
@@ -1441,6 +1468,35 @@ export function TeacherDashboard({
           )}
         </main>
       </div>
+
+      {zoomedScreenshot && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="スクリーンショット拡大表示"
+          onClick={() => setZoomedScreenshot(null)}
+        >
+          <div
+            className="relative max-h-[92vh] max-w-5xl overflow-auto rounded-2xl bg-white p-3 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => setZoomedScreenshot(null)}
+              className="absolute top-3 right-3 rounded-full bg-neutral-900/80 p-1.5 text-white hover:bg-neutral-900"
+              aria-label="拡大表示を閉じる"
+            >
+              <X className="h-4 w-4" />
+            </button>
+            <img
+              src={zoomedScreenshot}
+              alt="スクリーンショット拡大"
+              className="max-h-[85vh] w-auto rounded-lg object-contain"
+            />
+          </div>
+        </div>
+      )}
 
       {toast && (
         <div className="fixed right-6 bottom-6 z-40 rounded-lg bg-neutral-900 px-4 py-2.5 text-xs font-medium text-white shadow-md">

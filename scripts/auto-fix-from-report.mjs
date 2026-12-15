@@ -66,6 +66,7 @@ function parseArgs() {
     stepId: getFlag('step-id') || process.env.REPORT_STEP_ID || '',
     stepTitle: getFlag('step-title') || process.env.REPORT_STEP_TITLE || '',
     message: getFlag('message') || process.env.REPORT_MESSAGE || '',
+    visualSummary: getFlag('visual-summary') || process.env.REPORT_VISUAL_SUMMARY || '',
     issueNumber: getFlag('issue-number') || process.env.REPORT_ISSUE_NUMBER || '',
     dryRun: args.includes('--dry-run') || process.env.DRY_RUN === '1',
   };
@@ -112,7 +113,7 @@ function extractMatchingBlocks(source, keywords, maxChars = 18000) {
 }
 
 async function collectRelevantContext(report) {
-  const combined = `${report.category} ${report.stepId} ${report.stepTitle} ${report.message}`;
+  const combined = `${report.category} ${report.stepId} ${report.stepTitle} ${report.message} ${report.visualSummary}`;
   const files = new Map();
 
   const addFull = async (relPath, maxChars = 26000) => {
@@ -389,7 +390,11 @@ async function main() {
 - カテゴリ: ${report.category}
 - 対象ステップ: ${report.stepId ? `${report.stepId} (${report.stepTitle})` : '全体'}
 - 内容:
-${report.message.trim()}
+${report.message.trim()}${
+  report.visualSummary
+    ? `\n- 添付スクリーンショットの画像解析結果（実際の画面状態）:\n${report.visualSummary.trim()}`
+    : ''
+}
 
 【関連ソースコード】
 ${fileBundle}

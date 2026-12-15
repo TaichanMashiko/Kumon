@@ -64,6 +64,7 @@ jobs:
             let stepId = '';
             let stepTitle = '';
             let message = '';
+            let visualSummary = '';
             let issueNumber = '';
 
             if (context.eventName === 'repository_dispatch') {
@@ -72,6 +73,7 @@ jobs:
               stepId = p.stepId || '';
               stepTitle = p.stepTitle || '';
               message = p.message || '';
+              visualSummary = p.visualSummary || '';
               issueNumber = p.issueNumber ? String(p.issueNumber) : '';
             } else if (context.eventName === 'issues') {
               const issue = context.payload.issue || {};
@@ -91,6 +93,7 @@ jobs:
             core.exportVariable('REPORT_STEP_ID', stepId);
             core.exportVariable('REPORT_STEP_TITLE', stepTitle);
             core.exportVariable('REPORT_MESSAGE', message);
+            core.exportVariable('REPORT_VISUAL_SUMMARY', visualSummary);
             core.exportVariable('REPORT_ISSUE_NUMBER', issueNumber);
 
       - name: Run AI Auto-Fix + 704-Step QA Gate + Build Verification

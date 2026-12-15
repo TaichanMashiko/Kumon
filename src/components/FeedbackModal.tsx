@@ -1,5 +1,12 @@
-import { useState } from 'react';
-import { CheckCircle2, Loader2, MessageSquarePlus, X } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  CheckCircle2,
+  ImagePlus,
+  Loader2,
+  MessageSquarePlus,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { saveAppFeedbackToFirestore } from '../lib/firestoreSync';
 import type { UserAccount } from '../types/curriculum';
 
@@ -17,6 +24,52 @@ const CATEGORIES = [
   'その他',
 ] as const;
 
+const MAX_DATA_URL_LENGTH = 300_000;
+
+/**
+ * 貼り付け／選択されたスクリーンショットを安全かつ軽量な JPEG DataURL（最大300KB未満）へ自動圧縮する
+ */
+function compressScreenshotBlob(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('画像の読み込みに失敗しました。'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('画像ファイルとして読み込めませんでした。'));
+      img.onload = () => {
+        const attempts: Array<{ maxW: number; quality: number }> = [
+          { maxW: 1024, quality: 0.78 },
+          { maxW: 840, quality: 0.68 },
+          { maxW: 680, quality: 0.56 },
+          { maxW: 540, quality: 0.48 },
+        ];
+        const canvas = document.createElement('canvas');
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('画像圧縮に失敗しました。'));
+          return;
+        }
+        for (const { maxW, quality } of attempts) {
+          const scale = img.width > maxW ? maxW / img.width : 1;
+          canvas.width = Math.max(1, Math.round(img.width * scale));
+          canvas.height = Math.max(1, Math.round(img.height * scale));
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          const dataUrl = canvas.toDataURL('image/jpeg', quality);
+          if (dataUrl.length <= MAX_DATA_URL_LENGTH) {
+            resolve(dataUrl);
+            return;
+          }
+        }
+        reject(new Error('画像サイズが大きすぎます。少し範囲を絞ってスクショしてください。'));
+      };
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(blob);
+  });
+}
+
 export function FeedbackModal({
   user,
   currentStepId,
@@ -25,18 +78,65 @@ export function FeedbackModal({
 }: FeedbackModalProps) {
   const [category, setCategory] = useState<string>(CATEGORIES[0]);
   const [message, setMessage] = useState('');
+  const [screenshotDataUrl, setScreenshotDataUrl] = useState<string | null>(null);
+  const [processingImage, setProcessingImage] = useState(false);
+  const [dragOver, setDragOver] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const attachImageBlob = useCallback(async (blob: Blob) => {
+    if (!blob.type.startsWith('image/')) {
+      setErrorMsg('PNG / JPEG / WebP 形式の画像を選択してください。');
+      return;
+    }
+    setProcessingImage(true);
+    setErrorMsg(null);
+    try {
+      const compressed = await compressScreenshotBlob(blob);
+      setScreenshotDataUrl(compressed);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : '画像の添付に失敗しました。'
+      );
+    } finally {
+      setProcessingImage(false);
+    }
+  }, []);
+
+  // モーダルが開いている間は Ctrl+V / Cmd+V でクリップボードのスクショをそのまま貼り付け可能
+  useEffect(() => {
+    if (submitted) return;
+    const handlePaste = (e: ClipboardEvent) => {
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      for (const item of Array.from(items)) {
+        if (item.type.startsWith('image/')) {
+          const blob = item.getAsFile();
+          if (blob) {
+            e.preventDefault();
+            void attachImageBlob(blob);
+            return;
+          }
+        }
+      }
+    };
+    window.addEventListener('paste', handlePaste);
+    return () => window.removeEventListener('paste', handlePaste);
+  }, [submitted, attachImageBlob]);
 
   const validateMessage = (raw: string): string | null => {
     const trimmed = raw.trim();
     const compact = trimmed.replace(/\s+/g, '');
-    if (compact.length < 10) {
-      return '改善に活かすため、10文字以上で具体的な内容を入力してください。';
+    const minLen = screenshotDataUrl ? 4 : 10;
+    if (compact.length < minLen) {
+      return screenshotDataUrl
+        ? 'スクショとあわせて4文字以上で状況を教えてください（例：√が消えている）。'
+        : '改善に活かすため、10文字以上で具体的な内容を入力してください（スクショを貼ると4文字から送信できます）。';
     }
     // 同じ文字の連続（例：「ああああああああああ」）や記号のみのノイズを防止
-    if (/^(.)\1{4,}$/.test(compact) || new Set(compact).size <= 2) {
+    if (/^(.)\1{4,}$/.test(compact) || (!screenshotDataUrl && new Set(compact).size <= 2)) {
       return '同じ文字の繰り返しではなく、具体的な気づきや不具合の内容を入力してください。';
     }
     const lastSentAt = Number(localStorage.getItem('mathstep_last_feedback_ts') || '0');
@@ -48,7 +148,7 @@ export function FeedbackModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (submitting) return;
+    if (submitting || processingImage) return;
     const validationError = validateMessage(message);
     if (validationError) {
       setErrorMsg(validationError);
@@ -59,9 +159,12 @@ export function FeedbackModal({
     setSubmitting(true);
     try {
       let aiTriage = undefined;
-      // タイムアウト付き(4秒)でAIトリアージを試行。遅い・混雑時は待たずに即時保存へ進む
+      // スクショ付き時は画像解析のため少し余裕をもたせたタイムアウト(6.5秒)、テキストのみは4秒
       const controller = new AbortController();
-      const timerId = window.setTimeout(() => controller.abort(), 4000);
+      const timerId = window.setTimeout(
+        () => controller.abort(),
+        screenshotDataUrl ? 6500 : 4000
+      );
       try {
         const res = await fetch('/api/triage-feedback', {
           method: 'POST',
@@ -72,6 +175,7 @@ export function FeedbackModal({
             message: message.trim(),
             stepId: currentStepId || '',
             stepTitle: currentStepTitle || '',
+            ...(screenshotDataUrl ? { screenshotDataUrl } : {}),
           }),
         });
         if (res.ok) {
@@ -98,6 +202,9 @@ export function FeedbackModal({
               priority: raw.priority,
               reason: raw.reason.trim().slice(0, 1000),
               judgedBy: raw.judgedBy.trim().slice(0, 100),
+              ...(typeof raw.visualSummary === 'string' && raw.visualSummary.trim()
+                ? { visualSummary: raw.visualSummary.trim().slice(0, 1000) }
+                : {}),
               ...(raw.suggestedRuleUpdate &&
               validTargets.includes(raw.suggestedRuleUpdate.target) &&
               typeof raw.suggestedRuleUpdate.pattern === 'string'
@@ -129,6 +236,7 @@ export function FeedbackModal({
           stepTitle: currentStepTitle || '',
           createdAt: new Date().toISOString(),
           status: 'open',
+          ...(screenshotDataUrl ? { screenshotDataUrl } : {}),
           ...(aiTriage ? { aiTriage } : {}),
         }),
         new Promise<void>((resolve) => window.setTimeout(resolve, 6000)),
@@ -144,12 +252,12 @@ export function FeedbackModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 px-4 backdrop-blur-[1px]"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 px-4 py-4 backdrop-blur-[1px]"
       role="dialog"
       aria-modal="true"
       aria-label="アプリへのご意見・不具合報告"
     >
-      <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl">
+      <div className="max-h-[92vh] w-full max-w-md overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl">
         <div className="flex items-center justify-between border-b border-slate-100 pb-3.5">
           <div className="flex items-center gap-2">
             <MessageSquarePlus className="h-4 w-4 text-teal-700" />
@@ -174,7 +282,7 @@ export function FeedbackModal({
               ご意見を送信しました！
             </p>
             <p className="mt-1 text-xs text-slate-500">
-              いただいた内容は自動で集計され、次回の教材・アプリ改善アップデートに反映されます。
+              いただいた内容とスクリーンショットは自動で解析され、改善・修正アップデートに反映されます。
             </p>
             <button
               type="button"
@@ -187,7 +295,7 @@ export function FeedbackModal({
         ) : (
           <form onSubmit={handleSubmit} className="mt-4 space-y-4">
             <p className="text-xs leading-relaxed text-slate-500">
-              気づいたこと（解説のズレ、問題の誤り、使いにくい点など）をそのまま送ってください。自動的に改善アップデートへ活用されます。
+              気づいたこと（解説のズレ、数式の表示崩れ、使いにくい点など）を送ってください。スクリーンショットを貼り付けるとAIが画面を見て自動で修正しやすくなります。
             </p>
 
             <div>
@@ -212,7 +320,10 @@ export function FeedbackModal({
 
             <div>
               <label className="block text-xs font-semibold text-slate-700">
-                内容 <span className="font-normal text-slate-400">（10文字以上・具体的に）</span>
+                内容{' '}
+                <span className="font-normal text-slate-400">
+                  （{screenshotDataUrl ? '4文字以上' : '10文字以上・具体的に'}）
+                </span>
               </label>
               <textarea
                 value={message}
@@ -220,16 +331,107 @@ export function FeedbackModal({
                   setMessage(e.target.value);
                   if (errorMsg) setErrorMsg(null);
                 }}
-                rows={4}
-                placeholder="例：問3の解説で鈍角の話が書いてあるが、問題は鋭角しか出ていない / 例題の途中式をもう1行増やしてほしい、など"
+                rows={3}
+                placeholder="例：問3の√が表示されていない / 解説の図が崩れている / このボタンが見にくい、など"
                 className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-teal-700 focus:bg-white focus:outline-none"
               />
-              {errorMsg && (
-                <p className="mt-1.5 text-[11px] font-semibold text-rose-600">
-                  {errorMsg}
-                </p>
+            </div>
+
+            {/* Screenshot Paste / Drag-and-Drop / Upload Area */}
+            <div>
+              <div className="flex items-center justify-between">
+                <label className="block text-xs font-semibold text-slate-700">
+                  スクリーンショット <span className="font-normal text-slate-400">（任意・おすすめ）</span>
+                </label>
+                {screenshotDataUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setScreenshotDataUrl(null)}
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-rose-600 hover:underline"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                    <span>画像を削除</span>
+                  </button>
+                )}
+              </div>
+
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) void attachImageBlob(file);
+                  e.target.value = '';
+                }}
+              />
+
+              {screenshotDataUrl ? (
+                <div className="mt-1.5 overflow-hidden rounded-xl border border-teal-200 bg-slate-50 p-2">
+                  <img
+                    src={screenshotDataUrl}
+                    alt="添付したスクリーンショットのプレビュー"
+                    className="max-h-44 w-full rounded-lg object-contain bg-white"
+                  />
+                  <p className="mt-1.5 text-center text-[10px] text-teal-800">
+                    スクリーンショット添付済み（別の画像を Ctrl+V で上書きできます）
+                  </p>
+                </div>
+              ) : (
+                <div
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setDragOver(true);
+                  }}
+                  onDragLeave={() => setDragOver(false)}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    setDragOver(false);
+                    const file = e.dataTransfer.files?.[0];
+                    if (file) void attachImageBlob(file);
+                  }}
+                  onClick={() => fileInputRef.current?.click()}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      fileInputRef.current?.click();
+                    }
+                  }}
+                  className={`mt-1.5 flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed px-4 py-4 text-center transition ${
+                    dragOver
+                      ? 'border-teal-600 bg-teal-50/70'
+                      : 'border-slate-200 bg-slate-50/70 hover:border-teal-400 hover:bg-teal-50/30'
+                  }`}
+                >
+                  {processingImage ? (
+                    <div className="flex items-center gap-2 text-xs text-slate-600">
+                      <Loader2 className="h-4 w-4 animate-spin text-teal-700" />
+                      <span>画像を最適化しています...</span>
+                    </div>
+                  ) : (
+                    <>
+                      <ImagePlus className="h-5 w-5 text-teal-700" />
+                      <p className="mt-1.5 text-xs font-semibold text-slate-700">
+                        <kbd className="rounded border border-slate-300 bg-white px-1.5 py-0.5 font-mono text-[10px]">
+                          Ctrl + V
+                        </kbd>{' '}
+                        でスクショをそのまま貼り付け
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-slate-400">
+                        またはクリックして画像ファイルを選択／ドラッグ＆ドロップ
+                      </p>
+                    </>
+                  )}
+                </div>
               )}
             </div>
+
+            {errorMsg && (
+              <p className="text-[11px] font-semibold text-rose-600">{errorMsg}</p>
+            )}
 
             {currentStepTitle && (
               <p className="text-[11px] text-slate-400">
@@ -247,7 +449,7 @@ export function FeedbackModal({
               </button>
               <button
                 type="submit"
-                disabled={submitting || !message.trim()}
+                disabled={submitting || processingImage || !message.trim()}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-5 py-2 text-xs font-bold text-white transition hover:bg-teal-800 disabled:opacity-40"
               >
                 {submitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}

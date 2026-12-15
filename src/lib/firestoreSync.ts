@@ -28,6 +28,7 @@ export interface FeedbackAITriage {
   priority: 'HIGH' | 'MEDIUM' | 'LOW';
   reason: string;
   judgedBy: string;
+  visualSummary?: string;
   suggestedRuleUpdate?: {
     target: 'noiseKeywords' | 'policyConflictKeywords' | 'highSignalBugKeywords' | 'none';
     pattern: string;
@@ -44,6 +45,7 @@ export interface AppFeedbackRecord {
   stepTitle: string;
   createdAt: string;
   status: 'open' | 'resolved';
+  screenshotDataUrl?: string;
   aiTriage?: FeedbackAITriage;
 }
 

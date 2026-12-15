@@ -94,7 +94,8 @@ rules_version = '2';
 //       - stepTitle: string (required, 0..200 chars)
 //       - createdAt: string (required, immutable, ISO 8601 date string, 10..64 chars)
 //       - status: string (required, 'open' | 'resolved'; must be 'open' on create)
-//       - aiTriage: map (optional; decision, priority, reason, judgedBy, optional suggestedRuleUpdate)
+//       - aiTriage: map (optional; decision, priority, reason, judgedBy, optional suggestedRuleUpdate, optional visualSummary <= 1000 chars)
+//       - screenshotDataUrl: string (optional, immutable, <= 350000 chars, data:image/(jpeg|png|webp);base64,... only)
 // =============================================================================
 
 service cloud.firestore {
@@ -329,14 +330,21 @@ service cloud.firestore {
         && isValidKumonIsoDate(data.recordedAt);
     }
 
+    function isValidKumonScreenshotDataUrl(dataUrl) {
+      return dataUrl is string
+        && dataUrl.size() <= 350000
+        && dataUrl.matches('^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$');
+    }
+
     function isValidKumonFeedbackAiTriage(triage) {
       return triage is map
         && triage.keys().hasAll(['decision', 'priority', 'reason', 'judgedBy'])
-        && triage.keys().hasOnly(['decision', 'priority', 'reason', 'judgedBy', 'suggestedRuleUpdate'])
+        && triage.keys().hasOnly(['decision', 'priority', 'reason', 'judgedBy', 'suggestedRuleUpdate', 'visualSummary'])
         && triage.decision in ['adopted', 'pending_corroboration', 'rejected', 'ignored']
         && triage.priority in ['HIGH', 'MEDIUM', 'LOW']
         && triage.reason is string && triage.reason.size() >= 1 && triage.reason.size() <= 1000
         && triage.judgedBy is string && triage.judgedBy.size() >= 1 && triage.judgedBy.size() <= 100
+        && (!('visualSummary' in triage) || (triage.visualSummary is string && triage.visualSummary.size() <= 1000))
         && (
           !('suggestedRuleUpdate' in triage) || (
             triage.suggestedRuleUpdate is map
@@ -350,7 +358,7 @@ service cloud.firestore {
 
     function isValidKumonFeedback(data, feedbackId) {
       return data.keys().hasAll(['id', 'userId', 'userRole', 'category', 'message', 'stepId', 'stepTitle', 'createdAt', 'status'])
-        && data.keys().hasOnly(['id', 'userId', 'userRole', 'category', 'message', 'stepId', 'stepTitle', 'createdAt', 'status', 'aiTriage'])
+        && data.keys().hasOnly(['id', 'userId', 'userRole', 'category', 'message', 'stepId', 'stepTitle', 'createdAt', 'status', 'aiTriage', 'screenshotDataUrl'])
         && data.id == feedbackId
         && isValidKumonDocId(feedbackId)
         && isValidKumonDocId(data.userId)
@@ -361,7 +369,8 @@ service cloud.firestore {
         && data.stepTitle is string && data.stepTitle.size() <= 200
         && isValidKumonIsoDate(data.createdAt)
         && data.status in ['open', 'resolved']
-        && (!('aiTriage' in data) || isValidKumonFeedbackAiTriage(data.aiTriage));
+        && (!('aiTriage' in data) || isValidKumonFeedbackAiTriage(data.aiTriage))
+        && (!('screenshotDataUrl' in data) || isValidKumonScreenshotDataUrl(data.screenshotDataUrl));
     }
 
     // =========================================================================
@@ -676,7 +685,11 @@ service cloud.firestore {
         && isValidKumonFeedback(incoming(), feedbackId)
         && incoming().id == existing().id
         && incoming().userId == existing().userId
-        && incoming().createdAt == existing().createdAt;
+        && incoming().createdAt == existing().createdAt
+        && (
+          (!('screenshotDataUrl' in incoming()) && !('screenshotDataUrl' in existing())) ||
+          (('screenshotDataUrl' in incoming()) && ('screenshotDataUrl' in existing()) && incoming().screenshotDataUrl == existing().screenshotDataUrl)
+        );
 
       allow delete: if isKumonTeacher();
     }

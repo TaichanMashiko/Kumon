@@ -13,9 +13,25 @@ export default async function handler(req, res) {
     return res.status(405).json({ error: 'Method Not Allowed' });
   }
 
-  const { category, message, stepId, stepTitle } = req.body || {};
+  const { category, message, stepId, stepTitle, screenshotDataUrl } = req.body || {};
   if (!message || typeof message !== 'string' || !message.trim()) {
     return res.status(400).json({ error: 'Missing feedback message' });
+  }
+
+  // 安全な画像DataURL（jpeg/png/webp、350KB以下）のみマルチモーダル入力として受け付ける
+  let imagePart = null;
+  if (typeof screenshotDataUrl === 'string' && screenshotDataUrl.length <= 350_000) {
+    const m = screenshotDataUrl.match(
+      /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/
+    );
+    if (m) {
+      imagePart = {
+        inline_data: {
+          mime_type: m[1],
+          data: m[2],
+        },
+      };
+    }
   }
 
   const apiKey = getGeminiApiKey();
@@ -46,15 +62,18 @@ export default async function handler(req, res) {
 - カテゴリ: ${category || '未指定'}
 - 対象ステップ: ${stepId ? `${stepId} (${stepTitle || ''})` : '全体'}
 - 内容: ${message.trim()}
+- スクリーンショット添付: ${imagePart ? 'あり（添付画像を詳しく確認し、数式・図・UIの異常を具体的に読み取ること）' : 'なし'}
 
-【さらに重要なタスク：ルールの自動学習】
-今回の投稿から、今後の自動フィルタリング精度を上げるために \`noiseKeywords\` / \`policyConflictKeywords\` / \`highSignalBugKeywords\` のいずれかに追加すべき「汎用的な短い日本語フレーズ（3〜12文字）」が抽出できる場合は \`suggestedRuleUpdate\` に提案してください。不要なら \`target: "none"\` としてください。
+【さらに重要なタスク：ルールの自動学習＆画像診断】
+1. 今後の自動フィルタリング精度を上げるために \`noiseKeywords\` / \`policyConflictKeywords\` / \`highSignalBugKeywords\` のいずれかに追加すべき「汎用的な短い日本語フレーズ（3〜12文字）」が抽出できる場合は \`suggestedRuleUpdate\` に提案してください。不要なら \`target: "none"\` としてください。
+2. スクリーンショットが添付されている場合は、画像から読み取れる具体的な症状（どの数式・どの記号・どの図・どのUI要素がどう崩れているか）を \`visualSummary\` に100〜300文字の日本語で正確に記述してください（未添付なら空文字）。
 
 【出力形式（JSONのみ）】
 {
   "decision": "adopted" | "pending_corroboration" | "rejected" | "ignored",
   "priority": "HIGH" | "MEDIUM" | "LOW",
   "reason": "日本語での簡潔な判定理由（40〜90文字）",
+  "visualSummary": "添付スクショから読み取れる具体的な症状（未添付なら空文字）",
   "suggestedRuleUpdate": {
     "target": "noiseKeywords" | "policyConflictKeywords" | "highSignalBugKeywords" | "none",
     "pattern": "抽出フレーズまたは空文字"
@@ -62,18 +81,21 @@ export default async function handler(req, res) {
 }`;
 
   try {
-    // 高速・軽量モデルをタイムアウト付き(4.5秒)で優先実行し、送信待ちのハングを完全防止
+    // スクショ解析時は6秒、テキストのみは4.5秒のタイムアウトで送信待ちハングを防止
     const fastFetch = (url, init) =>
-      fetch(url, { ...init, signal: AbortSignal.timeout(4500) });
+      fetch(url, { ...init, signal: AbortSignal.timeout(imagePart ? 6000 : 4500) });
+
+    const parts = [{ text: prompt }];
+    if (imagePart) parts.push(imagePart);
 
     const result = await callGeminiRobust(
       apiKey,
       {
-        contents: [{ role: 'user', parts: [{ text: prompt }] }],
+        contents: [{ role: 'user', parts }],
         generationConfig: {
           temperature: 0.2,
           responseMimeType: 'application/json',
-          maxOutputTokens: 512,
+          maxOutputTokens: 768,
         },
       },
       { fetchImpl: fastFetch, retryDelayMs: 250 }
@@ -100,6 +122,11 @@ export default async function handler(req, res) {
       'none',
     ]);
 
+    const visualSummary =
+      typeof parsed?.visualSummary === 'string'
+        ? parsed.visualSummary.trim().slice(0, 800)
+        : '';
+
     const triageOutput = {
       decision: validDecisions.has(parsed?.decision)
         ? parsed.decision
@@ -112,6 +139,7 @@ export default async function handler(req, res) {
           ? parsed.reason.trim()
           : 'AIによる自動判定を実施しました。',
       judgedBy: result.model,
+      ...(visualSummary ? { visualSummary } : {}),
       suggestedRuleUpdate: {
         target: validTargets.has(parsed?.suggestedRuleUpdate?.target)
           ? parsed.suggestedRuleUpdate.target
@@ -142,12 +170,16 @@ export default async function handler(req, res) {
           `- **対象ステップ**: ${stepId ? `${stepId}（${stepTitle || ''}）` : '全体'}`,
           `- **AI判定**: \`${triageOutput.decision}\` / 優先度 \`${triageOutput.priority}\`（判定モデル: ${triageOutput.judgedBy}）`,
           `- **判定理由**: ${triageOutput.reason}`,
+          `- **スクショ添付**: ${imagePart ? 'あり（Firestoreおよび教員画面に保存済み）' : 'なし'}`,
+          visualSummary ? `- **スクショ画像AI解析結果**: ${visualSummary}` : null,
           '',
           '### 報告内容',
           `> ${message.trim().replace(/\n/g, '\n> ')}`,
           '',
           '_※ 自動修正ワークフロー（Auto-Fix Student Bug Report & Deploy）が自動で修正・検証・デプロイを実行します。_',
-        ].join('\n');
+        ]
+          .filter((l) => l !== null)
+          .join('\n');
 
         let createdIssueNumber = '';
         const issueRes = await fetch(`https://api.github.com/repos/${ghRepo}/issues`, {
@@ -176,6 +208,7 @@ export default async function handler(req, res) {
               stepId: stepId || '',
               stepTitle: stepTitle || '',
               message: message.trim(),
+              visualSummary,
               issueNumber: createdIssueNumber,
               priority: triageOutput.priority,
             },
