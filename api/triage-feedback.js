@@ -123,11 +123,18 @@ export default async function handler(req, res) {
       },
     };
 
-    // 高優先度の不具合報告（adopted）かつ GITHUB_TOKEN が設定されている場合、自動で GitHub Issue を起票する
+    // 高優先度の不具合・改善報告（adopted）かつ GITHUB_TOKEN が設定されている場合：
+    // 1. GitHub Issue を自動起票して履歴を残す
+    // 2. repository_dispatch (student-bug-report) を即時発火して自動修正→監査＆ビルド→main自動デプロイを実行する
     const ghToken = process.env.GITHUB_TOKEN;
     const ghRepo = process.env.GITHUB_REPO || 'TaichanMashiko/Kumon';
     if (ghToken && triageOutput.decision === 'adopted') {
       try {
+        const ghHeaders = {
+          Authorization: `Bearer ${ghToken}`,
+          Accept: 'application/vnd.github+json',
+          'Content-Type': 'application/json',
+        };
         const issueTitle = `[生徒報告/${triageOutput.priority}] ${stepId ? `${stepId}: ` : ''}${message.trim().slice(0, 48)}`;
         const issueBody = [
           '### 生徒からの不具合・改善報告（AI自動トリアージ採用）',
@@ -139,25 +146,43 @@ export default async function handler(req, res) {
           '### 報告内容',
           `> ${message.trim().replace(/\n/g, '\n> ')}`,
           '',
-          '_※ 修正後は必ず `npm run audit:curriculum && npm run build` で全704ステップ監査とビルド検証を行ってください。_',
+          '_※ 自動修正ワークフロー（Auto-Fix Student Bug Report & Deploy）が自動で修正・検証・デプロイを実行します。_',
         ].join('\n');
 
-        await fetch(`https://api.github.com/repos/${ghRepo}/issues`, {
+        let createdIssueNumber = '';
+        const issueRes = await fetch(`https://api.github.com/repos/${ghRepo}/issues`, {
           method: 'POST',
-          signal: AbortSignal.timeout(2500),
-          headers: {
-            Authorization: `Bearer ${ghToken}`,
-            Accept: 'application/vnd.github+json',
-            'Content-Type': 'application/json',
-          },
+          signal: AbortSignal.timeout(2200),
+          headers: ghHeaders,
           body: JSON.stringify({
             title: issueTitle,
             body: issueBody,
-            labels: ['auto-bug-report', `priority:${triageOutput.priority.toLowerCase()}`],
+          }),
+        });
+        if (issueRes.ok) {
+          const issueData = await issueRes.json().catch(() => ({}));
+          if (issueData?.number) createdIssueNumber = String(issueData.number);
+        }
+
+        // 即時に自動修正＆自動デプロイの GitHub Actions をトリガー（二重起動を防ぐため dispatch 1本で起動）
+        await fetch(`https://api.github.com/repos/${ghRepo}/dispatches`, {
+          method: 'POST',
+          signal: AbortSignal.timeout(2200),
+          headers: ghHeaders,
+          body: JSON.stringify({
+            event_type: 'student-bug-report',
+            client_payload: {
+              category: category || '不具合報告',
+              stepId: stepId || '',
+              stepTitle: stepTitle || '',
+              message: message.trim(),
+              issueNumber: createdIssueNumber,
+              priority: triageOutput.priority,
+            },
           }),
         });
       } catch {
-        // GitHub Issue 起票の失敗で生徒の送信をブロックしない
+        // GitHub 連携の失敗で生徒の送信をブロックしない
       }
     }
 

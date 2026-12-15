@@ -54,6 +54,19 @@ interface TeacherDashboardProps {
 
 type TeacherTab = 'grading' | 'history' | 'variants' | 'feedback';
 
+interface AutoFixLogEntry {
+  id: string;
+  appliedAt: string;
+  issueNumber?: string;
+  category?: string;
+  stepId?: string;
+  stepTitle?: string;
+  reportExcerpt?: string;
+  rootCause?: string;
+  summary: string;
+  filesChanged?: string[];
+}
+
 function getClassGroupLabel(stu: UserAccount): string {
   if (stu.grade && typeof stu.classNumber === 'number') {
     return `${stu.grade} ${stu.classNumber}組`;
@@ -83,11 +96,21 @@ export function TeacherDashboard({
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedClassKey, setSelectedClassKey] = useState<string>('ALL');
   const [feedbackItems, setFeedbackItems] = useState<AppFeedbackRecord[]>([]);
+  const [autoFixLogs, setAutoFixLogs] = useState<AutoFixLogEntry[]>([]);
 
   useEffect(() => {
     return subscribeAppFeedbacks((items) => {
       setFeedbackItems(items);
     });
+  }, []);
+
+  useEffect(() => {
+    fetch('/auto-fix-changelog.json')
+      .then((r) => (r.ok ? r.json() : []))
+      .then((data) => {
+        if (Array.isArray(data)) setAutoFixLogs(data as AutoFixLogEntry[]);
+      })
+      .catch(() => {});
   }, []);
 
   const classTabs = useMemo(() => {
@@ -674,6 +697,63 @@ export function TeacherDashboard({
                   })}
                 </div>
               )}
+
+              {/* Automatic Update / Auto-Fix Deploy Changelog */}
+              <div className="border-t border-neutral-200 pt-6">
+                <h2 className="text-sm font-bold text-neutral-900">
+                  自動修正・自動デプロイ変更履歴（{autoFixLogs.length}件）
+                </h2>
+                <p className="mt-0.5 text-xs text-neutral-500">
+                  生徒報告をもとにAIが自動修正し、全704ステップ監査＆ビルド検証を通過して本番反映された変更点です。
+                </p>
+
+                {autoFixLogs.length === 0 ? (
+                  <p className="mt-3 text-xs text-neutral-400">
+                    まだ自動修正の履歴はありません。
+                  </p>
+                ) : (
+                  <div className="mt-3 space-y-2.5">
+                    {autoFixLogs.map((log) => (
+                      <div
+                        key={log.id}
+                        className="rounded-xl border border-emerald-200/80 bg-emerald-50/40 p-3.5 text-xs"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="rounded bg-emerald-700 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                              自動デプロイ済
+                            </span>
+                            {log.stepTitle && (
+                              <span className="font-semibold text-neutral-700">
+                                {log.stepTitle}
+                              </span>
+                            )}
+                            {log.issueNumber && (
+                              <span className="font-mono text-[11px] text-neutral-500">
+                                Issue #{log.issueNumber}
+                              </span>
+                            )}
+                          </div>
+                          <span className="font-mono text-[11px] text-neutral-400">
+                            {new Date(log.appliedAt).toLocaleString('ja-JP')}
+                          </span>
+                        </div>
+                        <p className="mt-1.5 font-semibold text-neutral-900">{log.summary}</p>
+                        {log.reportExcerpt && (
+                          <p className="mt-1 text-[11px] text-neutral-600">
+                            きっかけの報告: {log.reportExcerpt}
+                          </p>
+                        )}
+                        {log.filesChanged && log.filesChanged.length > 0 && (
+                          <p className="mt-1 font-mono text-[10px] text-neutral-500">
+                            変更ファイル: {log.filesChanged.join(', ')}
+                          </p>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
           ) : !selectedStudent || !selectedProgress || !currentSummary ? (
             <div className="py-16 text-center text-xs text-neutral-400">

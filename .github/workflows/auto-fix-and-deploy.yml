@@ -1,0 +1,169 @@
+name: Auto-Fix Student Bug Report & Deploy
+
+on:
+  repository_dispatch:
+    types: [student-bug-report]
+  issues:
+    types: [labeled]
+  workflow_dispatch:
+    inputs:
+      category:
+        description: '報告カテゴリ'
+        required: false
+        default: '問題のミス・解説のズレ'
+      step_id:
+        description: '対象ステップID（例: J3-SQRT-2-001）'
+        required: false
+        default: ''
+      step_title:
+        description: '対象ステップ名'
+        required: false
+        default: ''
+      message:
+        description: '不具合・改善報告の内容'
+        required: true
+
+permissions:
+  contents: write
+  issues: write
+
+# 複数の報告が同時に来ても競合しないように順番に処理する
+concurrency:
+  group: auto-fix-and-deploy-main
+  cancel-in-progress: false
+
+jobs:
+  auto-fix-and-deploy:
+    if: >
+      github.event_name != 'issues' ||
+      github.event.label.name == 'auto-bug-report'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Prepare report payload
+        id: payload
+        uses: actions/github-script@v7
+        with:
+          script: |
+            let category = '不具合報告';
+            let stepId = '';
+            let stepTitle = '';
+            let message = '';
+            let issueNumber = '';
+
+            if (context.eventName === 'repository_dispatch') {
+              const p = context.payload.client_payload || {};
+              category = p.category || category;
+              stepId = p.stepId || '';
+              stepTitle = p.stepTitle || '';
+              message = p.message || '';
+              issueNumber = p.issueNumber ? String(p.issueNumber) : '';
+            } else if (context.eventName === 'issues') {
+              const issue = context.payload.issue || {};
+              issueNumber = issue.number ? String(issue.number) : '';
+              message = `${issue.title || ''}\n\n${issue.body || ''}`.trim();
+              const stepMatch = message.match(/対象ステップ\*\*:\s*([A-Z0-9\-]+)/);
+              if (stepMatch) stepId = stepMatch[1];
+            } else if (context.eventName === 'workflow_dispatch') {
+              const inp = context.payload.inputs || {};
+              category = inp.category || category;
+              stepId = inp.step_id || '';
+              stepTitle = inp.step_title || '';
+              message = inp.message || '';
+            }
+
+            core.exportVariable('REPORT_CATEGORY', category);
+            core.exportVariable('REPORT_STEP_ID', stepId);
+            core.exportVariable('REPORT_STEP_TITLE', stepTitle);
+            core.exportVariable('REPORT_MESSAGE', message);
+            core.exportVariable('REPORT_ISSUE_NUMBER', issueNumber);
+
+      - name: Run AI Auto-Fix + 704-Step QA Gate + Build Verification
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: node scripts/auto-fix-from-report.mjs
+
+      - name: Commit, Push to main (Auto-Deploy via Vercel), and Report on Issue
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('node:fs');
+            const { execSync } = require('node:child_process');
+
+            let res = { fixed: false, reason: '結果ファイルが生成されませんでした' };
+            if (fs.existsSync('.auto-fix-result.json')) {
+              res = JSON.parse(fs.readFileSync('.auto-fix-result.json', 'utf8'));
+              fs.unlinkSync('.auto-fix-result.json');
+            }
+
+            const issueNumber = process.env.REPORT_ISSUE_NUMBER
+              ? Number(process.env.REPORT_ISSUE_NUMBER)
+              : null;
+
+            if (!res.fixed) {
+              core.info(`Auto-fix skipped: ${res.reason}`);
+              if (issueNumber) {
+                await github.rest.issues.createComment({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  issue_number: issueNumber,
+                  body: `### 自動修正チェック結果（未適用）\n\n- 理由: ${res.reason || '自動修正不要または検証未通過'}\n- 壊れたコードの本番反映を防ぐため、変更は適用していません。`,
+                });
+              }
+              return;
+            }
+
+            execSync('git config user.name "mathstep-autofix[bot]"', { stdio: 'inherit' });
+            execSync('git config user.email "github-actions[bot]@users.noreply.github.com"', { stdio: 'inherit' });
+            execSync('git add -A', { stdio: 'inherit' });
+
+            const cleanSummary = String(res.summary || '生徒報告に基づく自動修正')
+              .replace(/[\r\n"]+/g, ' ')
+              .slice(0, 72);
+            execSync(`git commit -m "fix(auto): ${cleanSummary}"`, { stdio: 'inherit' });
+            execSync('git pull --rebase origin main', { stdio: 'inherit' });
+            execSync('git push origin main', { stdio: 'inherit' });
+
+            const sha = execSync('git rev-parse --short HEAD', { encoding: 'utf8' }).trim();
+            const commitUrl = `https://github.com/${context.repo.owner}/${context.repo.repo}/commit/${sha}`;
+
+            if (issueNumber) {
+              const filesList = (res.filesChanged || []).map((f) => `- \`${f}\``).join('\n');
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: issueNumber,
+                body: [
+                  '### AI自動修正・自動デプロイ完了',
+                  '',
+                  `- **原因**: ${res.rootCause || ''}`,
+                  `- **変更内容**: ${res.summary || ''}`,
+                  `- **検証結果**: 全704ステップ品質監査（0エラー）＆本番ビルド通過（試行 ${res.attempt || 1} 回目 / モデル: \`${res.model || 'gemini'}\`）`,
+                  `- **デプロイコミット**: [\`${sha}\`](${commitUrl})（mainへ自動反映済み → Vercelが自動デプロイします）`,
+                  '',
+                  '#### 変更ファイル',
+                  filesList,
+                ].join('\n'),
+              });
+              await github.rest.issues.update({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: issueNumber,
+                state: 'closed',
+              });
+            }

@@ -1,0 +1,20 @@
+[
+  {
+    "id": "autofix-init-1",
+    "appliedAt": "2026-12-15T04:56:00.000Z",
+    "issueNumber": "",
+    "category": "システム初期化",
+    "stepId": "",
+    "stepTitle": "自動不具合修正・自動デプロイ基盤",
+    "reportExcerpt": "生徒報告 → AIトリアージ → 自動修正＆704ステップ監査＆ビルド検証 → main自動デプロイの仕組みを有効化",
+    "rootCause": "生徒報告から本番デプロイまでを自動化するパイプラインを新設",
+    "summary": "生徒のバグ報告を受信後、AI自動修正・全件監査・ビルド通過を条件に自動デプロイし、この履歴へ自動報告する仕組みを構築しました。",
+    "filesChanged": [
+      "scripts/auto-fix-from-report.mjs",
+      ".github/workflows/auto-fix-and-deploy.yml",
+      "api/triage-feedback.js"
+    ],
+    "verifiedAudit": true,
+    "verifiedBuild": true
+  }
+]
