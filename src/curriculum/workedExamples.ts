@@ -344,15 +344,27 @@ export function getWorkedExampleForSpec(spec: MicroStepSpec): WorkedExample {
       };
     }
 
-    case 'sqrt_calc':
+    case 'sqrt_calc': {
+      const kind = (params.kind as string) || 'simplify';
+      if (kind === 'rationalize') {
+        return {
+          problem: '$\\displaystyle \\frac{6}{\\sqrt{3}}$ の分母を有理化せよ。',
+          steps: [
+            '分母と分子の両方に $\\sqrt{3}$ を掛けます：$\\displaystyle \\frac{6\\sqrt{3}}{\\sqrt{3} \\times \\sqrt{3}} = \\frac{6\\sqrt{3}}{3}$',
+            '$6$ と $3$ を約分します：$2\\sqrt{3}$',
+          ],
+          answer: '$2\\sqrt{3}$',
+        };
+      }
       return {
-        problem: '$\\displaystyle \\frac{6}{\\sqrt{3}}$ の分母を有理化せよ。',
+        problem: '$\\sqrt{12}$ を $a\\sqrt{b}$ の形にせよ。',
         steps: [
-          '分母と分子の両方に $\\sqrt{3}$ を掛けます：$\\displaystyle \\frac{6\\sqrt{3}}{\\sqrt{3} \\times \\sqrt{3}} = \\frac{6\\sqrt{3}}{3}$',
-          '$6$ と $3$ を約分します：$2\\sqrt{3}$',
+          '根号の中を素因数分解します：$12 = 2^2 \\times 3$',
+          '2乗のペアになった $2$ を根号の外に出します：$\\sqrt{2^2 \\times 3} = 2\\sqrt{3}$',
         ],
         answer: '$2\\sqrt{3}$',
       };
+    }
 
     case 'quad_eq':
       return {

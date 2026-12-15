@@ -113,6 +113,18 @@ async function main() {
   const warnings = [];
   const stepIndexById = new Map(ALL_MICRO_STEPS.map((s, idx) => [s.id, idx]));
 
+  // 0. CSS / KaTeX 描画回帰チェック（.math-markdown svg 等が KaTeX の \sqrt 等を壊していないか検証）
+  try {
+    const cssText = await fs.readFile(path.join(ROOT_DIR, 'src', 'index.css'), 'utf8');
+    if (/\.math-markdown\s+svg\s*\{/.test(cssText)) {
+      errors.push(
+        '[CSS] src/index.css に `.math-markdown svg { ... }` が存在します。KaTeX内部の√記号SVGを破壊するため `.math-markdown .math-diagram > svg` を使用してください。'
+      );
+    }
+  } catch {
+    // ignore
+  }
+
   for (const spec of ALL_MICRO_STEPS) {
     const idx = stepIndexById.get(spec.id);
     const p = spec.params || {};
@@ -154,6 +166,9 @@ async function main() {
 
     if (v0.workedExample.problem === 'このレベルの標準例題') {
       warnings.push(`[${spec.id}] 専用例題が未定義（汎用フォールバック）: template=${spec.template}`);
+    }
+    if (t.includes('簡単化') && v0.workedExample.problem.includes('有理化')) {
+      errors.push(`[${spec.id}] タイトルが「簡単化」なのに例題が「有理化」になっています`);
     }
     if (countUnescapedDollars(v0.workedExample.problem) % 2 !== 0) {
       errors.push(`[${spec.id}] 例題問題文の $ 記号が閉じていません`);

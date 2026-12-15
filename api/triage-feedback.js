@@ -100,7 +100,7 @@ export default async function handler(req, res) {
       'none',
     ]);
 
-    return res.status(200).json({
+    const triageOutput = {
       decision: validDecisions.has(parsed?.decision)
         ? parsed.decision
         : 'pending_corroboration',
@@ -121,7 +121,47 @@ export default async function handler(req, res) {
             ? parsed.suggestedRuleUpdate.pattern.trim().slice(0, 24)
             : '',
       },
-    });
+    };
+
+    // 高優先度の不具合報告（adopted）かつ GITHUB_TOKEN が設定されている場合、自動で GitHub Issue を起票する
+    const ghToken = process.env.GITHUB_TOKEN;
+    const ghRepo = process.env.GITHUB_REPO || 'TaichanMashiko/Kumon';
+    if (ghToken && triageOutput.decision === 'adopted') {
+      try {
+        const issueTitle = `[生徒報告/${triageOutput.priority}] ${stepId ? `${stepId}: ` : ''}${message.trim().slice(0, 48)}`;
+        const issueBody = [
+          '### 生徒からの不具合・改善報告（AI自動トリアージ採用）',
+          `- **カテゴリ**: ${category || '未指定'}`,
+          `- **対象ステップ**: ${stepId ? `${stepId}（${stepTitle || ''}）` : '全体'}`,
+          `- **AI判定**: \`${triageOutput.decision}\` / 優先度 \`${triageOutput.priority}\`（判定モデル: ${triageOutput.judgedBy}）`,
+          `- **判定理由**: ${triageOutput.reason}`,
+          '',
+          '### 報告内容',
+          `> ${message.trim().replace(/\n/g, '\n> ')}`,
+          '',
+          '_※ 修正後は必ず `npm run audit:curriculum && npm run build` で全704ステップ監査とビルド検証を行ってください。_',
+        ].join('\n');
+
+        await fetch(`https://api.github.com/repos/${ghRepo}/issues`, {
+          method: 'POST',
+          signal: AbortSignal.timeout(2500),
+          headers: {
+            Authorization: `Bearer ${ghToken}`,
+            Accept: 'application/vnd.github+json',
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            title: issueTitle,
+            body: issueBody,
+            labels: ['auto-bug-report', `priority:${triageOutput.priority.toLowerCase()}`],
+          }),
+        });
+      } catch {
+        // GitHub Issue 起票の失敗で生徒の送信をブロックしない
+      }
+    }
+
+    return res.status(200).json(triageOutput);
   } catch {
     return res.status(200).json({
       decision: 'pending_corroboration',
