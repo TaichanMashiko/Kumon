@@ -5,11 +5,13 @@ import {
   Download,
   MessageSquare,
   Minus,
+  Pencil,
   Plus,
   Search,
   Users,
   X,
 } from 'lucide-react';
+import { StudentProfileModal } from './StudentProfileModal';
 import {
   ALL_MICRO_STEPS,
   getRemediationSteps,
@@ -49,6 +51,7 @@ interface TeacherDashboardProps {
   onToggleFreeSelect: (studentId: string, enabled: boolean) => void;
   onBulkToggleFreeSelect: (enabled: boolean) => void;
   onUpdatePassThreshold: (studentId: string, threshold: number) => void;
+  onUpdateStudentProfile: (updated: UserAccount) => Promise<void>;
   onResetDemo: () => void;
 }
 
@@ -90,6 +93,7 @@ export function TeacherDashboard({
   onToggleFreeSelect,
   onBulkToggleFreeSelect,
   onUpdatePassThreshold,
+  onUpdateStudentProfile,
 }: TeacherDashboardProps) {
   const [selectedStudentId, setSelectedStudentId] = useState<string>(students[0]?.id ?? '');
   const [activeTab, setActiveTab] = useState<TeacherTab>('grading');
@@ -98,6 +102,7 @@ export function TeacherDashboard({
   const [feedbackItems, setFeedbackItems] = useState<AppFeedbackRecord[]>([]);
   const [autoFixLogs, setAutoFixLogs] = useState<AutoFixLogEntry[]>([]);
   const [zoomedScreenshot, setZoomedScreenshot] = useState<string | null>(null);
+  const [editingProfile, setEditingProfile] = useState(false);
 
   useEffect(() => {
     return subscribeAppFeedbacks((items) => {
@@ -799,6 +804,14 @@ export function TeacherDashboard({
                       <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-700">
                         {selectedStudent.classLabel}
                       </span>
+                      <button
+                        type="button"
+                        onClick={() => setEditingProfile(true)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-neutral-200 bg-white px-2 py-1 text-[11px] font-semibold text-neutral-600 transition hover:border-teal-500 hover:text-teal-800"
+                      >
+                        <Pencil className="h-3 w-3" />
+                        <span>プロフィール修正</span>
+                      </button>
                     </div>
                     <p className="mt-1 text-xs text-neutral-500">
                       STEP {currentSummary.index + 1} / {ALL_MICRO_STEPS.length}（
@@ -1468,6 +1481,19 @@ export function TeacherDashboard({
           )}
         </main>
       </div>
+
+      {editingProfile && selectedStudent && (
+        <StudentProfileModal
+          student={selectedStudent}
+          allowNameEdit={true}
+          editorRole="teacher"
+          onSave={async (updated) => {
+            await onUpdateStudentProfile(updated);
+            showToast(`${updated.name} のプロフィールを更新しました`);
+          }}
+          onClose={() => setEditingProfile(false)}
+        />
+      )}
 
       {zoomedScreenshot && (
         <div

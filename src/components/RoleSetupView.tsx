@@ -1,5 +1,12 @@
 import { useState } from 'react';
 import { Loader2 } from 'lucide-react';
+import {
+  CLASS_NUMBERS,
+  GRADE_OPTIONS,
+  isHalfWidthKatakanaName,
+  STUDENT_NUMBERS,
+  toHalfWidthKatakana,
+} from '../lib/kanaUtils';
 import type { UserRole } from '../types/curriculum';
 
 export interface RoleSetupPayload {
@@ -16,67 +23,6 @@ interface RoleSetupViewProps {
   email: string;
   onComplete: (payload: RoleSetupPayload) => Promise<void>;
   onCancel: () => void;
-}
-
-const GRADE_OPTIONS = [
-  '小学1年',
-  '小学2年',
-  '小学3年',
-  '小学4年',
-  '小学5年',
-  '小学6年',
-  '中学1年',
-  '中学2年',
-  '中学3年',
-  '高校1年',
-  '高校2年',
-  '高校3年',
-];
-
-const CLASS_NUMBERS = Array.from({ length: 12 }, (_, i) => i + 1);
-const STUDENT_NUMBERS = Array.from({ length: 45 }, (_, i) => i + 1);
-
-const KANA_MAP: Record<string, string> = {
-  ガ: 'ｶﾞ', ギ: 'ｷﾞ', グ: 'ｸﾞ', ゲ: 'ｹﾞ', ゴ: 'ｺﾞ',
-  ザ: 'ｻﾞ', ジ: 'ｼﾞ', ズ: 'ｽﾞ', ゼ: 'ｾﾞ', ゾ: 'ｿﾞ',
-  ダ: 'ﾀﾞ', ヂ: 'ﾁﾞ', ヅ: 'ﾂﾞ', デ: 'ﾃﾞ', ド: 'ﾄﾞ',
-  バ: 'ﾊﾞ', ビ: 'ﾋﾞ', ブ: 'ﾌﾞ', ベ: 'ﾍﾞ', ボ: 'ﾎﾞ',
-  パ: 'ﾊﾟ', ピ: 'ﾋﾟ', プ: 'ﾌﾟ', ペ: 'ﾍﾟ', ポ: 'ﾎﾟ',
-  ヴ: 'ｳﾞ', ヷ: 'ﾜﾞ', ヺ: 'ｦﾞ',
-  ア: 'ｱ', イ: 'ｲ', ウ: 'ｳ', エ: 'ｴ', オ: 'ｵ',
-  カ: 'ｶ', キ: 'ｷ', ク: 'ｸ', ケ: 'ｹ', コ: 'ｺ',
-  サ: 'ｻ', シ: 'ｼ', ス: 'ｽ', セ: 'ｾ', ソ: 'ｿ',
-  タ: 'ﾀ', チ: 'ﾁ', ツ: 'ﾂ', テ: 'ﾃ', ト: 'ﾄ',
-  ナ: 'ﾅ', ニ: 'ﾆ', ヌ: 'ﾇ', ネ: 'ﾈ', ノ: 'ﾉ',
-  ハ: 'ﾊ', ヒ: 'ﾋ', フ: 'ﾌ', ヘ: 'ﾍ', ホ: 'ﾎ',
-  マ: 'ﾏ', ミ: 'ﾐ', ム: 'ﾑ', メ: 'ﾒ', モ: 'ﾓ',
-  ヤ: 'ﾔ', ユ: 'ﾕ', ヨ: 'ﾖ',
-  ラ: 'ﾗ', リ: 'ﾘ', ル: 'ﾙ', レ: 'ﾚ', ロ: 'ﾛ',
-  ワ: 'ﾜ', ヲ: 'ｦ', ン: 'ﾝ',
-  ァ: 'ｧ', ィ: 'ｨ', ゥ: 'ｩ', ェ: 'ｪ', ォ: 'ｫ',
-  ッ: 'ｯ', ャ: 'ｬ', ュ: 'ｭ', ョ: 'ｮ',
-  ー: 'ｰ', '・': '･',
-};
-
-/**
- * ひらがな・全角カタカナ・全角スペースを半角カタカナへ正規化する
- */
-function toHalfWidthKatakana(raw: string): string {
-  // ひらがな (U+3041〜U+3096) を全角カタカナへ変換
-  const toKata = raw
-    .replace(/[\u3041-\u3096]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) + 0x60))
-    .replace(/[\u3000\s]+/g, ' ')
-    .trim();
-
-  let out = '';
-  for (const ch of toKata) {
-    out += KANA_MAP[ch] ?? ch;
-  }
-  return out;
-}
-
-function isHalfWidthKatakanaName(str: string): boolean {
-  return /^[ｦ-ﾟ]+(?:\s+[ｦ-ﾟ]+)*$/.test(str.trim());
 }
 
 export function RoleSetupView({

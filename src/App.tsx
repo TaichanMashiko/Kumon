@@ -4,7 +4,9 @@ import { LoginView } from './components/LoginView';
 import { Navbar } from './components/Navbar';
 import { RoleSetupView, type RoleSetupPayload } from './components/RoleSetupView';
 import { StudentDashboard } from './components/StudentDashboard';
+import { StudentProfileModal } from './components/StudentProfileModal';
 import { TeacherDashboard } from './components/TeacherDashboard';
+import { isHalfWidthKatakanaName, toHalfWidthKatakana } from './lib/kanaUtils';
 import {
   clearUserSession,
   getSavedUser,
@@ -65,6 +67,8 @@ export default function App() {
     loadSharedVariantPool()
   );
   const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [profileEditOpen, setProfileEditOpen] = useState(false);
+  const [googleDisplayName, setGoogleDisplayName] = useState<string>('');
 
   // Subscribe to Firebase Auth state
   useEffect(() => {
@@ -73,15 +77,35 @@ export default function App() {
       if (!identity) {
         setUser(null);
         setPendingIdentity(null);
+        setGoogleDisplayName('');
         setAuthReady(true);
         return;
       }
 
+      setGoogleDisplayName(identity.name || '');
+
       fetchUserProfileFromFirestore(identity.uid)
-        .then((profile) => {
+        .then(async (profile) => {
           if (profile) {
-            setUser(profile);
-            setPendingIdentity(null);
+            // 既存生徒でもGoogleアカウントに紐づく半角カタカナ名があれば自動で最新同期する
+            const normalizedKana = toHalfWidthKatakana(identity.name || '');
+            if (
+              profile.role === 'student' &&
+              isHalfWidthKatakanaName(normalizedKana) &&
+              profile.name !== normalizedKana
+            ) {
+              const syncedProfile: UserAccount = {
+                ...profile,
+                name: normalizedKana,
+                initials: normalizedKana.slice(0, 1).toUpperCase(),
+              };
+              setUser(syncedProfile);
+              setPendingIdentity(null);
+              void ensureUserInFirestore(syncedProfile).catch(() => {});
+            } else {
+              setUser(profile);
+              setPendingIdentity(null);
+            }
           } else {
             setUser(null);
             setPendingIdentity(identity);
@@ -205,14 +229,48 @@ export default function App() {
       ? getStepSummary(currentStudentProgress.currentStepId).title
       : '教員管理';
 
+  const handleUpdateUserProfile = async (updated: UserAccount) => {
+    if (isFirebaseConfigured) {
+      await ensureUserInFirestore(updated);
+    }
+    if (user && user.id === updated.id) {
+      setUser(updated);
+      if (!isFirebaseConfigured) {
+        saveUserSession(updated);
+      }
+    }
+    setStudents((prev) =>
+      prev.map((s) => (s.id === updated.id ? updated : s))
+    );
+  };
+
+  const normalizedGoogleKana = toHalfWidthKatakana(googleDisplayName || '');
+  const lockedStudentGoogleKana = isHalfWidthKatakanaName(normalizedGoogleKana)
+    ? normalizedGoogleKana
+    : undefined;
+
   return (
     <div className="min-h-screen bg-[#F4F6F4]">
       <Navbar
         user={user}
         stepSubtitle={currentStepTitle}
         onOpenFeedback={() => setFeedbackOpen(true)}
+        onOpenProfileEdit={
+          user.role === 'student' ? () => setProfileEditOpen(true) : undefined
+        }
         onLogout={handleLogout}
       />
+
+      {profileEditOpen && user.role === 'student' && (
+        <StudentProfileModal
+          student={user}
+          allowNameEdit={!lockedStudentGoogleKana}
+          lockedGoogleKanaName={lockedStudentGoogleKana}
+          editorRole="student"
+          onSave={handleUpdateUserProfile}
+          onClose={() => setProfileEditOpen(false)}
+        />
+      )}
 
       {feedbackOpen && (
         <FeedbackModal
@@ -375,6 +433,7 @@ export default function App() {
               return next;
             });
           }}
+          onUpdateStudentProfile={handleUpdateUserProfile}
           onResetDemo={() => setProgressStore(resetProgressStore())}
         />
       )}
