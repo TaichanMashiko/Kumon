@@ -59,6 +59,22 @@ export const PREFIX_REMEDIATION_MAP: Record<string, string[]> = {
   'H1-QF-LOC': ['H1-QF-DISC-001', 'H1-QF-SQ-001'],
   'H1-CORR': ['H1-STAT-001', 'E5-DECDIV-001'],
 
+  // サクシード 数学Ⅰ → 既存数Ⅰ・中学
+  'H1S-POLY': ['J2-POLY-ADD-001', 'J1-SGN-MUL-001'],
+  'H1S-EXP2': ['H1-EXP-001', 'J3-EXP-2-001'],
+  'H1S-FAC2': ['H1-EXP-003', 'J3-FAC-1-001'],
+  'H1S-REAL': ['J3-SQRT-2-001', 'H1-SYM-001'],
+  'H1S-INEQ': ['H1-ABS-001', 'J1-EQ-4-001'],
+  'H1S-SET': ['H1S-INEQ-001', 'J1-SGN-ADD-001'],
+  'H1S-PROP': ['H1-LOGIC-001', 'H1S-SET-001'],
+  'H1S-QF-MD': ['H1-QF-SQ-001', 'J2-FUNC-1-001'],
+  'H1S-QF-MM2': ['H1-QF-MM-001', 'H1-QF-SQ-001'],
+  'H1S-QINEQ2': ['H1-QINEQ-001', 'H1-QF-DISC-001'],
+  'H1S-TRIG-EQ': ['H1-TRIG-V-001', 'J3-PYTH-1-001'],
+  'H1S-TRIG-GEO': ['H1-TRIG-TH-001', 'H1-TRIG-V-001'],
+  'H1S-DATA1': ['H1-STAT-001', 'E5-DECDIV-001'],
+  'H1S-DATA2': ['H1-CORR-001', 'H1-STAT-001'],
+
   // 高校 数学A → 中学・小学
   'HA-PC': ['J2-PROB-1-001', 'E3-MUL22-001'],
   'HA-PC-ADV': ['HA-PC-001', 'HA-PC-003'],
@@ -68,6 +84,20 @@ export const PREFIX_REMEDIATION_MAP: Record<string, string[]> = {
   'HA-CEVA': ['J3-PAR-RATIO-001', 'J3-SIM-001', 'HA-GEOM-001'],
   'HA-INT': ['E5-GCD-001', 'E3-DIV2-001'],
   'HA-EUCLID': ['HA-INT-001', 'E5-GCD-001'],
+
+  // サクシード 数学A → 既存数A・数Ⅰ・中学
+  'HAS-SETCNT': ['H1S-SET-001', 'E5-GCD-001'],
+  'HAS-COUNT': ['J2-PROB-1-001', 'E3-MUL22-001'],
+  'HAS-PERM2': ['HA-PC-001', 'HAS-COUNT-001'],
+  'HAS-COMB2': ['HA-PC-003', 'HA-PC-ADV-001'],
+  'HAS-PROB2': ['HA-PROB-001', 'HA-PC-003'],
+  'HAS-BAYES': ['HA-COND-001', 'HA-PROB-001'],
+  'HAS-TRI': ['HA-GEOM-001', 'J3-PAR-RATIO-001', 'J3-SIM-001'],
+  'HAS-CIRC': ['J3-CIRC-ANG-001', 'J3-CIRC-QUAD-001', 'HA-GEOM-003'],
+  'HAS-SPACE': ['J3-PYTH-1-001', 'H1-TRIG-TH-003'],
+  'HAS-DIV': ['HA-INT-001', 'E5-GCD-001'],
+  'HAS-DIOPH': ['HA-EUCLID-001', 'HAS-DIV-001'],
+  'HAS-BASE': ['HA-INT-003', 'J3-PYTH-1-001'],
 
   // 高校 数学Ⅱ → 数Ⅰ・中学・小学
   'H2-BINOM': ['HA-PC-003', 'J3-EXP-2-001'],

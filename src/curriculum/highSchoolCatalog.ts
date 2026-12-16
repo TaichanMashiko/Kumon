@@ -34,8 +34,23 @@ const SETS_4 = ['基本', '標準', '応用', '定着'];
 export function buildHighSchoolCatalog(): MicroStepSpec[] {
   const specs: MicroStepSpec[] = [];
 
-  // ================= 高校 数学Ⅰ（教科書1〜5章・全節網羅） =================
+  // ================= 高校 数学Ⅰ（教科書・サクシード1〜5章・全節網羅） =================
   specs.push(
+    // --- 1章 数と式 ---
+    ...expandSeries({
+      prefix: 'H1S-POLY',
+      stage: '高校 数学Ⅰ',
+      category: '1章 数と式',
+      baseTitle: '整式の次数・係数・加減・指数法則',
+      subLabels: ['次数と係数・基本', '降べきの順・標準', '整式の加減と指数法則・基本', '展開の特定項の係数・標準'],
+      questionCount: 10,
+      explanationFn: (i) =>
+        i < 2
+          ? '着目する文字の個数が**次数**、それ以外の部分が**係数**です。多項式は次数の高い項から並べる（降べきの順）と整理しやすくなります。'
+          : '同類項をまとめる加減算、指数法則 $(a^m)^n = a^{mn}$、および必要な項だけ掛け合わせる係数計算を練習します。',
+      template: 'suc_h1_poly_ops',
+      paramsFn: (i) => ({ mode: i < 2 ? 'deg_coef' : 'add_sub' }),
+    }),
     ...expandSeries({
       prefix: 'H1-EXP',
       stage: '高校 数学Ⅰ',
@@ -51,6 +66,52 @@ export function buildHighSchoolCatalog(): MicroStepSpec[] {
       paramsFn: (i) => ({ kind: i < 2 ? 'ax_b_cx_d' : 'tasuki' }),
     }),
     ...expandSeries({
+      prefix: 'H1S-EXP2',
+      stage: '高校 数学Ⅰ',
+      category: '1章 数と式',
+      baseTitle: '工夫した展開・3次式の展開公式',
+      subLabels: ['3項の2乗と置き換え・基本', '順序と置き換え・標準', '3次式の公式(係数・符号付)・基本', '3次式の公式・標準'],
+      questionCount: 10,
+      explanationFn: (i) =>
+        i < 2
+          ? '$(a+b+c)^2 = a^2+b^2+c^2+2ab+2bc+2ca$ や、共通部分を1文字に置く置き換え・順序の工夫を用いて展開します。'
+          : '$(a\\pm b)^3 = a^3 \\pm 3a^2b + 3ab^2 \\pm b^3$ および $(a\\pm b)(a^2\\mp ab+b^2) = a^3\\pm b^3$ を素早く適用します。',
+      template: 'suc_h1_expand_adv',
+      paramsFn: (i) => ({ mode: i < 2 ? 'trinomial' : 'cubic_formula' }),
+    }),
+    ...expandSeries({
+      prefix: 'H1-CUBIC',
+      stage: '高校 数学Ⅰ',
+      category: '1章 数と式',
+      baseTitle: '3次式の展開・因数分解・実数の整数/小数部分',
+      subLabels: ['3次式の展開・基本', '3次式の因数分解・基本', '整数部分と小数部分・標準'],
+      questionCount: 10,
+      explanationFn: (i) =>
+        i === 0
+          ? '3乗の展開公式 $(x+a)^3 = x^3 + 3ax^2 + 3a^2x + a^3$ を用います。'
+          : i === 1
+          ? '3乗の和の因数分解公式 **$x^3 + a^3 = (x+a)(x^2 - ax + a^2)$** を用います。'
+          : '$m < \\sqrt{n} < m+1$ となる整数 $m$ を見つけると、整数部分は $m$、小数部分は $\\sqrt{n} - m$ です。',
+      template: 'hs1_cubic_expand_factor',
+      paramsFn: (i) => ({ mode: i === 0 ? 'expand' : i === 1 ? 'factor' : 'decimal' }),
+    }),
+    ...expandSeries({
+      prefix: 'H1S-FAC2',
+      stage: '高校 数学Ⅰ',
+      category: '1章 数と式',
+      baseTitle: '発展因数分解（複2次式・多文字整理・対称式）',
+      subLabels: ['複2次式(置換・平方の差)・基本', '複2次式・応用', '最低次数の文字整理・2文字たすき掛け・基本', '多文字因数分解・応用', '3乗の差と対称式/交代式・基本', '発展因数分解・入試演習'],
+      questionCount: 10,
+      explanationFn: (i) =>
+        i < 2
+          ? '複2次式は $x^2 = X$ と置くか、**平方の差 $A^2 - B^2$** の形を無理やり作って $(A+B)(A-B)$ に分解します。'
+          : i < 4
+          ? '文字が2つ以上ある式は、**最も次数の低い文字について降べきの順に整理**すると共通因数やたすき掛けが見えます。'
+          : '$a^3\\pm b^3$ や $a^3+b^3+c^3-3abc$、交代式は1つの文字について整理して共通因数をくくり出します。',
+      template: 'suc_h1_factor_adv',
+      paramsFn: (i) => ({ mode: i < 2 ? 'biquadratic' : i < 4 ? 'multi_var' : 'sym_cubic' }),
+    }),
+    ...expandSeries({
       prefix: 'H1-SYM',
       stage: '高校 数学Ⅰ',
       category: '1章 数と式',
@@ -63,6 +124,26 @@ export function buildHighSchoolCatalog(): MicroStepSpec[] {
           : '基本対称式 $x+y, \\ xy$ を使って **$x^3 + y^3 = (x+y)^3 - 3xy(x+y)$** と変形して値を求めます。',
       template: 'hs1_symmetric',
       paramsFn: (i) => ({ mode: i >= 2 ? 'cube' : 'sq' }),
+    }),
+    ...expandSeries({
+      prefix: 'H1S-REAL',
+      stage: '高校 数学Ⅰ',
+      category: '1章 数と式',
+      baseTitle: '循環小数・絶対値と根号・多項式分母の有理化・二重根号応用',
+      subLabels: ['循環小数と小数第n位・標準', '根号と絶対値(√A²=|A|)・標準', '多項式分母の有理化とx+1/x・基本', '有理化と対称式・応用', '係数調整型二重根号・基本', '二重根号(分数型含む)・入試演習'],
+      questionCount: 10,
+      explanationFn: (i) =>
+        i === 0
+          ? '循環小数は $x$ とおいて循環節の桁数ぶん $10^k$ 倍して引きます。小数第 $n$ 位は循環節の長さで割った余りで決まります。'
+          : i === 1
+          ? '$\\sqrt{A^2} = |A|$ です。中身 $A$ の正負を判定し、負のときはマイナスをつけて外します。'
+          : i < 4
+          ? '分母が $\\sqrt{a}\\pm\\sqrt{b}$ のときは、符号を変えた式を分母・分子に掛けて $(a-b)$ に有理化します。'
+          : '根号の前に $2$ がない二重根号は、中から $2$ を出すか、分母・分子に $\\sqrt{2}$ を掛けて $\\sqrt{(a+b)\\pm 2\\sqrt{ab}}$ の形に整えます。',
+      template: 'suc_h1_real_radicals',
+      paramsFn: (i) => ({
+        mode: i === 0 ? 'recurring' : i === 1 ? 'abs_sqrt' : i < 4 ? 'rationalize' : 'dsqrt_adj',
+      }),
     }),
     ...expandSeries({
       prefix: 'H1-DSQRT',
@@ -95,9 +176,41 @@ export function buildHighSchoolCatalog(): MicroStepSpec[] {
       paramsFn: (i) => ({ mode: i < 2 ? 'eq' : i < 4 ? 'lt' : 'gt' }),
     }),
     ...expandSeries({
+      prefix: 'H1S-INEQ',
+      stage: '高校 数学Ⅰ',
+      category: '1章 数と式',
+      baseTitle: '連立1次不等式・整数解の個数・場合分け絶対値',
+      subLabels: ['連立1次不等式とA<B<C・基本', '連立1次不等式・標準', '整数解の個数と文字係数不等式・基本', '整数解と文字係数・応用', '場合分け絶対値方程式・基本', '場合分け絶対値・入試演習'],
+      questionCount: 10,
+      explanationFn: (i) =>
+        i < 2
+          ? '連立不等式はそれぞれの解を数直線上に描き、**共通部分**を求めます。$A < B \\le C$ は $A < B$ と $B \\le C$ に分けます。'
+          : i < 4
+          ? '整数解の個数問題は数直線で境界に等号（$=$）が入るか1つずつ検証します。文字係数は正・$0$・負の3通りに場合分けします。'
+          : '右辺に文字がある絶対値や2つの絶対値を含む方程式は、絶対値の中身が $0$ になる値で数直線を区切って場合分けします。',
+      template: 'suc_h1_lin_ineq',
+      paramsFn: (i) => ({ mode: i < 2 ? 'basic_sim' : i < 4 ? 'int_sol' : 'abs_cases' }),
+    }),
+
+    // --- 2章 集合と命題（数A 準備の集合基礎を重複なく統合） ---
+    ...expandSeries({
+      prefix: 'H1S-SET',
+      stage: '高校 数学Ⅰ',
+      category: '2章 集合と命題',
+      baseTitle: '集合の演算・ド・モルガンの法則・包含と定数決定',
+      subLabels: ['共通部分・和集合・補集合・基本', '実数区間とド・モルガン・標準', '集合の包含と定数決定・基本', '集合の包含と定数決定・応用'],
+      questionCount: 10,
+      explanationFn: (i) =>
+        i < 2
+          ? '共通部分 $A\\cap B$、和集合 $A\\cup B$、補集合 $\\overline{A}$ とド・モルガンの法則 $\\overline{A\\cup B} = \\overline{A}\\cap\\overline{B}$ を図や数直線で正確に求めます。'
+          : '区間の包含関係 $A \\subset B$ は数直線上で端点の大小関係と等号の可否を調べ、離散集合では共通要素から方程式を立てます。',
+      template: 'suc_h1_sets',
+      paramsFn: (i) => ({ mode: i < 2 ? 'ops' : 'param' }),
+    }),
+    ...expandSeries({
       prefix: 'H1-LOGIC',
       stage: '高校 数学Ⅰ',
-      category: '2章 集合と論証',
+      category: '2章 集合と命題',
       baseTitle: '必要条件・十分条件の判定',
       subLabels: SETS_4,
       questionCount: 10,
@@ -105,6 +218,22 @@ export function buildHighSchoolCatalog(): MicroStepSpec[] {
         '$p \\implies q$ が真なら $p$ は $q$ の**十分条件**、$q \\implies p$ が真なら**必要条件**、両方真なら**必要十分条件**です。反例を1つ探して真偽を確かめます。',
       template: 'hs1_logic_cond',
     }),
+    ...expandSeries({
+      prefix: 'H1S-PROP',
+      stage: '高校 数学Ⅰ',
+      category: '2章 集合と命題',
+      baseTitle: '条件の否定・逆裏対偶・有理数と無理数の相等',
+      subLabels: ['条件の否定と逆・裏・対偶・基本', '対偶と反例の判定・標準', '有理数と無理数の相等・基本', '無理数の相等と背理法・入試演習'],
+      questionCount: 10,
+      explanationFn: (i) =>
+        i < 2
+          ? '「かつ⇔または」「すべて⇔ある」に変わる否定のルールと、**元の命題と対偶の真偽は必ず一致する**性質を使います。'
+          : '$\\sqrt{d}$ が無理数のとき、有理数 $A, B$ について **$A + B\\sqrt{d} = 0 \\iff A = 0 \\text{ かつ } B = 0$**（背理法の帰結）を用います。',
+      template: 'suc_h1_prop_proof',
+      paramsFn: (i) => ({ mode: i < 2 ? 'neg_conv' : 'irrational' }),
+    }),
+
+    // --- 3章 2次関数 ---
     ...expandSeries({
       prefix: 'H1-QF-SQ',
       stage: '高校 数学Ⅰ',
@@ -120,6 +249,20 @@ export function buildHighSchoolCatalog(): MicroStepSpec[] {
       paramsFn: (i) => ({ leadOne: i < 2 ? 1 : 0 }),
     }),
     ...expandSeries({
+      prefix: 'H1S-QF-MD',
+      stage: '高校 数学Ⅰ',
+      category: '3章 2次関数',
+      baseTitle: '放物線の平行移動・対称移動・2次関数の決定',
+      subLabels: ['平行移動と対称移動・基本', '平行移動と対称移動・標準', '2次関数の決定(頂点・3点・交点)・基本', '2次関数の決定・入試演習'],
+      questionCount: 10,
+      explanationFn: (i) =>
+        i < 2
+          ? '$x$ 軸方向 $p$, $y$ 軸方向 $q$ の平行移動は $x\\to x-p, \\ y\\to y-q$。対称移動は $x$ 軸なら $y\\to -y$、$y$ 軸なら $x\\to -x$ と置き換えます。'
+          : '頂点がわかるときは $y=a(x-p)^2+q$、$x$ 軸との2交点がわかるときは $y=a(x-\\alpha)(x-\\beta)$、3点のときは一般形 $y=ax^2+bx+c$ を使い分けます。',
+      template: 'suc_h1_qf_move_det',
+      paramsFn: (i) => ({ mode: i < 2 ? 'move_sym' : 'determine' }),
+    }),
+    ...expandSeries({
       prefix: 'H1-QF-MM',
       stage: '高校 数学Ⅰ',
       category: '3章 2次関数',
@@ -129,6 +272,22 @@ export function buildHighSchoolCatalog(): MicroStepSpec[] {
       explanation:
         '平方完成して軸と頂点を求め、定義域 $a \\le x \\le b$ の両端と頂点の $y$ 座標を比較して最大値・最小値を決定します。',
       template: 'hs1_qf_maxmin',
+    }),
+    ...expandSeries({
+      prefix: 'H1S-QF-MM2',
+      stage: '高校 数学Ⅰ',
+      category: '3章 2次関数',
+      baseTitle: '2次関数の最大・最小の応用（条件付き・置換・場合分け）',
+      subLabels: ['条件付き2変数と文章題・基本', '最大最小からの係数決定・標準', '置き換え4次関数と独立2変数・基本', '置き換えと円周条件・応用', '軸・定義域が動く場合分け・基本', '動く軸と定義域・入試演習'],
+      questionCount: 8,
+      explanationFn: (i) =>
+        i < 2
+          ? '1文字消去するときは、消去した文字の非負条件などから**残った文字の変域を必ず確認**して平方完成します。'
+          : i < 4
+          ? '$t = x^2 - 2px$ と置換したらまず **$t$ の変域**を求めます。独立2変数は $x$ について平方完成し、残りの $y$ の式をさらに平方完成します。'
+          : '下に凸の最大値は「軸と定義域の中央の比較」、最小値は「軸が定義域の左・中・右のどこにあるか」で場合分けします。',
+      template: 'suc_h1_qf_maxmin_adv',
+      paramsFn: (i) => ({ mode: i < 2 ? 'cond_word' : i < 4 ? 'sub_2var' : 'moving_axis' }),
     }),
     ...expandSeries({
       prefix: 'H1-QF-DISC',
@@ -159,6 +318,35 @@ export function buildHighSchoolCatalog(): MicroStepSpec[] {
       paramsFn: (i) => ({ isGt: i >= 2 }),
     }),
     ...expandSeries({
+      prefix: 'H1S-QINEQ2',
+      stage: '高校 数学Ⅰ',
+      category: '3章 2次関数',
+      baseTitle: '2次不等式・グラフの応用（絶対不等式・共通解・放物線と直線）',
+      subLabels: ['特殊な2次不等式と絶対不等式・基本', '解からの係数決定・標準', '共通解と区間限定不等式・基本', '文字係数2次不等式・応用', '放物線と直線・切り取る線分・基本', '解の配置拡張(境界p)・入試演習'],
+      questionCount: 10,
+      explanationFn: (i) =>
+        i < 2
+          ? '重解型・$D<0$ 型の特殊な解はグラフの浮き沈みで判断します。常に $ax^2+bx+c > 0$ の条件は **$a>0$ かつ $D<0$** です。'
+          : i < 4
+          ? '共通解は最高次項を消去して候補を出し十分性を確認します。指定区間で常に $>0$ は**区間内の最小値 $>0$** に帰着させます。'
+          : '放物線と直線の接する条件は連立2次方程式の $D=0$、解が $p$ を挟む条件（下に凸）は **$f(p) < 0$** のみで決まります。',
+      template: 'suc_h1_qineq_adv',
+      paramsFn: (i) => ({ mode: i < 2 ? 'special_always' : i < 4 ? 'common_interval' : 'sim_line_seg' }),
+    }),
+    ...expandSeries({
+      prefix: 'H1-QF-LOC',
+      stage: '高校 数学Ⅰ',
+      category: '3章 2次関数',
+      baseTitle: '2次方程式の解の配置（軸・判別式・端点）',
+      subLabels: ['2解とも正・基本', '2解とも正・入試演習'],
+      questionCount: 8,
+      explanation:
+        '解の配置は「①判別式 $D$」「②軸の位置」「③境界（端点）の符号 $f(0)$」の3条件をすべて連立して解きます。',
+      template: 'hs1_qf_root_loc',
+    }),
+
+    // --- 4章 図形と計量 ---
+    ...expandSeries({
       prefix: 'H1-TRIG-V',
       stage: '高校 数学Ⅰ',
       category: '4章 図形と計量',
@@ -171,6 +359,20 @@ export function buildHighSchoolCatalog(): MicroStepSpec[] {
           : '相互関係 $\\sin^2\\theta + \\cos^2\\theta = 1$、$\\tan\\theta = \\frac{\\sin\\theta}{\\cos\\theta}$ を用います。**鋭角（$0^\\circ < \\theta < 90^\\circ$）では $\\sin\\theta > 0, \\ \\cos\\theta > 0, \\ \\tan\\theta > 0$（すべて正）** です。',
       template: 'hs1_trig_rel',
       paramsFn: (i) => ({ obtuse: i >= 4 }),
+    }),
+    ...expandSeries({
+      prefix: 'H1S-TRIG-EQ',
+      stage: '高校 数学Ⅰ',
+      category: '4章 図形と計量',
+      baseTitle: '三角方程式・不等式・対称式と2次三角方程式',
+      subLabels: ['三角方程式・不等式・基本', '90°-θと直線のなす角・標準', 'sinθ±cosθの対称式・基本', '2次三角方程式と最大最小・入試演習'],
+      questionCount: 10,
+      explanationFn: (i) =>
+        i < 2
+          ? '半径 $1$ の半円を使って $0^\\circ \\le \\theta \\le 180^\\circ$ の範囲で方程式・不等式を解きます。直線の傾き $m$ は $m = \\tan\\theta$ です。'
+          : '$\\sin\\theta \\pm \\cos\\theta$ は両辺を2乗して $\\sin^2\\theta+\\cos^2\\theta=1$ を使います。2次方程式は $\\sin\\theta$ か $\\cos\\theta$ に統一します。',
+      template: 'suc_h1_trig_eq',
+      paramsFn: (i) => ({ mode: i < 2 ? 'eq_ineq' : 'sym_quad' }),
     }),
     ...expandSeries({
       prefix: 'H1-TRIG-TH',
@@ -189,32 +391,23 @@ export function buildHighSchoolCatalog(): MicroStepSpec[] {
       paramsFn: (i) => ({ mode: i < 2 ? 'sine' : i < 4 ? 'cosine' : 'area' }),
     }),
     ...expandSeries({
-      prefix: 'H1-CUBIC',
+      prefix: 'H1S-TRIG-GEO',
       stage: '高校 数学Ⅰ',
-      category: '1章 数と式',
-      baseTitle: '3次式の展開・因数分解・実数の整数/小数部分',
-      subLabels: ['3次式の展開・基本', '3次式の因数分解・基本', '整数部分と小数部分・標準'],
+      category: '4章 図形と計量',
+      baseTitle: '図形と計量の応用（形状決定・内接円・ヘロン・空間計量）',
+      subLabels: ['3辺から角と鋭角/鈍角判定・基本', 'sinの比と三角形の形状決定・標準', '角の二等分線とヘロン・内接円・基本', '四角形の面積と内接円応用・標準', '測量と空間図形への応用・基本', '四面体・円錐最短距離・入試演習'],
       questionCount: 10,
       explanationFn: (i) =>
-        i === 0
-          ? '3乗の展開公式 $(x+a)^3 = x^3 + 3ax^2 + 3a^2x + a^3$ を用います。'
-          : i === 1
-          ? '3乗の和の因数分解公式 **$x^3 + a^3 = (x+a)(x^2 - ax + a^2)$** を用います。'
-          : '$m < \\sqrt{n} < m+1$ となる整数 $m$ を見つけると、整数部分は $m$、小数部分は $\\sqrt{n} - m$ です。',
-      template: 'hs1_cubic_expand_factor',
-      paramsFn: (i) => ({ mode: i === 0 ? 'expand' : i === 1 ? 'factor' : 'decimal' }),
+        i < 2
+          ? '余弦定理で3辺から $\\cos A$ を求めます。三角形の形状決定は正弦定理・余弦定理ですべて辺 $a, b, c$ だけの式に直します。'
+          : i < 4
+          ? '内接円半径は $S = \\frac{1}{2}r(a+b+c)$、角の二等分線長は面積分割、対角線 $p, q$ の四角形面積は $S = \\frac{1}{2}pq\\sin\\theta$ を使います。'
+          : '空間図形は平面の三角形を取り出して三平方・余弦定理を適用し、円錐の最短距離は側面の展開図（扇形）を描きます。',
+      template: 'suc_h1_trig_geo',
+      paramsFn: (i) => ({ mode: i < 2 ? 'cos_shape' : i < 4 ? 'quad_inrad' : 'space_trig' }),
     }),
-    ...expandSeries({
-      prefix: 'H1-QF-LOC',
-      stage: '高校 数学Ⅰ',
-      category: '3章 2次関数',
-      baseTitle: '2次方程式の解の配置（軸・判別式・端点）',
-      subLabels: ['2解とも正・基本', '2解とも正・入試演習'],
-      questionCount: 8,
-      explanation:
-        '解の配置は「①判別式 $D$」「②軸の位置」「③境界（端点）の符号 $f(0)$」の3条件をすべて連立して解きます。',
-      template: 'hs1_qf_root_loc',
-    }),
+
+    // --- 5章 データの分析 ---
     ...expandSeries({
       prefix: 'H1-STAT',
       stage: '高校 数学Ⅰ',
@@ -225,6 +418,20 @@ export function buildHighSchoolCatalog(): MicroStepSpec[] {
       explanation:
         '各値と平均値の差（偏差）を2乗し、その平均をとったものが分散 $s^2$ です。',
       template: 'hs1_stats',
+    }),
+    ...expandSeries({
+      prefix: 'H1S-DATA1',
+      stage: '高校 数学Ⅰ',
+      category: '5章 データの分析',
+      baseTitle: '四分位数・外れ値・合成分散・中央値の場合分け',
+      subLabels: ['四分位数と四分位範囲・基本', '外れ値の判定(1.5×IQR)・標準', '2群の合成平均と合成分散・基本', '中央値の場合分けと合成分散・入試演習'],
+      questionCount: 8,
+      explanationFn: (i) =>
+        i < 2
+          ? 'データを昇順に並べて $Q_1, Q_2, Q_3$ を求めます。外れ値は **$Q_3 + 1.5(Q_3 - Q_1)$ 以上** または **$Q_1 - 1.5(Q_3 - Q_1)$ 以下** で判定します。'
+          : '合成分散は「分散 $=$（2乗の平均）$-$（平均）$^2$」から各群の2乗和を合算して求めます。',
+      template: 'suc_h1_data_basic',
+      paramsFn: (i) => ({ mode: i < 2 ? 'quartiles' : 'combine_var' }),
     }),
     ...expandSeries({
       prefix: 'H1-CORR',
@@ -239,11 +446,54 @@ export function buildHighSchoolCatalog(): MicroStepSpec[] {
           : '$y = ax + b$ と変換すると、平均は $a\\bar{x} + b$、分散は **$a^2 s_x^2$**（$b$ には無関係）になります。',
       template: 'hs1_stats_corr',
       paramsFn: (i) => ({ mode: i === 0 ? 'corr' : 'transform' }),
+    }),
+    ...expandSeries({
+      prefix: 'H1S-DATA2',
+      stage: '高校 数学Ⅰ',
+      category: '5章 データの分析',
+      baseTitle: '仮変量・偏差値・仮説検定の考え方',
+      subLabels: ['仮変量と偏差値の計算・基本', '仮変量と偏差値・標準', '仮説検定の棄却判定・基本', '仮説検定と相関・因果関係・入試演習'],
+      questionCount: 8,
+      explanationFn: (i) =>
+        i < 2
+          ? '仮変量 $u = \\frac{x - x_0}{c}$ から $\\bar{x} = x_0 + c\\bar{u}, \\ s_x = |c|s_u$。偏差値は $T = 10\\cdot\\frac{x-\\bar{x}}{s} + 50$ です。'
+          : '仮説検定では「主張に反する仮定（偶然）」を立て、今回以上の結果が起こる確率が基準値（$0.05$ や $0.01$）より小さければ主張を採択します。',
+      template: 'suc_h1_data_adv',
+      paramsFn: (i) => ({ mode: i < 2 ? 'cov_hyp' : 'hyp_test' }),
     })
   );
 
-  // ================= 高校 数学A（教科書1〜3章・全節網羅） =================
+  // ================= 高校 数学A（教科書・サクシード1〜3章・全節網羅） =================
   specs.push(
+    // --- 1章 場合の数と確率 ---
+    ...expandSeries({
+      prefix: 'HAS-SETCNT',
+      stage: '高校 数学A',
+      category: '1章 場合の数と確率',
+      baseTitle: '集合の要素の個数（倍数・最大最小・3集合包除原理）',
+      subLabels: ['倍数の個数と調査逆算・基本', '2集合の要素数の最大・最小・標準', '3集合の包除原理・基本', '3集合の包除原理・入試演習'],
+      questionCount: 10,
+      explanationFn: (i) =>
+        i < 2
+          ? '$n(A\\cup B) = n(A) + n(B) - n(A\\cap B)$ やド・モルガンの法則を用いて数えます。最大・最小は包含と全体集合の枠で考えます。'
+          : '3集合では **$n(A\\cup B\\cup C) = n(A)+n(B)+n(C)-n(A\\cap B)-n(B\\cap C)-n(C\\cap A)+n(A\\cap B\\cap C)$** を使います。',
+      template: 'suc_ha_set_count',
+      paramsFn: (i) => ({ mode: i < 2 ? 'two_sets' : 'three_sets' }),
+    }),
+    ...expandSeries({
+      prefix: 'HAS-COUNT',
+      stage: '高校 数学A',
+      category: '1章 場合の数と確率',
+      baseTitle: '数え上げの工夫（約数の総和・不定方程式・硬貨・最短経路）',
+      subLabels: ['さいころ和積と約数の総和・基本', '1次不定方程式の自然数解・標準', '硬貨の支払い金額と最短経路・基本', '最短経路の通過/回避・入試演習'],
+      questionCount: 10,
+      explanationFn: (i) =>
+        i < 2
+          ? '約数の総和は素因数分解の積で求め、$ax+by+cz=N$ の自然数解は係数の最も大きい文字で場合分けします。'
+          : '硬貨支払いは小額硬貨の合計が上位硬貨以上になる重複に注意。最短経路は「通過＝積」「回避＝全体$-$通過」で求めます。',
+      template: 'suc_ha_counting',
+      paramsFn: (i) => ({ mode: i < 2 ? 'rule_dice' : 'coins_path' }),
+    }),
     ...expandSeries({
       prefix: 'HA-PC',
       stage: '高校 数学A',
@@ -259,46 +509,18 @@ export function buildHighSchoolCatalog(): MicroStepSpec[] {
       paramsFn: (i) => ({ mode: i < 2 ? 'P' : 'C' }),
     }),
     ...expandSeries({
-      prefix: 'HA-PROB',
+      prefix: 'HAS-PERM2',
       stage: '高校 数学A',
       category: '1章 場合の数と確率',
-      baseTitle: '余事象の確率・反復試行の確率',
-      subLabels: ['余事象・基本', '余事象・応用', '反復試行・基本', '反復試行・応用', '反復試行・入試演習'],
+      baseTitle: '順列の応用（0含む整数・隣接/不隣接・辞書式・じゅず・部屋割り）',
+      subLabels: ['0含む整数と隣接/不隣接・基本', '辞書式配列と配置制約・標準', 'じゅず順列と立体塗り分け・基本', '重複順列と空室なし部屋割り・入試演習'],
       questionCount: 10,
       explanationFn: (i) =>
         i < 2
-          ? '「少なくとも1回起こる確率」は、**$1 - (\\text{1回も起こらない確率})$**（余事象）で求めます。'
-          : '同じ条件の試行を $n$ 回繰り返して $k$ 回起こる**反復試行の確率**は $_n\\mathrm{C}_k p^k (1-p)^{n-k}$ で求めます。',
-      template: 'hsa_prob_events',
-      paramsFn: (i) => ({ mode: i < 2 ? 'complement' : 'rep' }),
-    }),
-    ...expandSeries({
-      prefix: 'HA-GEOM',
-      stage: '高校 数学A',
-      category: '2章 図形の性質',
-      baseTitle: '角の二等分線と比・方べきの定理',
-      subLabels: ['角の二等分線・基本', '角の二等分線・標準', '方べきの定理・基本', '方べきの定理・入試演習'],
-      questionCount: 10,
-      explanationFn: (i) =>
-        i < 2
-          ? '三角形の内角の二等分線と対辺の交点 $\\mathrm{D}$ は、対辺を他の2辺の比に内分します：**$\\mathrm{BD}:\\mathrm{DC} = \\mathrm{AB}:\\mathrm{AC}$**。'
-          : '円の2つの弦 $\\mathrm{AB, CD}$ が点 $\\mathrm{P}$ で交わるとき、**方べきの定理 $\\mathrm{PA}\\cdot\\mathrm{PB} = \\mathrm{PC}\\cdot\\mathrm{PD}$** が成り立ちます。',
-      template: 'hsa_geom_theorems',
-      paramsFn: (i) => ({ mode: i >= 2 ? 'power' : 'bisector' }),
-    }),
-    ...expandSeries({
-      prefix: 'HA-INT',
-      stage: '高校 数学A',
-      category: '3章 整数の性質',
-      baseTitle: '約数の個数・2進法変換',
-      subLabels: ['約数の個数・基本', '約数の個数・標準', '2進法変換・基本', '2進法変換・入試演習'],
-      questionCount: 10,
-      explanationFn: (i) =>
-        i < 2
-          ? '素因数分解 $N = p^a q^b$ に対して、正の約数の個数は **$(a+1)(b+1)$ 個** で求めます。'
-          : '10進法から2進法へは、商が $0$ になるまで **$2$ で割り続け、出た余りを下から順に並べる** と求まります。',
-      template: 'hsa_int_diophantine',
-      paramsFn: (i) => ({ mode: i >= 2 ? 'base' : 'divisors' }),
+          ? '整数作成は最高位 $\\ne 0$ と一の位を先に固定します。隣接は1塊化、不隣接は他を並べて間と両端に挿入します。'
+          : 'じゅず順列は円順列の半分 $\\frac{(n-1)!}{2}$、空室なし部屋割りは全体の重複順列から空室が出る場合を引きます。',
+      template: 'suc_ha_perm_adv',
+      paramsFn: (i) => ({ mode: i < 2 ? 'digits_line' : 'neck_rep' }),
     }),
     ...expandSeries({
       prefix: 'HA-PC-ADV',
@@ -317,6 +539,48 @@ export function buildHighSchoolCatalog(): MicroStepSpec[] {
       paramsFn: (i) => ({ mode: i === 0 ? 'circle' : i === 1 ? 'same' : 'rep_comb' }),
     }),
     ...expandSeries({
+      prefix: 'HAS-COMB2',
+      stage: '高校 数学A',
+      category: '1章 場合の数と確率',
+      baseTitle: '組合せの応用（図形・組分け・順序固定・整数解）',
+      subLabels: ['図形と組合せ・組分け・基本', '区別のない組分け・標準', '順序固定順列と整数解・基本', '重複組合せとさいころ大小・入試演習'],
+      questionCount: 10,
+      explanationFn: (i) =>
+        i < 2
+          ? '同じ人数で区別のない組が $k$ 組あるときは、区別して分けたあと **$k!$ で割ります**。'
+          : '順序指定がある文字は同じ記号とみなして $\\frac{n!}{k!}$、正整数解は先に $1$ ずつ配ってから重複組合せ $_n\\mathrm{H}_{r-n}$ を使います。',
+      template: 'suc_ha_comb_adv',
+      paramsFn: (i) => ({ mode: i < 2 ? 'geom_group' : 'order_rep' }),
+    }),
+    ...expandSeries({
+      prefix: 'HA-PROB',
+      stage: '高校 数学A',
+      category: '1章 場合の数と確率',
+      baseTitle: '余事象の確率・反復試行の確率',
+      subLabels: ['余事象・基本', '余事象・応用', '反復試行・基本', '反復試行・応用', '反復試行・入試演習'],
+      questionCount: 10,
+      explanationFn: (i) =>
+        i < 2
+          ? '「少なくとも1回起こる確率」は、**$1 - (\\text{1回も起こらない確率})$**（余事象）で求めます。'
+          : '同じ条件の試行を $n$ 回繰り返して $k$ 回起こる**反復試行の確率**は $_n\\mathrm{C}_k p^k (1-p)^{n-k}$ で求めます。',
+      template: 'hsa_prob_events',
+      paramsFn: (i) => ({ mode: i < 2 ? 'complement' : 'rep' }),
+    }),
+    ...expandSeries({
+      prefix: 'HAS-PROB2',
+      stage: '高校 数学A',
+      category: '1章 場合の数と確率',
+      baseTitle: '確率の応用（最大/最小値・じゃんけん・点移動・優勝確率）',
+      subLabels: ['さいころ最大値/最小値とじゃんけん・基本', '組合せ確率と余事象応用・標準', '数直線の点移動とm回目達成・基本', '先にk勝優勝の確率・入試演習'],
+      questionCount: 10,
+      explanationFn: (i) =>
+        i < 2
+          ? '「最大値が $m$」は「すべて $m$ 以下」から「すべて $m-1$ 以下」を引いて $\\frac{m^n-(m-1)^n}{6^n}$ と計算します。'
+          : '点移動は移動回数を方程式で解き、$m$ 回目に $k$ 度目の成功は $m-1$ 回目までに $k-1$ 回成功して最後に成功する積で求めます。',
+      template: 'suc_ha_prob_adv',
+      paramsFn: (i) => ({ mode: i < 2 ? 'classic_max' : 'indep_move' }),
+    }),
+    ...expandSeries({
       prefix: 'HA-COND',
       stage: '高校 数学A',
       category: '1章 場合の数と確率',
@@ -331,6 +595,52 @@ export function buildHighSchoolCatalog(): MicroStepSpec[] {
       paramsFn: (i) => ({ mode: i < 2 ? 'cond' : 'exp' }),
     }),
     ...expandSeries({
+      prefix: 'HAS-BAYES',
+      stage: '高校 数学A',
+      category: '1章 場合の数と確率',
+      baseTitle: '原因の確率（ベイズの定理）・期待値の分布表計算',
+      subLabels: ['原因の確率(ベイズの定理)・基本', '原因の確率(工場/複数袋)・入試演習', '期待値の分布表計算・基本', '期待値の応用・入試演習'],
+      questionCount: 10,
+      explanationFn: (i) =>
+        i < 2
+          ? '結果 $D$ が起きたときの原因 $A$ の確率は、全経路の確率 $P(D)$ を分母に、$A$ 経由の確率 $P(A\\cap D)$ を分子におきます。'
+          : '取りうる値ごとに確率を整理し、$E(X) = \\sum x_i p_i$ で計算します（和の期待値は対称性でも検算できます）。',
+      template: 'suc_ha_bayes_exp',
+      paramsFn: (i) => ({ mode: i < 2 ? 'bayes_trans' : 'exp_adv' }),
+    }),
+
+    // --- 2章 図形の性質 ---
+    ...expandSeries({
+      prefix: 'HA-GEOM',
+      stage: '高校 数学A',
+      category: '2章 図形の性質',
+      baseTitle: '角の二等分線と比・方べきの定理',
+      subLabels: ['角の二等分線・基本', '角の二等分線・標準', '方べきの定理・基本', '方べきの定理・入試演習'],
+      questionCount: 10,
+      explanationFn: (i) =>
+        i < 2
+          ? '三角形の内角の二等分線と対辺の交点 $\\mathrm{D}$ は、対辺を他の2辺の比に内分します：**$\\mathrm{BD}:\\mathrm{DC} = \\mathrm{AB}:\\mathrm{AC}$**。'
+          : '円の2つの弦 $\\mathrm{AB, CD}$ が点 $\\mathrm{P}$ で交わるとき、**方べきの定理 $\\mathrm{PA}\\cdot\\mathrm{PB} = \\mathrm{PC}\\cdot\\mathrm{PD}$** が成り立ちます。',
+      template: 'hsa_geom_theorems',
+      paramsFn: (i) => ({ mode: i >= 2 ? 'power' : 'bisector' }),
+    }),
+    ...expandSeries({
+      prefix: 'HAS-TRI',
+      stage: '高校 数学A',
+      category: '2章 図形の性質',
+      baseTitle: '内分/外分・外角の二等分線・五心（外心/内心/重心）・成立条件',
+      subLabels: ['内分/外分と外角の二等分線・基本', '台形平行線と外分応用・標準', '外心・内心・重心の角度と長さ・基本', '内接円半径と重心面積比・標準', '三角形の成立条件と面積比・基本', '三角形の性質総合・入試演習'],
+      questionCount: 10,
+      explanationFn: (i) =>
+        i < 2
+          ? '外角の二等分線は対辺の延長を $\\mathrm{AB}:\\mathrm{AC}$ に**外分**します。台形の対角線交点を通る平行線長は $\\frac{2ab}{a+b}$ です。'
+          : i < 4
+          ? '内心は $\\angle\\mathrm{BIC} = 90^\\circ + \\frac{1}{2}\\angle\\mathrm{A}$、外心は $OA=OB=OC$、重心は中線を $2:1$ に内分し面積を3等分・6等分します。'
+          : '三角形の成立条件は **$|a-b| < x < a+b$**、2辺を内分する三角形の面積比は辺の比の積で求まります。',
+      template: 'suc_ha_ratio_tri',
+      paramsFn: (i) => ({ mode: i < 2 ? 'div_ext' : i < 4 ? 'centers' : 'ineq_ceva' }),
+    }),
+    ...expandSeries({
       prefix: 'HA-CEVA',
       stage: '高校 数学A',
       category: '2章 図形の性質',
@@ -343,9 +653,67 @@ export function buildHighSchoolCatalog(): MicroStepSpec[] {
       paramsFn: (i) => ({ mode: i === 0 ? 'ceva' : 'menelaus' }),
     }),
     ...expandSeries({
+      prefix: 'HAS-CIRC',
+      stage: '高校 数学A',
+      category: '2章 図形の性質',
+      baseTitle: '接弦定理・方べきの定理(接線型)・2円の位置関係と共通接線',
+      subLabels: ['接弦定理と内接四角形・基本', '円外の2接線と接弦定理・標準', '方べき(接線型)と2円の位置関係・基本', '共通外接線・内接線の長さ・入試演習'],
+      questionCount: 10,
+      explanationFn: (i) =>
+        i < 2
+          ? '接弦定理（接線と弦のなす角 $=$ その弦に対する円周角）と、円外の点から引いた2接線の長さが等しい性質を使います。'
+          : '接線型の方べきは $\\mathrm{PA}\\cdot\\mathrm{PB} = \\mathrm{PT}^2$。2円の共通接線の長さは三平方の定理 $\\sqrt{d^2 - (R\\mp r)^2}$ で求めます。',
+      template: 'suc_ha_circle_adv',
+      paramsFn: (i) => ({ mode: i < 2 ? 'sec_tan' : 'power_two' }),
+    }),
+    ...expandSeries({
+      prefix: 'HAS-SPACE',
+      stage: '高校 数学A',
+      category: '2章 図形の性質',
+      baseTitle: '空間図形（ねじれのなす角・オイラーの定理・正多面体の体積）',
+      subLabels: ['ねじれの位置の角とオイラーの定理・基本', '空間直線と多面体定理・標準', '正四面体・正八面体の体積・基本', '正四面体の内接球と体積・入試演習'],
+      questionCount: 8,
+      explanationFn: (i) =>
+        i < 2
+          ? 'ねじれの位置にある2直線のなす角は平行移動して交わらせて測ります。凸多面体では **$v - e + f = 2$** が成り立ちます。'
+          : '1辺 $a$ の正四面体の体積は $\\frac{\\sqrt{2}}{12}a^3$、内接球半径は体積分割 $V = \\frac{1}{3}Sr$（高さの $\\frac{1}{4}$）で求めます。',
+      template: 'suc_ha_space_poly',
+      paramsFn: (i) => ({ mode: i < 2 ? 'euler_rel' : 'poly_vol' }),
+    }),
+
+    // --- 3章 数学と人間の活動 ---
+    ...expandSeries({
+      prefix: 'HA-INT',
+      stage: '高校 数学A',
+      category: '3章 数学と人間の活動',
+      baseTitle: '約数の個数・2進法変換',
+      subLabels: ['約数の個数・基本', '約数の個数・標準', '2進法変換・基本', '2進法変換・入試演習'],
+      questionCount: 10,
+      explanationFn: (i) =>
+        i < 2
+          ? '素因数分解 $N = p^a q^b$ に対して、正の約数の個数は **$(a+1)(b+1)$ 個** で求めます。'
+          : '10進法から2進法へは、商が $0$ になるまで **$2$ で割り続け、出た余りを下から順に並べる** と求まります。',
+      template: 'hsa_int_diophantine',
+      paramsFn: (i) => ({ mode: i >= 2 ? 'base' : 'divisors' }),
+    }),
+    ...expandSeries({
+      prefix: 'HAS-DIV',
+      stage: '高校 数学A',
+      category: '3章 数学と人間の活動',
+      baseTitle: '倍数判定法・平方数条件・N!の末尾の0・GCMとLCMの性質',
+      subLabels: ['倍数判定法と平方数・基本', 'N!の末尾の0と倍数判定・標準', 'GCM・LCMの性質(ab=gl)・基本', '最大公約数と和・最小の分数・入試演習'],
+      questionCount: 10,
+      explanationFn: (i) =>
+        i < 2
+          ? '$3, 9$ の倍数は各位の和、$4$ の倍数は下2桁で判定します。$N!$ の末尾の $0$ の個数は素因数 $5$ の個数 $\\sum\\lfloor N/5^k\\rfloor$ です。'
+          : '2数の最大公約数 $g$・最小公倍数 $l$ について **$ab = gl$** および $a=ga\', b=gb\'$（$a\', b\'$ は互いに素）を活用します。',
+      template: 'suc_ha_div_mult',
+      paramsFn: (i) => ({ mode: i < 2 ? 'mult_rule' : 'gcm_lcm' }),
+    }),
+    ...expandSeries({
       prefix: 'HA-EUCLID',
       stage: '高校 数学A',
-      category: '3章 整数の性質',
+      category: '3章 数学と人間の活動',
       baseTitle: '一次不定方程式と合同式（mod）',
       subLabels: ['一次不定方程式・基本', '一次不定方程式・入試演習', '合同式と余り・入試演習'],
       questionCount: 8,
@@ -355,6 +723,34 @@ export function buildHighSchoolCatalog(): MicroStepSpec[] {
           : '合同式 $a \\equiv b \\pmod m$ を用いると、高次の累乗を割った余りを高速に求められます。',
       template: 'hsa_euclid_mod',
       paramsFn: (i) => ({ mode: i < 2 ? 'diophantine' : 'mod' }),
+    }),
+    ...expandSeries({
+      prefix: 'HAS-DIOPH',
+      stage: '高校 数学A',
+      category: '3章 数学と人間の活動',
+      baseTitle: '合同式応用（1次合同式・累乗）・2次不定方程式・余りの条件',
+      subLabels: ['剰余の性質と1次合同式・基本', '高次累乗の余りと一の位・標準', '因数分解型2次不定方程式・基本', '平方差型と中国剰余型・入試演習'],
+      questionCount: 10,
+      explanationFn: (i) =>
+        i < 2
+          ? '剰余の加減乗は余りだけで計算できます。累乗の余りは $\\equiv \\pm 1$ になるべき乗を見つけます。'
+          : '$xy+ax+by=c$ は **$(x+b)(y+a) = k$** の積の形へ強制因数分解し、約数の組を列挙します。',
+      template: 'suc_ha_rem_dioph',
+      paramsFn: (i) => ({ mode: i < 2 ? 'mod_adv' : 'dioph_quad' }),
+    }),
+    ...expandSeries({
+      prefix: 'HAS-BASE',
+      stage: '高校 数学A',
+      category: '3章 数学と人間の活動',
+      baseTitle: 'n進法（小数・四則・欠番連番）・ガウス記号と空間座標',
+      subLabels: ['n進法の相互変換と加減算・基本', 'n進法の小数と欠番連番・標準', 'ガウス記号[x]の計算と範囲・基本', '空間座標の2点間距離・入試演習'],
+      questionCount: 10,
+      explanationFn: (i) =>
+        i < 2
+          ? '$n$ 進法の小数は $\\frac{1}{n}, \\frac{1}{n^2}, \\dots$ の重みを掛けます。$k$ 種類の数字だけを使う連番は $k$ 進法に対応させます。'
+          : 'ガウス記号 $[x]$ は $x$ を超えない最大の整数（負の数の切り下げに注意）。空間の2点間距離は $\\sqrt{(x_2-x_1)^2+(y_2-y_1)^2+(z_2-z_1)^2}$ です。',
+      template: 'suc_ha_base_gauss',
+      paramsFn: (i) => ({ mode: i < 2 ? 'base_adv' : 'gauss_coord' }),
     })
   );
 

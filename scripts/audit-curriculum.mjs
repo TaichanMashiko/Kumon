@@ -135,13 +135,13 @@ async function main() {
     if (t.includes('あまりあり') && spec.template !== 'div_rem') {
       errors.push(`[${spec.id}] タイトルに「あまりあり」があるのに template=${spec.template}`);
     }
-    if (t.includes('鋭角') && p.obtuse === true) {
+    if (spec.template === 'hs1_trig_rel' && t.includes('鋭角') && p.obtuse === true) {
       errors.push(`[${spec.id}] タイトルが「鋭角」なのに params.obtuse=true`);
     }
-    if (t.includes('鋭角') && exp.includes('鈍角')) {
+    if (spec.template === 'hs1_trig_rel' && t.includes('鋭角') && exp.includes('鈍角')) {
       errors.push(`[${spec.id}] タイトルが「鋭角」なのに解説に「鈍角」が含まれています`);
     }
-    if (t.includes('鈍角') && p.obtuse !== true) {
+    if (spec.template === 'hs1_trig_rel' && t.includes('鈍角') && p.obtuse !== true) {
       errors.push(`[${spec.id}] タイトルが「鈍角」なのに params.obtuse!=true`);
     }
     if (t.includes('< 0') && p.isGt === true) {

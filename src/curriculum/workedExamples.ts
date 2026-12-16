@@ -1478,6 +1478,615 @@ export function getWorkedExampleForSpec(spec: MicroStepSpec): WorkedExample {
         answer: '$105^\\circ$',
       };
 
+    // ================= サクシード 数学Ⅰ・数学A 完全補完 =================
+    case 'suc_h1_poly_ops':
+      if (params.mode === 'add_sub') {
+        return {
+          problem: '$A = 2x^2 - x + 3, \\ B = x^2 + 2x - 1$ のとき $2A - 3B$ を計算せよ。',
+          steps: [
+            'それぞれに定数を掛けて展開します：$2A = 4x^2 - 2x + 6$、$-3B = -3x^2 - 6x + 3$。',
+            '同類項どうしをまとめます：$(4-3)x^2 + (-2-6)x + (6+3)$。',
+          ],
+          answer: '$x^2 - 8x + 9$',
+        };
+      }
+      return {
+        problem: '単項式 $-5x^3y^2z$ について、文字 $x$ に着目したときの次数と係数を求めよ。',
+        steps: [
+          '着目する文字 $x$ が掛けられている個数が「次数」なので、$x^3$ より次数は $3$ です。',
+          '残りの部分（数字と着目していない文字の積）が「係数」なので、係数は $-5y^2z$ です。',
+        ],
+        answer: '次数 $3$、係数 $-5y^2z$',
+      };
+
+    case 'suc_h1_expand_adv':
+      if (params.mode === 'cubic_formula') {
+        return {
+          problem: '$(2x - 3)^3$ を展開せよ。',
+          steps: [
+            '3乗の展開公式 $(a - b)^3 = a^3 - 3a^2b + 3ab^2 - b^3$ に $a=2x, \\ b=3$ を当てはめます。',
+            '$(2x)^3 - 3(2x)^2(3) + 3(2x)(3^2) - 3^3 = 8x^3 - 36x^2 + 54x - 27$。',
+          ],
+          answer: '$8x^3 - 36x^2 + 54x - 27$',
+        };
+      }
+      return {
+        problem: '$(x - 2y + 3)^2$ を展開せよ。',
+        steps: [
+          '3項の2乗公式 $(a+b+c)^2 = a^2+b^2+c^2+2ab+2bc+2ca$ を用います。',
+          '$x^2 + (-2y)^2 + 3^2 + 2(x)(-2y) + 2(-2y)(3) + 2(3)(x)$ を整理します。',
+        ],
+        answer: '$x^2 + 4y^2 - 4xy + 6x - 12y + 9$',
+      };
+
+    case 'suc_h1_factor_adv':
+      if (params.mode === 'multi_var') {
+        return {
+          problem: '$x^2 + xy - 2y^2 + x + 5y - 2$ を因数分解せよ。',
+          steps: [
+            '$x$ について降べきの順に整理します：$x^2 + (y+1)x - (2y^2 - 5y + 2)$。',
+            '定数項を因数分解します：$2y^2 - 5y + 2 = (2y-1)(y-2)$。',
+            '和が $y+1$ になるように $(2y-1)$ と $-(y-2)$ を選び、たすき掛けします。',
+          ],
+          answer: '$(x + 2y - 1)(x - y + 2)$',
+        };
+      }
+      if (params.mode === 'sym_cubic') {
+        return {
+          problem: '$8x^3 - 27$ を因数分解せよ。',
+          steps: [
+            '$a^3 - b^3 = (a - b)(a^2 + ab + b^2)$ の形（$a=2x, \\ b=3$）に当てはめます。',
+            '$(2x - 3)\\{(2x)^2 + (2x)(3) + 3^2\\}$ を整理します。',
+          ],
+          answer: '$(2x - 3)(4x^2 + 6x + 9)$',
+        };
+      }
+      return {
+        problem: '複2次式 $x^4 + 3x^2 + 4$ を因数分解せよ。',
+        steps: [
+          'そのままでは置換で因数分解できないので、**平方の差 $A^2 - B^2$** を作ります。',
+          '$x^4 + 4x^2 + 4 - x^2 = (x^2 + 2)^2 - x^2$ と変形します。',
+          '和と差の積に分解して降べきの順に整えます。',
+        ],
+        answer: '$(x^2 + x + 2)(x^2 - x + 2)$',
+      };
+
+    case 'suc_h1_real_radicals':
+      if (params.mode === 'recurring') {
+        return {
+          problem: '循環小数 $0.\\dot{2}\\dot{7}$ を既約分数で表せ。',
+          steps: [
+            '$x = 0.272727\\dots$ とおき、循環する2桁分ずらすため両辺を $100$ 倍します：$100x = 27.2727\\dots$。',
+            '辺々を引くと $99x = 27$、約分して $x = \\frac{3}{11}$。',
+          ],
+          answer: '$\\displaystyle \\frac{3}{11}$',
+        };
+      }
+      if (params.mode === 'abs_sqrt') {
+        return {
+          problem: '$|\\sqrt{5} - 3|$ の絶対値記号を外せ。',
+          steps: [
+            '$\\sqrt{5} = \\sqrt{5}, \\ 3 = \\sqrt{9}$ より $\\sqrt{5} < 3$、つまり中身 $\\sqrt{5} - 3$ は負です。',
+            '中身が負のときはマイナスをつけて外します：$-(\\sqrt{5} - 3) = 3 - \\sqrt{5}$。',
+          ],
+          answer: '$3 - \\sqrt{5}$',
+        };
+      }
+      if (params.mode === 'dsqrt_adj') {
+        return {
+          problem: '二重根号 $\\sqrt{7 - \\sqrt{40}}$ を簡単にせよ。',
+          steps: [
+            '内側の根号の前に $2$ を出すため、$\\sqrt{40} = 2\\sqrt{10}$ と変形します。',
+            'たして $7$、かけて $10$ になる2数は $5$ と $2$ なので、$\\sqrt{5} - \\sqrt{2}$。',
+          ],
+          answer: '$\\sqrt{5} - \\sqrt{2}$',
+        };
+      }
+      return {
+        problem: '$\\displaystyle \\frac{3}{\\sqrt{5} - \\sqrt{2}}$ の分母を有理化せよ。',
+        steps: [
+          '分母・分子に $\\sqrt{5} + \\sqrt{2}$ を掛け、$(a-b)(a+b) = a^2 - b^2$ を使います。',
+          '$\\displaystyle \\frac{3(\\sqrt{5} + \\sqrt{2})}{5 - 2} = \\frac{3(\\sqrt{5} + \\sqrt{2})}{3} = \\sqrt{5} + \\sqrt{2}$。',
+        ],
+        answer: '$\\sqrt{5} + \\sqrt{2}$',
+      };
+
+    case 'suc_h1_lin_ineq':
+      if (params.mode === 'int_sol') {
+        return {
+          problem: '$1 < x < a$ を満たす整数 $x$ がちょうど $3$ 個あるとき、定数 $a$ の範囲を求めよ。',
+          steps: [
+            '$1$ より大きい整数を順に3個とると $2, 3, 4$ であり、$5$ は含まれてはいけません。',
+            '端点を確認：$a = 4$ だと $4$ が入らずNG、$a = 5$ だと $x < 5$ で $4$ までOKなので $4 < a \\le 5$。',
+          ],
+          answer: '$4 < a \\le 5$',
+        };
+      }
+      if (params.mode === 'abs_cases') {
+        return {
+          problem: '方程式 $|x + 3| = 2x$ を解け。',
+          steps: [
+            '① $x \\ge -3$ のとき $x + 3 = 2x \\implies x = 3$（条件 $x \\ge -3$ を満たす）。',
+            '② $x < -3$ のとき $-(x + 3) = 2x \\implies x = -1$（条件 $x < -3$ を満たさず不適）。',
+          ],
+          answer: '$x = 3$',
+        };
+      }
+      return {
+        problem: '連立不等式 $2x - 1 > 3, \\ 3x + 2 \\le 17$ を解け。',
+        steps: [
+          '1つ目：$2x > 4 \\implies x > 2$。',
+          '2つ目：$3x \\le 15 \\implies x \\le 5$。',
+          '数直線上で共通範囲をとります。',
+        ],
+        answer: '$2 < x \\le 5$',
+      };
+
+    case 'suc_h1_sets':
+      if (params.mode === 'param') {
+        return {
+          problem: '$A = \\{x \\mid 1 \\le x \\le 4\\}, \\ B = \\{x \\mid a \\le x \\le a + 5\\}$ で $A \\subset B$ のとき $a$ の範囲を求めよ。',
+          steps: [
+            '数直線で $B$ が $A$ をすっぽり包み込む条件は「左端 $a \\le 1$」かつ「右端 $4 \\le a + 5$」です。',
+            '$-1 \\le a$ と $a \\le 1$ を合わせて $-1 \\le a \\le 1$。',
+          ],
+          answer: '$-1 \\le a \\le 1$',
+        };
+      }
+      return {
+        problem: '$U = \\{1,2,3,4,5,6\\}, \\ A = \\{2,4,6\\}, \\ B = \\{3,6\\}$ で $\\overline{A} \\cap \\overline{B}$ を求めよ。',
+        steps: [
+          'ド・モルガンの法則より $\\overline{A} \\cap \\overline{B} = \\overline{A \\cup B}$ です。',
+          '$A \\cup B = \\{2, 3, 4, 6\\}$ なので、その補集合は $\\{1, 5\\}$。',
+        ],
+        answer: '$\\{1, 5\\}$',
+      };
+
+    case 'suc_h1_prop_proof':
+      if (params.mode === 'irrational') {
+        return {
+          problem: '$(2 + \\sqrt{3})p + q = 5 + 2\\sqrt{3}$ を満たす有理数 $p, q$ を求めよ。',
+          steps: [
+            '有理数部と $\\sqrt{3}$ の係数に整理します：$(2p + q) + p\\sqrt{3} = 5 + 2\\sqrt{3}$。',
+            '$\\sqrt{3}$ は無理数なので $2p + q = 5, \\ p = 2$。よって $q = 1$。',
+          ],
+          answer: '$p = 2, \\ q = 1$',
+        };
+      }
+      return {
+        problem: '条件「$x > 2$ かつ $y \\le 5$」の否定を述べよ。',
+        steps: [
+          'ド・モルガンの考え方により、「かつ」の否定は「または」に変わります。',
+          'それぞれの条件も否定すると「$x \\le 2$ または $y > 5$」になります。',
+        ],
+        answer: '「$x \\le 2$ または $y > 5$」',
+      };
+
+    case 'suc_h1_qf_move_det':
+      if (params.mode === 'determine') {
+        return {
+          problem: '頂点が $(2, -3)$ で点 $(4, 5)$ を通る2次関数を求めよ。',
+          steps: [
+            '頂点がわかるので基本形 $y = a(x - 2)^2 - 3$ とおきます。',
+            '$(4, 5)$ を代入：$5 = a(4 - 2)^2 - 3 \\implies 4a = 8 \\implies a = 2$。',
+            '展開して $y = 2x^2 - 8x + 5$。',
+          ],
+          answer: '$y = 2x^2 - 8x + 5$',
+        };
+      }
+      return {
+        problem: '放物線 $y = x^2 - 2x + 3$ を $x$ 軸方向に $2$、$y$ 軸方向に $-1$ 平行移動せよ。',
+        steps: [
+          '$x$ を $x - 2$、$y$ を $y - (-1) = y + 1$ に置き換えます（または頂点 $(1, 2) \\to (3, 1)$ を移動）。',
+          '$y = (x - 3)^2 + 1 = x^2 - 6x + 10$。',
+        ],
+        answer: '$y = x^2 - 6x + 10$',
+      };
+
+    case 'suc_h1_qf_maxmin_adv':
+      if (params.mode === 'sub_2var') {
+        return {
+          problem: '$t = x^2 - 2x$ とおいて $y = (x^2 - 2x)^2 - 2(x^2 - 2x) + 3$ の最小値を求めよ。',
+          steps: [
+            'まず置換した変数の変域を調べます：$t = (x - 1)^2 - 1 \\ge -1$。',
+            '$y = t^2 - 2t + 3 = (t - 1)^2 + 2$。軸 $t = 1$ は変域 $t \\ge -1$ 内にあるので最小値は $2$。',
+          ],
+          answer: '最小値 $2$（$t = 1$ のとき）',
+        };
+      }
+      if (params.mode === 'moving_axis') {
+        return {
+          problem: '$y = x^2 - 2ax + 1 \\ (0 \\le x \\le 2)$ の最大値を $a$ で場合分けして求めよ。',
+          steps: [
+            '下に凸の放物線の最大値は、定義域の中央 $x = 1$ より軸 $x = a$ が左か右かで決まります。',
+            '$a < 1$ で $x=2$ が最大（$5 - 4a$）、$a = 1$ で $x=0, 2$ が最大（$1$）、$a > 1$ で $x=0$ が最大（$1$）。',
+          ],
+          answer: '$a < 1$: $5 - 4a$、$a \\ge 1$: $1$',
+        };
+      }
+      return {
+        problem: '$x \\ge 0, \\ y \\ge 0, \\ x + y = 8$ のとき $xy$ の最大値を求めよ。',
+        steps: [
+          '$y = 8 - x$ とおき、$y \\ge 0$ より $0 \\le x \\le 8$ の変域を必ず出します。',
+          '$xy = x(8 - x) = -(x - 4)^2 + 16$ より、$x = 4, \\ y = 4$ で最大値 $16$。',
+        ],
+        answer: '最大値 $16$（$x = 4, \\ y = 4$）',
+      };
+
+    case 'suc_h1_qineq_adv':
+      if (params.mode === 'common_interval') {
+        return {
+          problem: '$0 \\le x \\le 3$ のすべての $x$ で $x^2 - 2x + k > 0$ が成り立つ $k$ の範囲を求めよ。',
+          steps: [
+            '「区間内で常に $> 0$」$\\iff$「その区間での最小値が $> 0$」と言い換えます。',
+            '$f(x) = (x - 1)^2 + k - 1$ の最小値は $x = 1$ のとき $k - 1$。よって $k - 1 > 0 \\implies k > 1$。',
+          ],
+          answer: '$k > 1$',
+        };
+      }
+      if (params.mode === 'sim_line_seg') {
+        return {
+          problem: '放物線 $y = x^2 - 4x + 3$ と直線 $y = 2x + k$ が接するとき定数 $k$ を求めよ。',
+          steps: [
+            '連立して $x^2 - 6x + (3 - k) = 0$ を作ります。',
+            '接する条件は判別式 $D/4 = 9 - (3 - k) = 0$。よって $k = -6$。',
+          ],
+          answer: '$k = -6$',
+        };
+      }
+      return {
+        problem: 'すべての実数 $x$ について $x^2 + kx + 9 > 0$ が成り立つ $k$ の範囲を求めよ。',
+        steps: [
+          '下に凸の放物線が常に $x$ 軸より上にある条件は「判別式 $D < 0$」です。',
+          '$D = k^2 - 36 < 0 \\implies (k + 6)(k - 6) < 0 \\implies -6 < k < 6$。',
+        ],
+        answer: '$-6 < k < 6$',
+      };
+
+    case 'suc_h1_trig_eq':
+      if (params.mode === 'sym_quad') {
+        return {
+          problem: '$\\sin\\theta + \\cos\\theta = \\frac{1}{2}$ のとき $\\sin\\theta\\cos\\theta$ を求めよ。',
+          steps: [
+            '両辺を2乗します：$\\sin^2\\theta + 2\\sin\\theta\\cos\\theta + \\cos^2\\theta = \\frac{1}{4}$。',
+            '$\\sin^2\\theta + \\cos^2\\theta = 1$ を代入し、$1 + 2\\sin\\theta\\cos\\theta = \\frac{1}{4}$ を解きます。',
+          ],
+          answer: '$\\displaystyle -\\frac{3}{8}$',
+        };
+      }
+      return {
+        problem: '$0^\\circ \\le \\theta \\le 180^\\circ$ のとき $\\sin\\theta > \\frac{1}{2}$ を解け。',
+        steps: [
+          '半径 $1$ の半円を描き、$y = \\frac{1}{2}$ との交点の角が $30^\\circ, \\ 150^\\circ$ であることを確認します。',
+          '$y > \\frac{1}{2}$ となる上側の弧の範囲を読み取ります。',
+        ],
+        answer: '$30^\\circ < \\theta < 150^\\circ$',
+      };
+
+    case 'suc_h1_trig_geo':
+      if (params.mode === 'quad_inrad') {
+        return {
+          problem: '3辺が $a=5, \\ b=6, \\ c=7$ の三角形の面積 $S$ と内接円の半径 $r$ を求めよ。',
+          steps: [
+            'ヘロンの公式：$s = \\frac{5+6+7}{2} = 9$ より $S = \\sqrt{9 \\cdot 4 \\cdot 3 \\cdot 2} = 6\\sqrt{6}$。',
+            '$S = \\frac{1}{2}r(a+b+c)$ より $6\\sqrt{6} = 9r \\implies r = \\frac{2\\sqrt{6}}{3}$。',
+          ],
+          answer: '$S = 6\\sqrt{6}, \\ r = \\frac{2\\sqrt{6}}{3}$',
+        };
+      }
+      if (params.mode === 'space_trig') {
+        return {
+          problem: '3辺 $\\mathrm{OA}=3, \\ \\mathrm{OB}=2, \\ \\mathrm{OC}=1$ が互いに垂直な四面体 $\\mathrm{OABC}$ の体積 $V$ を求めよ。',
+          steps: [
+            '底面を直角三角形 $\\triangle\\mathrm{OBC}$、高さを $\\mathrm{OA}$ とみます。',
+            '$V = \\frac{1}{3} \\times \\left(\\frac{1}{2}\\cdot 2\\cdot 1\\right) \\times 3 = 1$。',
+          ],
+          answer: '$V = 1$',
+        };
+      }
+      return {
+        problem: '$\\triangle\\mathrm{ABC}$ で $a=7, \\ b=5, \\ c=3$ のとき角 $A$ を求めよ。',
+        steps: [
+          '余弦定理より $\\cos A = \\frac{5^2 + 3^2 - 7^2}{2\\cdot 5\\cdot 3} = \\frac{-15}{30} = -\\frac{1}{2}$。',
+          '$0^\\circ < A < 180^\\circ$ より $A = 120^\\circ$。',
+        ],
+        answer: '$A = 120^\\circ$',
+      };
+
+    case 'suc_h1_data_basic':
+      if (params.mode === 'combine_var') {
+        return {
+          problem: '8個の平均が3・分散4、残り12個の平均が8・分散9のとき、全体20個の平均と分散を求めよ。',
+          steps: [
+            '全体の平均は $\\frac{8\\cdot 3 + 12\\cdot 8}{20} = 6$。',
+            '分散 $=$（2乗の平均）$-$（平均）$^2$ より、2乗の和は $8(4+9) + 12(9+64) = 980$。',
+            '全体の分散は $\\frac{980}{20} - 6^2 = 49 - 36 = 13$。',
+          ],
+          answer: '平均 $6$、分散 $13$',
+        };
+      }
+      return {
+        problem: 'データ $2, 5, 8, 10, 14, 18, 20, 22, 30$ の $Q_1, Q_2, Q_3$ と四分位範囲を求めよ。',
+        steps: [
+          '9個の中央（5番目）が $Q_2 = 14$。',
+          '下位4個 $2,5,8,10$ の中央が $Q_1 = \\frac{5+8}{2} = 6.5$、上位4個 $18,20,22,30$ の中央が $Q_3 = 21$。',
+          '四分位範囲は $Q_3 - Q_1 = 21 - 6.5 = 14.5$。',
+        ],
+        answer: '$Q_1=6.5, \\ Q_2=14, \\ Q_3=21$、四分位範囲 $14.5$',
+      };
+
+    case 'suc_h1_data_adv':
+      if (params.mode === 'hyp_test') {
+        return {
+          problem: '偶然の仮定でシミュレーション200回中、今回以上の結果が6回出た。基準確率 $0.05$ で主張を採択できるか。',
+          steps: [
+            '相対度数を計算します：$\\frac{6}{200} = 0.03$。',
+            '$0.03 < 0.05$（十分起こりにくい）ので偶然の仮定を否定でき、主張が正しいと判断してよい。',
+          ],
+          answer: '判断してよい（$0.03 < 0.05$）',
+        };
+      }
+      return {
+        problem: '平均 $60$ 点・標準偏差 $10$ 点の試験で、得点 $75$ 点の偏差値を求めよ。',
+        steps: [
+          '偏差値の公式 $T = 10 \\cdot \\frac{x - \\bar{x}}{s} + 50$ に代入します。',
+          '$T = 10 \\cdot \\frac{75 - 60}{10} + 50 = 15 + 50 = 65$。',
+        ],
+        answer: '$65$',
+      };
+
+    case 'suc_ha_set_count':
+      if (params.mode === 'three_sets') {
+        return {
+          problem: '$n(A)=20, n(B)=18, n(C)=15, n(A\\cap B)=6, n(B\\cap C)=5, n(C\\cap A)=4, n(A\\cap B\\cap C)=2$ のとき $n(A\\cup B\\cup C)$。',
+          steps: [
+            '3集合の包除原理：$n(A\\cup B\\cup C) = n(A)+n(B)+n(C)-n(A\\cap B)-n(B\\cap C)-n(C\\cap A)+n(A\\cap B\\cap C)$。',
+            '$20 + 18 + 15 - (6 + 5 + 4) + 2 = 40$。',
+          ],
+          answer: '$40$',
+        };
+      }
+      return {
+        problem: '$1$ から $100$ までの自然数で、$2$ の倍数または $3$ の倍数は何個あるか。',
+        steps: [
+          '$2$ の倍数は $50$ 個、$3$ の倍数は $33$ 個、公倍数（$6$ の倍数）は $16$ 個。',
+          '$n(A \\cup B) = 50 + 33 - 16 = 67$ 個。',
+        ],
+        answer: '$67$ 個',
+      };
+
+    case 'suc_ha_counting':
+      if (params.mode === 'coins_path') {
+        return {
+          problem: '東西 $4$ 区画・南北 $3$ 区画の格子道で、$(0,0)$ から $(2,1)$ を通って $(4,3)$ へ行く最短経路は何通りか。',
+          steps: [
+            '前半 $(0,0) \\to (2,1)$ は $_3\\mathrm{C}_2 = 3$ 通り、後半 $(2,1) \\to (4,3)$ は $_4\\mathrm{C}_2 = 6$ 通り。',
+            '積の法則より $3 \\times 6 = 18$ 通り。',
+          ],
+          answer: '$18$ 通り',
+        };
+      }
+      return {
+        problem: '$72$ の正の約数の総和を求めよ。',
+        steps: [
+          '素因数分解すると $72 = 2^3 \\times 3^2$。',
+          '約数の総和は $(1 + 2 + 2^2 + 2^3)(1 + 3 + 3^2) = 15 \\times 13 = 195$。',
+        ],
+        answer: '$195$',
+      };
+
+    case 'suc_ha_perm_adv':
+      if (params.mode === 'neck_rep') {
+        return {
+          problem: '$5$ 人を $\\mathrm{A, B}$ の2部屋に入れるとき、空き部屋ができない入れ方は何通りか。',
+          steps: [
+            '空き部屋を許す入れ方は重複順列で $2^5 = 32$ 通り。',
+            '全員 $\\mathrm{A}$・全員 $\\mathrm{B}$ の $2$ 通りを除いて $32 - 2 = 30$ 通り。',
+          ],
+          answer: '$30$ 通り',
+        };
+      }
+      return {
+        problem: '$0, 1, 2, 3, 4$ から異なる3個を並べてできる3桁の偶数は何個あるか。',
+        steps: [
+          '① 一の位が $0$ のとき：残りの位は $4 \\times 3 = 12$ 個。',
+          '② 一の位が $2$ または $4$（$2$ 通り）のとき：百の位は $0$ 以外の $3$ 通り、十の位は $3$ 通りで $2 \\times 3 \\times 3 = 18$ 個。',
+          '合計 $12 + 18 = 30$ 個。',
+        ],
+        answer: '$30$ 個',
+      };
+
+    case 'suc_ha_comb_adv':
+      if (params.mode === 'order_rep') {
+        return {
+          problem: '$x + y + z = 8$ を満たす正の整数の組 $(x, y, z)$ は何組あるか。',
+          steps: [
+            '正の整数なので先に $x, y, z$ へ $1$ ずつ配り、残りの $5$ を3文字に配る（$0$ 個可）。',
+            '重複組合せ $_3\\mathrm{H}_5 = _{3+5-1}\\mathrm{C}_5 = _7\\mathrm{C}_2 = 21$ 組。',
+          ],
+          answer: '$21$ 組',
+        };
+      }
+      return {
+        problem: '$9$ 人を $3$ 人ずつ区別のない $3$ 組に分ける方法は何通りか。',
+        steps: [
+          'まず組に区別をつけて分けると $_9\\mathrm{C}_3 \\times _6\\mathrm{C}_3 \\times _3\\mathrm{C}_3 = 1680$ 通り。',
+          '3組の区別をなくすため $3! = 6$ で割ると $1680 \\div 6 = 280$ 通り。',
+        ],
+        answer: '$280$ 通り',
+      };
+
+    case 'suc_ha_prob_adv':
+      if (params.mode === 'indep_move') {
+        return {
+          problem: '硬貨を投げて表なら $+2$、裏なら $-1$ 進むとき、5回投げて座標 $4$ にいる確率を求めよ。',
+          steps: [
+            '表の回数を $r$ とおくと $2r - (5 - r) = 4 \\implies 3r = 9 \\implies r = 3$ 回。',
+            '反復試行の確率より $_5\\mathrm{C}_3 \\left(\\frac{1}{2}\\right)^5 = \\frac{10}{32} = \\frac{5}{16}$。',
+          ],
+          answer: '$\\displaystyle \\frac{5}{16}$',
+        };
+      }
+      return {
+        problem: '2個のさいころを同時に投げるとき、出る目の最大値が $5$ になる確率を求めよ。',
+        steps: [
+          '「最大値が $5$」$=$「すべて $5$ 以下」$-$「すべて $4$ 以下」で計算します。',
+          '$\\displaystyle \\frac{5^2 - 4^2}{6^2} = \\frac{25 - 16}{36} = \\frac{9}{36} = \\frac{1}{4}$。',
+        ],
+        answer: '$\\displaystyle \\frac{1}{4}$',
+      };
+
+    case 'suc_ha_bayes_exp':
+      if (params.mode === 'exp_adv') {
+        return {
+          problem: '$1$〜$5$ のカード5枚から2枚同時に引くとき、書かれた数の和の期待値を求めよ。',
+          steps: [
+            '和は $3$〜$9$ の値をとり、対称性から平均値は中央の $6$ になります。',
+            '1枚目の期待値 $3$ $+$ 2枚目の期待値 $3 = 6$ でも確認できます。',
+          ],
+          answer: '$6$',
+        };
+      }
+      return {
+        problem: '袋A（赤3白2）と袋B（赤1白4）から等確率で1袋選び1個引いたら赤だった。袋Aである確率を求めよ。',
+        steps: [
+          '赤を引く全確率は $\\frac{1}{2}\\cdot\\frac{3}{5} + \\frac{1}{2}\\cdot\\frac{1}{5} = \\frac{4}{10}$。',
+          'そのうち袋A経由は $\\frac{3}{10}$ なので、条件付き確率は $\\frac{3/10}{4/10} = \\frac{3}{4}$。',
+        ],
+        answer: '$\\displaystyle \\frac{3}{4}$',
+      };
+
+    case 'suc_ha_ratio_tri':
+      if (params.mode === 'centers') {
+        return {
+          problem: '$\\triangle\\mathrm{ABC}$ の内心 $\\mathrm{I}$ について、$\\angle\\mathrm{A} = 60^\\circ$ のとき $\\angle\\mathrm{BIC}$ を求めよ。',
+          steps: [
+            '$\\mathrm{BI, CI}$ は内角の二等分線なので、$\\angle\\mathrm{IBC} + \\angle\\mathrm{ICB} = \\frac{1}{2}(\\angle\\mathrm{B} + \\angle\\mathrm{C}) = \\frac{1}{2}(180^\\circ - 60^\\circ) = 60^\\circ$。',
+            'よって $\\angle\\mathrm{BIC} = 180^\\circ - 60^\\circ = 120^\\circ$（公式 $90^\\circ + \\frac{1}{2}\\angle\\mathrm{A}$）。',
+          ],
+          answer: '$120^\\circ$',
+        };
+      }
+      if (params.mode === 'ineq_ceva') {
+        return {
+          problem: '3辺が $4, 7, x$ の三角形が存在する $x$ の範囲を求めよ。',
+          steps: [
+            '三角形の成立条件「2辺の差 $< x <$ 2辺の和」を使います。',
+            '$|7 - 4| < x < 7 + 4 \\implies 3 < x < 11$。',
+          ],
+          answer: '$3 < x < 11$',
+        };
+      }
+      return {
+        problem: '$\\triangle\\mathrm{ABC}$ で $\\mathrm{AB}=6, \\ \\mathrm{AC}=4, \\ \\mathrm{BC}=5$ のとき、$\\angle\\mathrm{A}$ の外角の二等分線と $\\mathrm{BC}$ 延長の交点 $\\mathrm{E}$ について $\\mathrm{CE}$ を求めよ。',
+        steps: [
+          '外角の二等分線の定理より $\\mathrm{BE} : \\mathrm{EC} = \\mathrm{AB} : \\mathrm{AC} = 6 : 4 = 3 : 2$。',
+          '$(5 + \\mathrm{CE}) : \\mathrm{CE} = 3 : 2 \\implies 3\\mathrm{CE} = 10 + 2\\mathrm{CE} \\implies \\mathrm{CE} = 10$。',
+        ],
+        answer: '$\\mathrm{CE} = 10$',
+      };
+
+    case 'suc_ha_circle_adv':
+      if (params.mode === 'power_two') {
+        return {
+          problem: '半径 $5$ と $2$ の2円の中心間距離が $5$ のとき、共通外接線の長さを求めよ。',
+          steps: [
+            '小さい円の中心から大きい円の半径に垂線を下ろし、斜辺 $d=5$・一辺 $R-r=3$ の直角三角形を作ります。',
+            '三平方の定理より $\\sqrt{5^2 - 3^2} = \\sqrt{16} = 4$。',
+          ],
+          answer: '$4$',
+        };
+      }
+      return {
+        problem: '円に内接する $\\triangle\\mathrm{ABC}$ の頂点 $\\mathrm{A}$ の接線 $\\mathrm{AT}$ と弦 $\\mathrm{AB}$ のなす角が $55^\\circ$ のとき $\\angle\\mathrm{ACB}$ を求めよ。',
+        steps: [
+          '接弦定理より「接線と弦のなす角」はその弦に対する円周角に等しくなります。',
+          'よって $\\angle\\mathrm{ACB} = \\angle\\mathrm{BAT} = 55^\\circ$。',
+        ],
+        answer: '$55^\\circ$',
+      };
+
+    case 'suc_ha_space_poly':
+      if (params.mode === 'poly_vol') {
+        return {
+          problem: '1辺が $6$ の正四面体の体積 $V$ を求めよ。',
+          steps: [
+            '1辺 $a$ の正四面体の高さは $\\frac{\\sqrt{6}}{3}a$、体積公式は $V = \\frac{\\sqrt{2}}{12}a^3$ です。',
+            '$V = \\frac{\\sqrt{2}}{12} \\times 216 = 18\\sqrt{2}$。',
+          ],
+          answer: '$18\\sqrt{2}$',
+        };
+      }
+      return {
+        problem: '正八面体の頂点 $v$・辺 $e$・面 $f$ の数を求め、オイラーの多面体定理を確認せよ。',
+        steps: [
+          '正八面体は上下2つの四角錐を合わせた形なので、$v = 6, \\ e = 12, \\ f = 8$。',
+          '$v - e + f = 6 - 12 + 8 = 2$ が成り立ちます。',
+        ],
+        answer: '$v=6, \\ e=12, \\ f=8$',
+      };
+
+    case 'suc_ha_div_mult':
+      if (params.mode === 'gcm_lcm') {
+        return {
+          problem: '2数 $a=18, \\ b$ の最大公約数が $6$、最小公倍数が $72$ のとき $b$ を求めよ。',
+          steps: [
+            '2数の積 $=$ 最大公約数 $\\times$ 最小公倍数（$ab = gl$）を使います。',
+            '$18b = 6 \\times 72 \\implies b = 24$。',
+          ],
+          answer: '$b = 24$',
+        };
+      }
+      return {
+        problem: '$30!$ を計算したとき、末尾に $0$ は連続して何個並ぶか。',
+        steps: [
+          '末尾の $0$ の個数は、素因数 $5$ の個数と一致します。',
+          '$\\lfloor 30/5 \\rfloor + \\lfloor 30/25 \\rfloor = 6 + 1 = 7$ 個。',
+        ],
+        answer: '$7$ 個',
+      };
+
+    case 'suc_ha_rem_dioph':
+      if (params.mode === 'dioph_quad') {
+        return {
+          problem: '$xy - 2x - 3y = 1$ を満たす自然数の組 $(x, y)$ は何組あるか。',
+          steps: [
+            '左辺を無理やり因数分解します：$(x - 3)(y - 2) - 6 = 1 \\implies (x - 3)(y - 2) = 7$。',
+            '$x, y \\ge 1$ より $(x-3, y-2) = (1, 7), (7, 1)$ の $2$ 組（負の組は $y \\ge 1$ を満たさず確認）。',
+          ],
+          answer: '$2$ 組（$(4, 9), (10, 3)$）',
+        };
+      }
+      return {
+        problem: '$1$ 次合同式 $3x \\equiv 2 \\pmod 7$ を満たす最小の正の整数 $x$ を求めよ。',
+        steps: [
+          '$3 \\times 5 = 15 \\equiv 1 \\pmod 7$ なので両辺に $5$ を掛けます。',
+          '$x \\equiv 10 \\equiv 3 \\pmod 7$ より、最小の正の整数は $3$。',
+        ],
+        answer: '$x = 3$',
+      };
+
+    case 'suc_ha_base_gauss':
+      if (params.mode === 'gauss_coord') {
+        return {
+          problem: '$[3.7] + [-2.3]$ の値を求めよ（$[x]$ は $x$ を超えない最大の整数）。',
+          steps: [
+            '$3 \\le 3.7 < 4$ より $[3.7] = 3$。',
+            '$-3 \\le -2.3 < -2$ より $[-2.3] = -3$（$-2$ ではないので注意！）。',
+            '合計 $3 + (-3) = 0$。',
+          ],
+          answer: '$0$',
+        };
+      }
+      return {
+        problem: '$5$ 進法の数 $234_{(5)}$ を $10$ 進法で表せ。',
+        steps: [
+          '各位の重み $5^2, 5^1, 5^0$ を掛けて足し合わせます。',
+          '$2 \\times 25 + 3 \\times 5 + 4 \\times 1 = 50 + 15 + 4 = 69$。',
+        ],
+        answer: '$69$',
+      };
+
     default:
       return {
         problem: 'このレベルの標準例題',

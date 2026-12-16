@@ -1,4 +1,5 @@
 import { generateExamProblem } from './examEngine';
+import { generateSucceedProblem } from './succeedEngine';
 import { getWorkedExampleForSpec, type WorkedExample } from './workedExamples';
 
 export type { WorkedExample };
@@ -180,6 +181,9 @@ function generateSingleProblem(
   params: Record<string, number | string | boolean | number[]> = {},
   index: number
 ): GeneratedProblem {
+  const succeedProb = generateSucceedProblem(rng, template, params);
+  if (succeedProb) return succeedProb;
+
   const examProb = generateExamProblem(rng, template, params);
   if (examProb) return examProb;
 
