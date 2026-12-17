@@ -74,6 +74,7 @@ export const PREFIX_REMEDIATION_MAP: Record<string, string[]> = {
   'H1S-TRIG-GEO': ['H1-TRIG-TH-001', 'H1-TRIG-V-001'],
   'H1S-DATA1': ['H1-STAT-001', 'E5-DECDIV-001'],
   'H1S-DATA2': ['H1-CORR-001', 'H1-STAT-001'],
+  'P1-': ['H1-EXP-001', 'H1-QF-SQ-001', 'H1-TRIG-V-001'],
 
   // 高校 数学A → 中学・小学
   'HA-PC': ['J2-PROB-1-001', 'E3-MUL22-001'],
@@ -98,6 +99,7 @@ export const PREFIX_REMEDIATION_MAP: Record<string, string[]> = {
   'HAS-DIV': ['HA-INT-001', 'E5-GCD-001'],
   'HAS-DIOPH': ['HA-EUCLID-001', 'HAS-DIV-001'],
   'HAS-BASE': ['HA-INT-003', 'J3-PYTH-1-001'],
+  'PA-': ['HA-PC-001', 'HA-GEOM-001', 'HA-INT-001'],
 
   // 高校 数学Ⅱ → 数Ⅰ・中学・小学
   'H2-BINOM': ['HA-PC-003', 'J3-EXP-2-001'],

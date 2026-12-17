@@ -1,4 +1,5 @@
 import type { MicroStepSpec } from './mathEngine';
+import { getPrimeWorkedExample } from './primeEngine';
 
 export interface WorkedExample {
   problem: string;
@@ -13,6 +14,8 @@ export function getWorkedExampleForSpec(spec: MicroStepSpec): WorkedExample {
   const params = spec.params ?? {};
 
   switch (spec.template) {
+    case 'prime_workbook':
+      return getPrimeWorkedExample(spec);
     // ================= 小学校 =================
     case 'add': {
       if (params.carry === 'yes' && (params.aMax as number) <= 9) {

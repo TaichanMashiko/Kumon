@@ -1,4 +1,5 @@
 import { generateExamProblem } from './examEngine';
+import { generatePrimeWorksheet } from './primeEngine';
 import { generateSucceedProblem } from './succeedEngine';
 import { getWorkedExampleForSpec, type WorkedExample } from './workedExamples';
 
@@ -1043,6 +1044,9 @@ function generateWorksheetProblems(
   excludePrompts: Set<string>
 ): GeneratedProblem[] {
   const rng = createRng(`${spec.id}::v${variantNumber}::salt${variantNumber * 997}`);
+  if (spec.template === 'prime_workbook') {
+    return generatePrimeWorksheet(spec, variantNumber, rng, excludePrompts);
+  }
   const problems: GeneratedProblem[] = [];
   const usageCount = new Map<string, number>();
   const answerCount = new Map<string, number>();

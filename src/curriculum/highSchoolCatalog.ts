@@ -1,4 +1,5 @@
 import type { MicroStepSpec, StageGroup } from './mathEngine';
+import { buildPrimeMath1Steps, buildPrimeMathASteps } from './primeCatalog';
 
 interface SeriesBlueprint {
   prefix: string;
@@ -460,7 +461,9 @@ export function buildHighSchoolCatalog(): MicroStepSpec[] {
           : '仮説検定では「主張に反する仮定（偶然）」を立て、今回以上の結果が起こる確率が基準値（$0.05$ や $0.01$）より小さければ主張を採択します。',
       template: 'suc_h1_data_adv',
       paramsFn: (i) => ({ mode: i < 2 ? 'cov_hyp' : 'hyp_test' }),
-    })
+    }),
+    // --- 改訂版 PRIME 数学Ⅰ（全章A問題＋同型類題 完全網羅） ---
+    ...buildPrimeMath1Steps()
   );
 
   // ================= 高校 数学A（教科書・サクシード1〜3章・全節網羅） =================
@@ -751,7 +754,9 @@ export function buildHighSchoolCatalog(): MicroStepSpec[] {
           : 'ガウス記号 $[x]$ は $x$ を超えない最大の整数（負の数の切り下げに注意）。空間の2点間距離は $\\sqrt{(x_2-x_1)^2+(y_2-y_1)^2+(z_2-z_1)^2}$ です。',
       template: 'suc_ha_base_gauss',
       paramsFn: (i) => ({ mode: i < 2 ? 'base_adv' : 'gauss_coord' }),
-    })
+    }),
+    // --- 改訂版 PRIME 数学A（全章A問題＋同型類題 完全網羅） ---
+    ...buildPrimeMathASteps()
   );
 
   // ================= 高校 数学Ⅱ（教科書全章網羅） =================
