@@ -19,10 +19,12 @@ import {
   Search,
   Settings,
   SlidersHorizontal,
+  Trash2,
   User,
   Users,
   X,
 } from 'lucide-react';
+import { DateDataCleanupModal } from './DateDataCleanupModal';
 import { StudentAnalyticsPanel } from './StudentAnalyticsPanel';
 import { StudentProfileModal } from './StudentProfileModal';
 import {
@@ -69,6 +71,7 @@ interface TeacherDashboardProps {
   onBulkToggleFreeSelect: (enabled: boolean) => void;
   onUpdatePassThreshold: (studentId: string, threshold: number) => void;
   onUpdateStudentProfile: (updated: UserAccount) => Promise<void>;
+  onBatchPurgeDateRecords: (targetDateJst: string, studentIds: string[]) => Promise<void>;
   onResetDemo: () => void;
 }
 
@@ -111,6 +114,7 @@ export function TeacherDashboard({
   onBulkToggleFreeSelect,
   onUpdatePassThreshold,
   onUpdateStudentProfile,
+  onBatchPurgeDateRecords,
 }: TeacherDashboardProps) {
   // Default landing screen = Dashboard Overview!
   const [mainView, setMainView] = useState<MainView>('overview');
@@ -130,6 +134,7 @@ export function TeacherDashboard({
   // On-demand rarely-used controls: Bulk Settings menu & Per-Student Grading/Step Assignment panel
   const [showBulkMenu, setShowBulkMenu] = useState<boolean>(false);
   const [showGradingPanel, setShowGradingPanel] = useState<boolean>(false);
+  const [showDateCleanup, setShowDateCleanup] = useState<boolean>(false);
 
   useEffect(() => {
     return subscribeAppFeedbacks((items) => {
@@ -892,6 +897,19 @@ export function TeacherDashboard({
                         </button>
                       </div>
                     </div>
+                    <div className="border-t border-neutral-100 pt-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowBulkMenu(false);
+                          setShowDateCleanup(true);
+                        }}
+                        className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50/70 px-3 py-2 text-xs font-bold text-rose-700 transition hover:bg-rose-100"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        <span>日付別の実験データを整理</span>
+                      </button>
+                    </div>
                   </div>
                 </div>
               )}
@@ -1630,6 +1648,20 @@ export function TeacherDashboard({
             {renderRosterContent()}
           </aside>
         </div>
+      )}
+
+      {showDateCleanup && (
+        <DateDataCleanupModal
+          students={students}
+          progressStore={progressStore}
+          onExecutePurge={async (targetDateJst, studentIds) => {
+            await onBatchPurgeDateRecords(targetDateJst, studentIds);
+            showToast(
+              `${targetDateJst} の実験データ（${studentIds.length}名分）を削除し、進捗を再計算しました`
+            );
+          }}
+          onClose={() => setShowDateCleanup(false)}
+        />
       )}
 
       {editingProfile && selectedStudent && (

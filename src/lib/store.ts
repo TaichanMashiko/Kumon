@@ -4,7 +4,7 @@ import type {
   RemediationOutcomeRecord,
   StudentProgress,
 } from '../types/curriculum';
-import { getNextStepId, resolveStepId } from './contentLoader';
+import { getNextStepId, getStepSummary, resolveStepId } from './contentLoader';
 
 const STORE_KEY = 'mathstep_progress_store_v2';
 export const DEFAULT_PASS_THRESHOLD = 90;
@@ -464,6 +464,126 @@ export function setActiveVariantForStep(
   };
   saveProgressStore(updated);
   return updated;
+}
+
+export function toJstDateKey(iso: string): string {
+  const ms = Date.parse(iso);
+  if (Number.isNaN(ms)) return '';
+  const jst = new Date(ms + 9 * 60 * 60 * 1000);
+  const y = jst.getUTCFullYear();
+  const m = String(jst.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(jst.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+/**
+ * 指定日（JST YYYY-MM-DD）の提出記録を削除し、進捗・正答数・現在ステップ等を整合再計算する
+ */
+export function purgeDateRecordsForStudent(
+  progress: StudentProgress,
+  targetDateJst: string
+): StudentProgress {
+  const removedApprovals = progress.approvals.filter(
+    (a) => toJstDateKey(a.approvedAt) === targetDateJst
+  );
+  if (removedApprovals.length === 0) {
+    return progress;
+  }
+
+  const remainingApprovals = progress.approvals.filter(
+    (a) => toJstDateKey(a.approvedAt) !== targetDateJst
+  );
+
+  const removedStepIds = new Set(removedApprovals.map((a) => a.stepId));
+  const passedOnOtherDays = new Set(
+    remainingApprovals.filter((a) => a.passed).map((a) => a.stepId)
+  );
+
+  const nextCompleted = progress.completedStepIds.filter(
+    (id) => !removedStepIds.has(id) || passedOnOtherDays.has(id)
+  );
+  for (const id of passedOnOtherDays) {
+    if (!nextCompleted.includes(id)) nextCompleted.push(id);
+  }
+
+  // Recompute totalSolvedProblems from remaining approvals
+  const nextTotalSolved = remainingApprovals.reduce(
+    (sum, a) => sum + (a.totalCount ?? getStepSummary(a.stepId).questionCount ?? 10),
+    0
+  );
+
+  // Recompute streakCount from newest remaining approvals
+  let nextStreak = 0;
+  for (const a of remainingApprovals) {
+    if (a.passed) nextStreak += 1;
+    else break;
+  }
+
+  // Recompute reviewQueueStepIds & activeVariantByStep from remaining approvals
+  const latestByStep = new Map<string, (typeof remainingApprovals)[number]>();
+  const failCountByStep = new Map<string, number>();
+  for (const a of remainingApprovals) {
+    if (!latestByStep.has(a.stepId)) {
+      latestByStep.set(a.stepId, a);
+    }
+    if (!a.passed) {
+      failCountByStep.set(a.stepId, (failCountByStep.get(a.stepId) ?? 0) + 1);
+    }
+  }
+  const nextReviewQueue: string[] = [];
+  const nextVariantMap: Record<string, number> = {};
+  for (const [stepId, latest] of latestByStep.entries()) {
+    if (!latest.passed && !nextCompleted.includes(stepId)) {
+      nextReviewQueue.push(stepId);
+      const fc = failCountByStep.get(stepId) ?? 1;
+      if (fc > 0) nextVariantMap[stepId] = fc;
+    }
+  }
+
+  // Recompute currentStepId cleanly
+  let nextCurrentStepId = progress.currentStepId;
+  if (remainingApprovals.length > 0) {
+    const latest = remainingApprovals[0];
+    nextCurrentStepId = latest.passed
+      ? getNextStepId(latest.stepId) ?? latest.stepId
+      : latest.stepId;
+  } else {
+    // Roll back to the chronologically earliest step attempted on targetDateJst
+    const chronoRemoved = [...removedApprovals].sort(
+      (a, b) => Date.parse(a.approvedAt) - Date.parse(b.approvedAt)
+    );
+    nextCurrentStepId = chronoRemoved[0]?.stepId || 'E1-ADD1-001';
+  }
+
+  const nextRemediationOutcomes = (progress.remediationOutcomes ?? []).filter(
+    (r) => toJstDateKey(r.recordedAt) !== targetDateJst
+  );
+
+  const nextActiveRemediation =
+    progress.activeRemediation &&
+    toJstDateKey(progress.activeRemediation.startedAt) === targetDateJst
+      ? undefined
+      : progress.activeRemediation;
+
+  const cleaned: StudentProgress = {
+    ...progress,
+    completedStepIds: nextCompleted,
+    currentStepId: resolveStepId(nextCurrentStepId),
+    streakCount: nextStreak,
+    totalSolvedProblems: nextTotalSolved,
+    activeVariantByStep: nextVariantMap,
+    reviewQueueStepIds: nextReviewQueue,
+    approvals: remainingApprovals,
+    remediationOutcomes: nextRemediationOutcomes,
+  };
+
+  if (nextActiveRemediation) {
+    cleaned.activeRemediation = nextActiveRemediation;
+  } else {
+    delete cleaned.activeRemediation;
+  }
+
+  return cleaned;
 }
 
 export function buildFeedbackExportLog(store: ProgressMap): FeedbackExportLog {

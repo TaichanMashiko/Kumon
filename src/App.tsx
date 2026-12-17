@@ -31,9 +31,11 @@ import {
 import {
   assignStudentStep,
   loadProgressStore,
+  purgeDateRecordsForStudent,
   recordClarityRating,
   recordConfusionNote,
   resetProgressStore,
+  saveProgressStore,
   setActiveVariantForStep,
   submitStepAttempt,
   toggleStudentFreeSelect,
@@ -434,6 +436,24 @@ export default function App() {
             });
           }}
           onUpdateStudentProfile={handleUpdateUserProfile}
+          onBatchPurgeDateRecords={async (targetDateJst, studentIds) => {
+            const nextStore: ProgressMap = { ...progressStore };
+            const writes: Array<Promise<void>> = [];
+            for (const sid of studentIds) {
+              const cur = nextStore[sid];
+              if (!cur) continue;
+              const cleaned = purgeDateRecordsForStudent(cur, targetDateJst);
+              nextStore[sid] = cleaned;
+              if (isFirebaseConfigured) {
+                writes.push(saveStudentProgressToFirestore(cleaned));
+              }
+            }
+            saveProgressStore(nextStore);
+            setProgressStore(nextStore);
+            if (writes.length > 0) {
+              await Promise.all(writes);
+            }
+          }}
           onResetDemo={() => setProgressStore(resetProgressStore())}
         />
       )}
