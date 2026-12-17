@@ -1,0 +1,800 @@
+import { useMemo, useState } from 'react';
+import {
+  Activity,
+  AlertTriangle,
+  ArrowUpRight,
+  BookOpenCheck,
+  CheckCircle2,
+  Flame,
+  RotateCcw,
+  Target,
+  TrendingUp,
+  Users,
+} from 'lucide-react';
+import { ALL_MICRO_STEPS, getStepSummary } from '../lib/contentLoader';
+import type { ProgressMap } from '../lib/store';
+import type { UserAccount } from '../types/curriculum';
+
+export interface RecentActivityItem {
+  id: string;
+  studentId: string;
+  studentName: string;
+  classGroup: string;
+  classLabel: string;
+  stepId: string;
+  stepNumber: number;
+  stepStage: string;
+  stepTitle: string;
+  passed: boolean;
+  accuracyPercent: number;
+  correctCount?: number;
+  totalCount?: number;
+  mode: 'teacher' | 'self-study';
+  timestamp: string;
+  timeMs: number;
+}
+
+interface TeacherOverviewDashboardProps {
+  students: UserAccount[];
+  progressStore: ProgressMap;
+  selectedClassKey: string;
+  recentActivities: RecentActivityItem[];
+  onSelectStudent: (studentId: string) => void;
+  onOpenRoster: () => void;
+}
+
+function formatRelativeTime(iso: string): string {
+  const ms = Date.parse(iso);
+  if (Number.isNaN(ms)) return '';
+  const diffSec = Math.floor((Date.now() - ms) / 1000);
+  if (diffSec < 60) return '今';
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}分前`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}時間前`;
+  const diffDay = Math.floor(diffHr / 24);
+  if (diffDay < 7) return `${diffDay}日前`;
+  return new Date(ms).toLocaleDateString('ja-JP', {
+    month: 'numeric',
+    day: 'numeric',
+  });
+}
+
+function toLocalDateKey(ms: number): string {
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
+    d.getDate()
+  ).padStart(2, '0')}`;
+}
+
+export function TeacherOverviewDashboard({
+  students,
+  progressStore,
+  selectedClassKey,
+  recentActivities,
+  onSelectStudent,
+  onOpenRoster,
+}: TeacherOverviewDashboardProps) {
+  const [activityFilter, setActivityFilter] = useState<'all' | 'passed'>('all');
+  const [hoveredDayIdx, setHoveredDayIdx] = useState<number | null>(null);
+
+  const nowMs = Date.now();
+  const sevenDaysAgoMs = nowMs - 7 * 24 * 60 * 60 * 1000;
+
+  // 1. Aggregate school/class-wide KPIs & per-student risk detection
+  const overview = useMemo(() => {
+    let totalAttempts = 0;
+    let totalPassed = 0;
+    let accuracySum = 0;
+    let totalSolvedProblems = 0;
+    let totalCompletedSteps = 0;
+    let activeStudents7d = 0;
+    let attempts7d = 0;
+
+    interface AtRiskStudent {
+      student: UserAccount;
+      avgAccuracy: number | null;
+      currentStepNum: number;
+      currentStepTitle: string;
+      reasons: string[];
+      severity: number; // higher = more urgent
+      lastActiveMs: number | null;
+    }
+
+    const atRiskList: AtRiskStudent[] = [];
+    const stepStatsMap = new Map<
+      string,
+      {
+        stepId: string;
+        attempts: number;
+        fails: number;
+        accSum: number;
+        studentIds: Set<string>;
+        failStudentIds: Set<string>;
+      }
+    >();
+
+    for (const stu of students) {
+      const prog = progressStore[stu.id];
+      if (!prog) continue;
+
+      const apps = prog.approvals ?? [];
+      totalSolvedProblems += prog.totalSolvedProblems ?? 0;
+      totalCompletedSteps += prog.completedStepIds?.length ?? 0;
+
+      let stuAccSum = 0;
+      let stuActive7d = false;
+      let lastMs: number | null = null;
+
+      for (const app of apps) {
+        totalAttempts += 1;
+        if (app.passed) totalPassed += 1;
+        accuracySum += app.accuracyPercent;
+        stuAccSum += app.accuracyPercent;
+
+        const ms = Date.parse(app.approvedAt);
+        if (!Number.isNaN(ms)) {
+          if (lastMs === null || ms > lastMs) lastMs = ms;
+          if (ms >= sevenDaysAgoMs) {
+            stuActive7d = true;
+            attempts7d += 1;
+          }
+        }
+
+        const st = stepStatsMap.get(app.stepId) ?? {
+          stepId: app.stepId,
+          attempts: 0,
+          fails: 0,
+          accSum: 0,
+          studentIds: new Set<string>(),
+          failStudentIds: new Set<string>(),
+        };
+        st.attempts += 1;
+        if (!app.passed) {
+          st.fails += 1;
+          st.failStudentIds.add(stu.id);
+        }
+        st.accSum += app.accuracyPercent;
+        st.studentIds.add(stu.id);
+        stepStatsMap.set(app.stepId, st);
+      }
+
+      if (stuActive7d) activeStudents7d += 1;
+
+      const avgAcc = apps.length > 0 ? Math.round(stuAccSum / apps.length) : null;
+      const curSum = getStepSummary(prog.currentStepId);
+
+      // Count consecutive recent failures on current step
+      let currentFails = 0;
+      for (const app of apps) {
+        if (app.stepId === prog.currentStepId && !app.passed) {
+          currentFails += 1;
+        } else if (app.stepId === prog.currentStepId && app.passed) {
+          break;
+        }
+      }
+
+      const reasons: string[] = [];
+      let severity = 0;
+      if (currentFails >= 2) {
+        reasons.push(`現在STEPで${currentFails}回連続不合格`);
+        severity += 40 + currentFails * 10;
+      } else if (currentFails === 1) {
+        reasons.push('現在STEPで再挑戦中');
+        severity += 20;
+      }
+      if (avgAcc !== null && avgAcc < 75) {
+        reasons.push(`平均正答率 ${avgAcc}%`);
+        severity += 30;
+      }
+      if ((prog.reviewQueueStepIds?.length ?? 0) >= 2) {
+        reasons.push(`未消化の復習 ${prog.reviewQueueStepIds.length}件`);
+        severity += 15;
+      }
+      if (apps.length === 0) {
+        reasons.push('提出履歴なし');
+        severity += 8;
+      } else if (lastMs !== null && lastMs < sevenDaysAgoMs) {
+        const daysIdle = Math.floor((nowMs - lastMs) / (24 * 60 * 60 * 1000));
+        reasons.push(`${daysIdle}日間未提出`);
+        severity += 12;
+      }
+
+      if (reasons.length > 0) {
+        atRiskList.push({
+          student: stu,
+          avgAccuracy: avgAcc,
+          currentStepNum: curSum.index + 1,
+          currentStepTitle: curSum.title,
+          reasons,
+          severity,
+          lastActiveMs: lastMs,
+        });
+      }
+    }
+
+    atRiskList.sort((a, b) => b.severity - a.severity);
+
+    // Weakest / highest-stumble steps across the group
+    const weakSteps = Array.from(stepStatsMap.values())
+      .map((st) => {
+        const avgAcc = Math.round(st.accSum / Math.max(1, st.attempts));
+        const failRate = Math.round((st.fails / Math.max(1, st.attempts)) * 100);
+        return {
+          stepId: st.stepId,
+          summary: getStepSummary(st.stepId),
+          attempts: st.attempts,
+          fails: st.fails,
+          avgAcc,
+          failRate,
+          failStudentCount: st.failStudentIds.size,
+        };
+      })
+      .filter((s) => s.fails > 0 || s.avgAcc < 90)
+      .sort((a, b) => b.fails - a.fails || a.avgAcc - b.avgAcc)
+      .slice(0, 6);
+
+    return {
+      totalAttempts,
+      totalPassed,
+      avgAccuracy: totalAttempts > 0 ? Math.round(accuracySum / totalAttempts) : null,
+      passRate: totalAttempts > 0 ? Math.round((totalPassed / totalAttempts) * 100) : null,
+      totalSolvedProblems,
+      totalCompletedSteps,
+      activeStudents7d,
+      attempts7d,
+      atRiskList,
+      weakSteps,
+    };
+  }, [students, progressStore, nowMs, sevenDaysAgoMs]);
+
+  // 2. Last 14 days daily trend (submission volume + daily avg accuracy)
+  const dailyTrend = useMemo(() => {
+    const days: Array<{
+      dateKey: string;
+      label: string;
+      count: number;
+      passed: number;
+      accSum: number;
+    }> = [];
+    const byKey = new Map<string, (typeof days)[number]>();
+
+    for (let i = 13; i >= 0; i -= 1) {
+      const ms = nowMs - i * 24 * 60 * 60 * 1000;
+      const d = new Date(ms);
+      const key = toLocalDateKey(ms);
+      const entry = {
+        dateKey: key,
+        label: `${d.getMonth() + 1}/${d.getDate()}`,
+        count: 0,
+        passed: 0,
+        accSum: 0,
+      };
+      days.push(entry);
+      byKey.set(key, entry);
+    }
+
+    for (const act of recentActivities) {
+      if (!act.timeMs) continue;
+      const key = toLocalDateKey(act.timeMs);
+      const bucket = byKey.get(key);
+      if (bucket) {
+        bucket.count += 1;
+        if (act.passed) bucket.passed += 1;
+        bucket.accSum += act.accuracyPercent;
+      }
+    }
+
+    return days.map((d) => ({
+      ...d,
+      avgAcc: d.count > 0 ? Math.round(d.accSum / d.count) : null,
+    }));
+  }, [recentActivities, nowMs]);
+
+  // Filtered compact activity list
+  const compactActivities = useMemo(() => {
+    const base =
+      activityFilter === 'passed'
+        ? recentActivities.filter((a) => a.passed)
+        : recentActivities;
+    return base.slice(0, 15);
+  }, [recentActivities, activityFilter]);
+
+  // SVG Combo Chart geometry (bars = count, line = avg accuracy)
+  const chartW = 560;
+  const chartH = 195;
+  const padL = 36;
+  const padR = 36;
+  const padT = 16;
+  const padB = 28;
+  const plotW = chartW - padL - padR;
+  const plotH = chartH - padT - padB;
+  const maxCount = Math.max(4, ...dailyTrend.map((d) => d.count));
+
+  const dayPoints = dailyTrend.map((d, idx) => {
+    const stepW = plotW / dailyTrend.length;
+    const cx = padL + stepW * idx + stepW / 2;
+    const barW = Math.max(10, stepW * 0.56);
+    const barH = (d.count / maxCount) * plotH;
+    const barY = padT + plotH - barH;
+    const accY = d.avgAcc !== null ? padT + plotH - (d.avgAcc / 100) * plotH : null;
+    return { ...d, cx, barX: cx - barW / 2, barW, barH, barY, accY };
+  });
+
+  const accLinePoints = dayPoints
+    .filter((p) => p.accY !== null)
+    .map((p) => `${p.cx.toFixed(1)},${(p.accY as number).toFixed(1)}`)
+    .join(' ');
+
+  const hoveredDay = hoveredDayIdx !== null ? dayPoints[hoveredDayIdx] : null;
+
+  return (
+    <div className="space-y-5">
+      {/* Row 1: 4 Executive KPI Cards */}
+      <div className="grid grid-cols-2 gap-3.5 lg:grid-cols-4">
+        <div className="rounded-2xl border border-neutral-200/90 bg-white p-4 shadow-2xs">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-neutral-500">平均正答率</span>
+            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-teal-50 text-teal-700">
+              <Target className="h-4 w-4" />
+            </span>
+          </div>
+          <div className="mt-2 flex items-baseline gap-2">
+            <span className="font-mono text-2xl font-extrabold tracking-tight text-neutral-950">
+              {overview.avgAccuracy !== null ? `${overview.avgAccuracy}%` : '—'}
+            </span>
+            {overview.passRate !== null && (
+              <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700">
+                合格率 {overview.passRate}%
+              </span>
+            )}
+          </div>
+          <p className="mt-1 text-[11px] text-neutral-400">
+            累計提出 {overview.totalAttempts} 回（合格 {overview.totalPassed} 回）
+          </p>
+        </div>
+
+        <div className="rounded-2xl border border-neutral-200/90 bg-white p-4 shadow-2xs">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-neutral-500">直近7日の活動</span>
+            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-blue-50 text-blue-700">
+              <Flame className="h-4 w-4" />
+            </span>
+          </div>
+          <div className="mt-2 flex items-baseline gap-1.5">
+            <span className="font-mono text-2xl font-extrabold tracking-tight text-neutral-950">
+              {overview.activeStudents7d}
+            </span>
+            <span className="text-xs font-semibold text-neutral-400">
+              / {students.length} 名
+            </span>
+          </div>
+          <p className="mt-1 text-[11px] text-neutral-400">
+            今週の提出数 <strong className="text-neutral-700">{overview.attempts7d} 回</strong>
+          </p>
+        </div>
+
+        <div className="rounded-2xl border border-neutral-200/90 bg-white p-4 shadow-2xs">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-neutral-500">要フォロー生徒</span>
+            <span
+              className={`flex h-8 w-8 items-center justify-center rounded-xl ${
+                overview.atRiskList.some((r) => r.severity >= 30)
+                  ? 'bg-amber-50 text-amber-700'
+                  : 'bg-neutral-100 text-neutral-500'
+              }`}
+            >
+              <AlertTriangle className="h-4 w-4" />
+            </span>
+          </div>
+          <div className="mt-2 flex items-baseline gap-2">
+            <span className="font-mono text-2xl font-extrabold tracking-tight text-neutral-950">
+              {overview.atRiskList.filter((r) => r.severity >= 20).length}
+            </span>
+            <span className="text-xs font-semibold text-neutral-400">名（優先対応）</span>
+          </div>
+          <p className="mt-1 text-[11px] text-neutral-400">
+            連続不合格・低正答率を自動検知
+          </p>
+        </div>
+
+        <div className="rounded-2xl border border-neutral-200/90 bg-white p-4 shadow-2xs">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-neutral-500">累計クリア・演習量</span>
+            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
+              <BookOpenCheck className="h-4 w-4" />
+            </span>
+          </div>
+          <div className="mt-2 flex items-baseline gap-1.5">
+            <span className="font-mono text-2xl font-extrabold tracking-tight text-neutral-950">
+              {overview.totalSolvedProblems.toLocaleString()}
+            </span>
+            <span className="text-xs font-semibold text-neutral-400">問</span>
+          </div>
+          <p className="mt-1 text-[11px] text-neutral-400">
+            クリア済計 {overview.totalCompletedSteps} ステップ（全 {ALL_MICRO_STEPS.length}）
+          </p>
+        </div>
+      </div>
+
+      {/* Row 2: 14-Day Trend Chart (8 cols) + Compact Live Activity Feed (4 cols) */}
+      <div className="grid gap-5 lg:grid-cols-12">
+        {/* Left: 14-Day Activity & Accuracy Trend Chart */}
+        <section className="flex flex-col rounded-2xl border border-neutral-200/90 bg-white p-5 shadow-2xs lg:col-span-8">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="flex items-center gap-2">
+                <TrendingUp className="h-4 w-4 text-teal-700" />
+                <h2 className="text-sm font-bold text-neutral-900">
+                  直近14日間の学習量と平均正答率
+                </h2>
+                {selectedClassKey !== 'ALL' && (
+                  <span className="rounded-full bg-teal-50 px-2 py-0.5 text-[10px] font-bold text-teal-800">
+                    {selectedClassKey}
+                  </span>
+                )}
+              </div>
+              <p className="mt-0.5 text-[11px] text-neutral-400">
+                棒グラフ＝1日あたりの提出回数 ／ 折れ線＝その日の平均正答率（%）
+              </p>
+            </div>
+            <div className="flex items-center gap-3 text-[11px] text-neutral-500">
+              <span className="inline-flex items-center gap-1">
+                <span className="h-2.5 w-2.5 rounded-xs bg-teal-200" />
+                提出数
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="h-2 w-2 rounded-full bg-teal-700" />
+                正答率
+              </span>
+            </div>
+          </div>
+
+          <div className="w-full overflow-x-auto">
+            <svg
+              viewBox={`0 0 ${chartW} ${chartH}`}
+              className="h-auto w-full min-w-[420px]"
+              role="img"
+              aria-label="直近14日間の学習量と平均正答率"
+            >
+              {/* Grid lines for % */}
+              {[0, 50, 90, 100].map((pct) => {
+                const y = padT + plotH - (pct / 100) * plotH;
+                const isPass = pct === 90;
+                return (
+                  <g key={pct}>
+                    <line
+                      x1={padL}
+                      y1={y}
+                      x2={chartW - padR}
+                      y2={y}
+                      stroke={isPass ? '#fda4af' : '#f1f5f9'}
+                      strokeWidth={isPass ? '1.2' : '1'}
+                      strokeDasharray={isPass ? '4 3' : undefined}
+                    />
+                    <text
+                      x={chartW - padR + 5}
+                      y={y + 3}
+                      fontSize="9.5"
+                      fill={isPass ? '#e11d48' : '#94a3b8'}
+                      fontFamily="monospace"
+                    >
+                      {pct}%
+                    </text>
+                  </g>
+                );
+              })}
+
+              {/* Bars */}
+              {dayPoints.map((p, idx) => {
+                const isHov = hoveredDayIdx === idx;
+                return (
+                  <g
+                    key={p.dateKey}
+                    className="cursor-pointer"
+                    onMouseEnter={() => setHoveredDayIdx(idx)}
+                    onMouseLeave={() => setHoveredDayIdx(null)}
+                    onClick={() => setHoveredDayIdx((prev) => (prev === idx ? null : idx))}
+                  >
+                    <rect
+                      x={p.barX}
+                      y={padT}
+                      width={p.barW}
+                      height={plotH}
+                      fill={isHov ? '#f0fdfa' : 'transparent'}
+                      rx="4"
+                    />
+                    {p.count > 0 && (
+                      <rect
+                        x={p.barX}
+                        y={p.barY}
+                        width={p.barW}
+                        height={Math.max(3, p.barH)}
+                        fill={isHov ? '#14b8a6' : '#99f6e4'}
+                        rx="4"
+                      />
+                    )}
+                    {(idx % 2 === 1 || idx === dayPoints.length - 1) && (
+                      <text
+                        x={p.cx}
+                        y={chartH - 8}
+                        textAnchor="middle"
+                        fontSize="9.5"
+                        fill="#64748b"
+                        fontFamily="monospace"
+                      >
+                        {p.label}
+                      </text>
+                    )}
+                  </g>
+                );
+              })}
+
+              {/* Accuracy Line */}
+              {accLinePoints.includes(' ') && (
+                <polyline
+                  fill="none"
+                  stroke="#0f766e"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  points={accLinePoints}
+                  className="pointer-events-none"
+                />
+              )}
+
+              {/* Accuracy Dots */}
+              {dayPoints.map(
+                (p, idx) =>
+                  p.accY !== null && (
+                    <circle
+                      key={`dot-${p.dateKey}`}
+                      cx={p.cx}
+                      cy={p.accY}
+                      r={hoveredDayIdx === idx ? 5 : 3.5}
+                      fill="#0f766e"
+                      stroke="#ffffff"
+                      strokeWidth="1.5"
+                      className="pointer-events-none"
+                    />
+                  )
+              )}
+            </svg>
+          </div>
+
+          <div className="mt-2 flex min-h-[30px] items-center justify-between rounded-xl bg-slate-50 px-3 py-1.5 text-[11px] text-slate-600">
+            {hoveredDay ? (
+              <>
+                <span className="font-bold text-slate-900">{hoveredDay.label}</span>
+                <span>
+                  提出 <strong>{hoveredDay.count}回</strong>（合格 {hoveredDay.passed}回）・平均正答率{' '}
+                  <strong className="text-teal-800">
+                    {hoveredDay.avgAcc !== null ? `${hoveredDay.avgAcc}%` : '—'}
+                  </strong>
+                </span>
+              </>
+            ) : (
+              <span className="text-slate-400">
+                棒グラフにカーソルを合わせると日別の提出数と平均正答率を確認できます
+              </span>
+            )}
+          </div>
+        </section>
+
+        {/* Right: Compact Recent Activity Widget */}
+        <section className="flex flex-col rounded-2xl border border-neutral-200/90 bg-white shadow-2xs lg:col-span-4">
+          <div className="flex items-center justify-between gap-2 border-b border-neutral-100 px-4 py-3">
+            <div className="flex items-center gap-1.5">
+              <Activity className="h-4 w-4 text-teal-700" />
+              <h2 className="text-xs font-bold text-neutral-900">直近の動き</h2>
+              <span className="rounded-full bg-neutral-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-neutral-600">
+                {recentActivities.length}
+              </span>
+            </div>
+            <div className="flex rounded-lg bg-neutral-100 p-0.5 text-[10px] font-bold">
+              <button
+                type="button"
+                onClick={() => setActivityFilter('all')}
+                className={`rounded-md px-2 py-0.5 transition ${
+                  activityFilter === 'all'
+                    ? 'bg-white text-neutral-900 shadow-2xs'
+                    : 'text-neutral-500'
+                }`}
+              >
+                すべて
+              </button>
+              <button
+                type="button"
+                onClick={() => setActivityFilter('passed')}
+                className={`rounded-md px-2 py-0.5 transition ${
+                  activityFilter === 'passed'
+                    ? 'bg-emerald-700 text-white shadow-2xs'
+                    : 'text-neutral-500'
+                }`}
+              >
+                合格
+              </button>
+            </div>
+          </div>
+
+          <div className="max-h-[268px] flex-1 divide-y divide-neutral-100 overflow-y-auto">
+            {compactActivities.length === 0 ? (
+              <p className="px-4 py-10 text-center text-xs text-neutral-400">
+                まだ提出記録がありません。
+              </p>
+            ) : (
+              compactActivities.map((act) => (
+                <button
+                  key={act.id}
+                  type="button"
+                  onClick={() => onSelectStudent(act.studentId)}
+                  className="flex w-full items-start gap-2.5 px-3.5 py-2.5 text-left transition hover:bg-teal-50/40"
+                >
+                  {act.passed ? (
+                    <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                  ) : (
+                    <RotateCcw className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-500" />
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span className="truncate text-xs font-bold text-neutral-900">
+                        {act.studentName}
+                      </span>
+                      <span className="shrink-0 font-mono text-[10px] text-neutral-400">
+                        {formatRelativeTime(act.timestamp)}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 truncate text-[11px] text-neutral-600">
+                      <span className="font-mono font-bold text-teal-800">
+                        STEP {act.stepNumber}
+                      </span>{' '}
+                      {act.passed ? 'を合格' : 'に再挑戦'}
+                      <span
+                        className={`ml-1.5 font-mono font-bold ${
+                          act.passed ? 'text-emerald-700' : 'text-amber-700'
+                        }`}
+                      >
+                        {act.accuracyPercent}%
+                      </span>
+                      <span className="ml-1 text-[10px] text-neutral-400">
+                        ({act.stepTitle})
+                      </span>
+                    </p>
+                  </div>
+                </button>
+              ))
+            )}
+          </div>
+        </section>
+      </div>
+
+      {/* Row 3: Priority Support (At-Risk Students) + Class Weakest Steps */}
+      <div className="grid gap-5 lg:grid-cols-2">
+        {/* Left: Students Needing Support */}
+        <section className="rounded-2xl border border-neutral-200/90 bg-white p-5 shadow-2xs">
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-bold text-neutral-900">
+                要フォロー・個別確認おすすめ生徒
+              </h2>
+              <p className="mt-0.5 text-[11px] text-neutral-400">
+                連続不合格・低正答率・未学習の生徒を自動で上位表示（クリックで個別グラフへ）
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onOpenRoster}
+              className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-neutral-200 px-2.5 py-1 text-[11px] font-semibold text-neutral-600 hover:bg-neutral-50"
+            >
+              <Users className="h-3.5 w-3.5" />
+              <span>全員の名簿</span>
+            </button>
+          </div>
+
+          {overview.atRiskList.length === 0 ? (
+            <div className="rounded-xl bg-emerald-50/60 py-8 text-center text-xs font-semibold text-emerald-800">
+              現在つまずきアラートが出ている生徒はいません。順調に進んでいます！
+            </div>
+          ) : (
+            <div className="max-h-72 divide-y divide-neutral-100 overflow-y-auto pr-1">
+              {overview.atRiskList.slice(0, 8).map((item) => (
+                <button
+                  key={item.student.id}
+                  type="button"
+                  onClick={() => onSelectStudent(item.student.id)}
+                  className="group flex w-full items-center justify-between gap-3 py-2.5 text-left transition hover:bg-neutral-50/80"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-xs font-bold text-neutral-900">
+                        {item.student.name}
+                      </span>
+                      <span className="text-[11px] text-neutral-400">
+                        {item.student.classLabel}
+                      </span>
+                      <span className="rounded bg-neutral-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-teal-800">
+                        STEP {item.currentStepNum}
+                      </span>
+                    </div>
+                    <div className="mt-1 flex flex-wrap gap-1">
+                      {item.reasons.map((r) => (
+                        <span
+                          key={r}
+                          className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
+                            item.severity >= 30
+                              ? 'bg-rose-50 text-rose-700'
+                              : item.severity >= 15
+                              ? 'bg-amber-50 text-amber-800'
+                              : 'bg-neutral-100 text-neutral-600'
+                          }`}
+                        >
+                          {r}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                  <ArrowUpRight className="h-4 w-4 shrink-0 text-neutral-300 transition group-hover:text-teal-700" />
+                </button>
+              ))}
+            </div>
+          )}
+        </section>
+
+        {/* Right: Weakest Steps Across Class */}
+        <section className="rounded-2xl border border-neutral-200/90 bg-white p-5 shadow-2xs">
+          <div className="mb-3">
+            <h2 className="text-sm font-bold text-neutral-900">
+              つまずきが多い単元（授業フォロー推奨）
+            </h2>
+            <p className="mt-0.5 text-[11px] text-neutral-400">
+              不合格・再挑戦が多く発生しているステップを平均正答率とともに集計
+            </p>
+          </div>
+
+          {overview.weakSteps.length === 0 ? (
+            <div className="rounded-xl bg-neutral-50 py-8 text-center text-xs text-neutral-400">
+              まだつまずきが集中している単元データはありません。
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {overview.weakSteps.map((ws) => {
+                const barColor =
+                  ws.avgAcc >= 85
+                    ? 'bg-amber-400'
+                    : ws.avgAcc >= 70
+                    ? 'bg-orange-400'
+                    : 'bg-rose-500';
+                return (
+                  <div key={ws.stepId} className="space-y-1 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex min-w-0 items-center gap-1.5">
+                        <span className="shrink-0 rounded bg-neutral-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-neutral-700">
+                          STEP {ws.summary.index + 1}
+                        </span>
+                        <span className="truncate font-semibold text-neutral-800">
+                          {ws.summary.stage}・{ws.summary.title}
+                        </span>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-2 font-mono text-[11px]">
+                        <span className="text-rose-700 font-bold">
+                          不合格 {ws.fails}回（{ws.failStudentCount}名）
+                        </span>
+                        <span className="font-bold text-neutral-700">平均 {ws.avgAcc}%</span>
+                      </div>
+                    </div>
+                    <div className="h-2 w-full overflow-hidden rounded-full bg-neutral-100">
+                      <div
+                        className={`h-full rounded-full ${barColor}`}
+                        style={{ width: `${Math.max(5, ws.avgAcc)}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      </div>
+    </div>
+  );
+}
