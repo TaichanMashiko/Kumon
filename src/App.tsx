@@ -5,6 +5,7 @@ import { Navbar } from './components/Navbar';
 import { RoleSetupView, type RoleSetupPayload } from './components/RoleSetupView';
 import { StudentDashboard } from './components/StudentDashboard';
 import { StudentProfileModal } from './components/StudentProfileModal';
+import { StudyGoalModal } from './components/StudyGoalModal';
 import { TeacherDashboard } from './components/TeacherDashboard';
 import { isHalfWidthKatakanaName, toHalfWidthKatakana } from './lib/kanaUtils';
 import {
@@ -71,6 +72,8 @@ export default function App() {
   );
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [profileEditOpen, setProfileEditOpen] = useState(false);
+  const [studentGoalModalOpen, setStudentGoalModalOpen] = useState(false);
+  const [studentSelectedViewStepId, setStudentSelectedViewStepId] = useState<string | null>(null);
   const [googleDisplayName, setGoogleDisplayName] = useState<string>('');
   const [teacherOpenFeedbackCount, setTeacherOpenFeedbackCount] = useState<number>(0);
   const [teacherNotificationsOpen, setTeacherNotificationsOpen] = useState<boolean>(false);
@@ -263,6 +266,12 @@ export default function App() {
         onOpenProfileEdit={
           user.role === 'student' ? () => setProfileEditOpen(true) : undefined
         }
+        studentProgress={currentStudentProgress}
+        studentSelectedViewStepId={studentSelectedViewStepId}
+        onStudentSelectViewStepId={setStudentSelectedViewStepId}
+        onOpenStudentGoalModal={
+          user.role === 'student' ? () => setStudentGoalModalOpen(true) : undefined
+        }
         teacherNotificationCount={teacherOpenFeedbackCount}
         teacherNotificationActive={teacherNotificationsOpen}
         onToggleTeacherNotifications={
@@ -272,6 +281,25 @@ export default function App() {
         }
         onLogout={handleLogout}
       />
+
+      {studentGoalModalOpen && user.role === 'student' && currentStudentProgress && (
+        <StudyGoalModal
+          studentName={user.name}
+          progress={currentStudentProgress}
+          editorRole="student"
+          onSave={(goal) => {
+            setProgressStore((prev) => {
+              const base = prev[user.id]
+                ? prev
+                : { ...prev, [user.id]: currentStudentProgress };
+              const next = updateStudentStudyGoal(base, user.id, goal);
+              persistIfFirebase(next[user.id]);
+              return next;
+            });
+          }}
+          onClose={() => setStudentGoalModalOpen(false)}
+        />
+      )}
 
       {profileEditOpen && user.role === 'student' && (
         <StudentProfileModal
@@ -297,6 +325,8 @@ export default function App() {
         <StudentDashboard
           user={user}
           progress={currentStudentProgress}
+          selectedViewStepId={studentSelectedViewStepId}
+          onSelectViewStepId={setStudentSelectedViewStepId}
           onRateClarity={(stepId, score) => {
             setProgressStore((prev) => {
               const base = prev[user.id]
@@ -366,16 +396,6 @@ export default function App() {
                 ? prev
                 : { ...prev, [user.id]: currentStudentProgress };
               const next = setActiveVariantForStep(base, user.id, stepId, variantNumber);
-              persistIfFirebase(next[user.id]);
-              return next;
-            });
-          }}
-          onUpdateStudyGoal={(goal) => {
-            setProgressStore((prev) => {
-              const base = prev[user.id]
-                ? prev
-                : { ...prev, [user.id]: currentStudentProgress };
-              const next = updateStudentStudyGoal(base, user.id, goal);
               persistIfFirebase(next[user.id]);
               return next;
             });

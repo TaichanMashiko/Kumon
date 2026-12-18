@@ -1,6 +1,6 @@
-import { useState } from 'react';
-import { Award, Flame, Lock, Sparkles, Trophy, X, Zap } from 'lucide-react';
-import { ALL_MICRO_STEPS, getStepSummary } from '../lib/contentLoader';
+import { useEffect, useState } from 'react';
+import { Award, ChevronDown, ChevronUp, Flame, Lock, Sparkles, Trophy, X, Zap } from 'lucide-react';
+import { getStepSummary } from '../lib/contentLoader';
 import {
   computeStepPortrait,
   computeStudentRank,
@@ -12,6 +12,8 @@ import { RankEmblemSvg } from './RankEmblemSvg';
 import { StepPortraitSvg } from './StepPortraitSvg';
 
 export { computeStudentRank, computeStepPortrait, RANK_TIERS, STEP_PORTRAIT_BORDERS };
+
+const STATUS_COLLAPSED_STORAGE_KEY = 'mathstep_student_status_collapsed_v1';
 
 interface StudentAvatarCardProps {
   studentName: string;
@@ -27,18 +29,33 @@ function getStartOfThisWeekMs(): number {
   return monday.getTime();
 }
 
+function loadCollapsedPreference(): boolean {
+  try {
+    return localStorage.getItem(STATUS_COLLAPSED_STORAGE_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
 /**
- * OW風STEPポートレート枠（解いたステップ数＆★1〜5）の中に
- * 20段階Apex/LoL風ランクアイコン（全ステップ達成率%）を収めた統合ヒーローカード
- * ※未解放の将来アイコン・ポートレート枠は一切ネタバレしない仕様
+ * 格納・表示トグル付き（状態永続化）の生徒ステータスヒーローカード
+ * 情報量を極限まで絞り、ランク・達成率%・次ランクまでの残ステップ・今週＆全体スタッツのみを明快に表示
  */
 export function StudentAvatarCard({ studentName, progress }: StudentAvatarCardProps) {
+  const [isCollapsed, setIsCollapsed] = useState<boolean>(() => loadCollapsedPreference());
   const [showCollectionModal, setShowCollectionModal] = useState(false);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STATUS_COLLAPSED_STORAGE_KEY, String(isCollapsed));
+    } catch {
+      // Ignore storage errors
+    }
+  }, [isCollapsed]);
 
   const attemptsCount = progress.approvals.length;
   const clearedCount = progress.completedStepIds.length;
   const solvedCount = progress.totalSolvedProblems;
-  const totalSteps = ALL_MICRO_STEPS.length;
 
   // 今週（月曜0:00〜）の解答問題数・進んだステップ数
   const weekStartMs = getStartOfThisWeekMs();
@@ -64,103 +81,157 @@ export function StudentAvatarCard({ studentName, progress }: StudentAvatarCardPr
 
   return (
     <>
-      <section
-        aria-label="ランクエンブレム・STEPポートレート・学習スタッツ"
-        className={`relative mb-5 overflow-hidden rounded-2xl border-2 px-4 py-4 transition-all sm:px-5 ${tier.cardClass}`}
-      >
-        {/* Ambient Aura Orbs */}
-        <div
-          className={`pointer-events-none absolute -top-12 -right-10 h-44 w-44 rounded-full blur-3xl ${tier.auraClass} ms-aura`}
-        />
-        <div
-          className={`pointer-events-none absolute -bottom-14 -left-10 h-40 w-40 rounded-full blur-3xl ${tier.auraClass} ms-aura`}
-        />
+      {isCollapsed ? (
+        /* 格納時：1行の超スリムバー（次画面へ進んでもこの状態を維持） */
+        <section
+          aria-label="ステータスバー（格納中）"
+          className={`mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-3.5 py-2 transition-all ${tier.cardClass}`}
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            <span
+              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-black ${tier.badgeClass}`}
+            >
+              <Sparkles className="h-3 w-3" />
+              Rank {tier.rank}・{tier.nameJa}
+            </span>
+            <span
+              className={`rounded-full px-2 py-0.5 font-mono text-[11px] font-bold ${
+                tier.isDarkTheme ? 'bg-white/15 text-amber-200' : 'bg-slate-900/8 text-slate-700'
+              }`}
+            >
+              全制覇 {completionPct.toFixed(1)}%
+            </span>
+            <span
+              className={`hidden font-mono text-[11px] font-bold sm:inline ${
+                tier.isDarkTheme ? 'text-white/80' : 'text-slate-600'
+              }`}
+            >
+              今週 {weeklySolvedProblems}問（+{weeklyClearedCount}S）
+            </span>
+            {progress.streakCount >= 2 && (
+              <span className="inline-flex items-center gap-0.5 rounded-full bg-gradient-to-r from-orange-500 to-rose-500 px-2 py-0.5 text-[10px] font-black text-white">
+                <Flame className="h-3 w-3" />
+                {progress.streakCount}連続
+              </span>
+            )}
+          </div>
 
-        <div className="relative z-10 flex flex-col gap-4 sm:flex-row sm:items-center">
-          {/* LEFT: Unified Overwatch-Style STEP Portrait Framing the 20-Tier Rank Icon */}
-          <div className="flex flex-col items-center justify-center sm:shrink-0">
-            <div className="relative">
-              <div
-                className={`pointer-events-none absolute inset-2 rounded-full blur-xl ${tier.auraClass} ms-aura`}
-              />
-              <StepPortraitSvg
-                rank={tier.rank}
-                solvedSteps={clearedCount}
-                className="h-28 w-28 sm:h-32 sm:w-32"
-              />
-            </div>
-            <div className="mt-0.5 flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setIsCollapsed(false)}
+            className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+              tier.isDarkTheme
+                ? 'border border-white/25 bg-white/10 text-white hover:bg-white/20'
+                : 'border border-slate-300/80 bg-white/90 text-slate-700 hover:bg-white'
+            }`}
+            aria-expanded={false}
+          >
+            <span>ステータス表示</span>
+            <ChevronDown className="h-3.5 w-3.5" />
+          </button>
+        </section>
+      ) : (
+        /* 展開時：整理されたスッキリ高視認性ステータスカード */
+        <section
+          aria-label="ランク・ステータス"
+          className={`relative mb-5 overflow-hidden rounded-2xl border-2 px-4 py-4 transition-all sm:px-5 ${tier.cardClass}`}
+        >
+          {/* Ambient Aura Orbs */}
+          <div
+            className={`pointer-events-none absolute -top-12 -right-10 h-44 w-44 rounded-full blur-3xl ${tier.auraClass} ms-aura`}
+          />
+          <div
+            className={`pointer-events-none absolute -bottom-14 -left-10 h-40 w-40 rounded-full blur-3xl ${tier.auraClass} ms-aura`}
+          />
+
+          <div className="relative z-10 flex flex-col gap-4 sm:flex-row sm:items-center">
+            {/* LEFT: Unified Overwatch-Style STEP Portrait Framing the 20-Tier Rank Icon */}
+            <div className="flex flex-col items-center justify-center sm:shrink-0">
+              <div className="relative">
+                <div
+                  className={`pointer-events-none absolute inset-2 rounded-full blur-xl ${tier.auraClass} ms-aura`}
+                />
+                <StepPortraitSvg
+                  rank={tier.rank}
+                  solvedSteps={clearedCount}
+                  className="h-26 w-26 sm:h-28 sm:w-28"
+                />
+              </div>
               <span
-                className={`rounded-full px-2 py-0.5 text-[10px] font-black tracking-wide ${tier.rankPillClass}`}
+                className={`mt-1 rounded-full px-2.5 py-0.5 text-[10px] font-black tracking-wide ${tier.rankPillClass}`}
               >
                 RANK {tier.rank}
               </span>
-              <span
-                className={`text-[10px] font-extrabold ${
-                  tier.isDarkTheme ? 'text-amber-200/90' : 'text-slate-600'
-                }`}
-              >
-                {portraitInfo.border.nameJa}
-                {portraitInfo.stars > 0 ? ` ★${portraitInfo.stars}` : ''}
-              </span>
             </div>
-          </div>
 
-          {/* RIGHT: Identity, Percentage Rank Bar, and Big Dopamine Stats */}
-          <div className="min-w-0 flex-1">
-            {/* Top Header Row */}
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                <span
-                  className={`text-base font-black tracking-tight ${
-                    tier.isDarkTheme ? 'text-white' : 'text-slate-900'
-                  }`}
-                >
-                  {studentName}
-                </span>
-                <span
-                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-black tracking-wide ${tier.badgeClass}`}
-                >
-                  <Sparkles className="h-3.5 w-3.5" />
-                  {tier.nameJa}
-                </span>
-                <span
-                  className={`rounded-full px-2 py-0.5 font-mono text-[11px] font-black ${
-                    tier.isDarkTheme
-                      ? 'bg-white/15 text-amber-200'
-                      : 'bg-slate-900/8 text-slate-700'
-                  }`}
-                >
-                  全制覇 {completionPct.toFixed(1)}%
-                </span>
-              </div>
-
-              <div className="flex items-center gap-1.5">
-                {progress.streakCount >= 2 && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-orange-500 via-rose-500 to-amber-500 px-2.5 py-0.5 text-[11px] font-black text-white shadow-sm">
-                    <Flame className="h-3.5 w-3.5" />
-                    {progress.streakCount}連続!
+            {/* RIGHT: Clean Identity, Next-Rank Bar Only, and Big Dopamine Stats */}
+            <div className="min-w-0 flex-1">
+              {/* Top Header Row */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                  <span
+                    className={`text-base font-black tracking-tight ${
+                      tier.isDarkTheme ? 'text-white' : 'text-slate-900'
+                    }`}
+                  >
+                    {studentName}
                   </span>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setShowCollectionModal(true)}
-                  className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold transition ${
-                    tier.isDarkTheme
-                      ? 'border border-white/20 bg-white/10 text-white hover:bg-white/20'
-                      : 'border border-slate-300/80 bg-white/85 text-slate-700 hover:bg-white'
-                  }`}
-                  title="獲得済みのランク＆ポートレート履歴を見る"
-                >
-                  <Award className="h-3.5 w-3.5" />
-                  <span>獲得履歴</span>
-                </button>
-              </div>
-            </div>
+                  <span
+                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-black tracking-wide ${tier.badgeClass}`}
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                    {tier.nameJa}
+                  </span>
+                  <span
+                    className={`rounded-full px-2 py-0.5 font-mono text-[11px] font-black ${
+                      tier.isDarkTheme
+                        ? 'bg-white/15 text-amber-200'
+                        : 'bg-slate-900/8 text-slate-700'
+                    }`}
+                  >
+                    全制覇 {completionPct.toFixed(1)}%
+                  </span>
+                </div>
 
-            {/* Shimmering Next-Rank Gauge (No spoiler of next rank name/icon!) */}
-            <div className="mt-2.5 space-y-1">
-              <div className="flex items-center gap-3">
+                <div className="flex items-center gap-1.5">
+                  {progress.streakCount >= 2 && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-orange-500 via-rose-500 to-amber-500 px-2.5 py-0.5 text-[11px] font-black text-white shadow-sm">
+                      <Flame className="h-3.5 w-3.5" />
+                      {progress.streakCount}連続!
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setShowCollectionModal(true)}
+                    className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold transition ${
+                      tier.isDarkTheme
+                        ? 'border border-white/20 bg-white/10 text-white hover:bg-white/20'
+                        : 'border border-slate-300/80 bg-white/85 text-slate-700 hover:bg-white'
+                    }`}
+                    title="獲得済みのランク履歴を見る"
+                  >
+                    <Award className="h-3.5 w-3.5" />
+                    <span>獲得履歴</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsCollapsed(true)}
+                    className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold transition ${
+                      tier.isDarkTheme
+                        ? 'border border-white/20 bg-white/10 text-white hover:bg-white/20'
+                        : 'border border-slate-300/80 bg-white/85 text-slate-700 hover:bg-white'
+                    }`}
+                    title="ステータスを格納して問題を広く表示"
+                    aria-expanded={true}
+                  >
+                    <span>格納</span>
+                    <ChevronUp className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Next-Rank Progress Gauge Only (No cluttered subtitle or portrait-next text!) */}
+              <div className="mt-2.5 flex items-center gap-3">
                 <div
                   className={`relative h-3.5 flex-1 overflow-hidden rounded-full ring-1 ${
                     tier.isDarkTheme
@@ -183,101 +254,84 @@ export function StudentAvatarCard({ studentName, progress }: StudentAvatarCardPr
                     : '全ステップ制覇・最高ランク到達!!'}
                 </span>
               </div>
-              <div
-                className={`flex flex-wrap items-center justify-between gap-2 text-[10px] font-semibold ${
-                  tier.isDarkTheme ? 'text-white/65' : 'text-slate-500'
-                }`}
-              >
-                <span>
-                  {tier.subtitle}（全{totalSteps}ステップ中 {clearedCount}ステップ完了）
-                </span>
-                <span>
-                  ポートレート進化：
-                  {portraitInfo.stepsToNextMilestone > 0
-                    ? portraitInfo.nextMilestoneLabel.startsWith('★')
-                      ? `次の ${portraitInfo.nextMilestoneLabel} まであと ${portraitInfo.stepsToNextMilestone} STEP`
-                      : `次の新フレーム昇格まであと ${portraitInfo.stepsToNextMilestone} STEP`
-                    : '最高枠 MAX!!'}
-                </span>
-              </div>
-            </div>
 
-            {/* HIGH-IMPACT STATS: 今週 vs 全体（累計） */}
-            <div className="mt-2.5 grid gap-2.5 sm:grid-cols-2">
-              <div
-                className={`flex items-center justify-between gap-3 rounded-xl border px-3.5 py-2 ${tier.statBoxClass}`}
-              >
-                <div className="flex items-center gap-2">
-                  <span
-                    className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-black tracking-wide shadow-xs ${tier.weekChipClass}`}
-                  >
-                    <Zap className="h-3 w-3" />
-                    今週
-                  </span>
-                  <div className="leading-tight">
-                    <div className="text-[10px] font-bold opacity-75">解いた問題</div>
-                    <div className="flex items-baseline gap-0.5">
-                      <span
-                        className={`text-2xl font-black tabular-nums leading-none ${tier.accentNumClass}`}
-                      >
-                        {weeklySolvedProblems.toLocaleString()}
+              {/* HIGH-IMPACT STATS: 今週 vs 全体（累計） */}
+              <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
+                <div
+                  className={`flex items-center justify-between gap-3 rounded-xl border px-3.5 py-2 ${tier.statBoxClass}`}
+                >
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-black tracking-wide shadow-xs ${tier.weekChipClass}`}
+                    >
+                      <Zap className="h-3 w-3" />
+                      今週
+                    </span>
+                    <div className="leading-tight">
+                      <div className="text-[10px] font-bold opacity-75">解いた問題</div>
+                      <div className="flex items-baseline gap-0.5">
+                        <span
+                          className={`text-2xl font-black tabular-nums leading-none ${tier.accentNumClass}`}
+                        >
+                          {weeklySolvedProblems.toLocaleString()}
+                        </span>
+                        <span className="text-xs font-bold">問</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="border-l border-current/15 pl-3 text-right leading-tight">
+                    <div className="text-[10px] font-bold opacity-75">進んだステップ</div>
+                    <div className="flex items-baseline justify-end gap-0.5">
+                      <span className="text-xl font-black tabular-nums leading-none">
+                        +{weeklyClearedCount}
                       </span>
-                      <span className="text-xs font-bold">問</span>
+                      <span className="text-[11px] font-bold">STEP</span>
                     </div>
                   </div>
                 </div>
 
-                <div className="border-l border-current/15 pl-3 text-right leading-tight">
-                  <div className="text-[10px] font-bold opacity-75">進んだステップ</div>
-                  <div className="flex items-baseline justify-end gap-0.5">
-                    <span className="text-xl font-black tabular-nums leading-none">
-                      +{weeklyClearedCount}
+                <div
+                  className={`flex items-center justify-between gap-3 rounded-xl border px-3.5 py-2 ${tier.statBoxClass}`}
+                >
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-black tracking-wide shadow-xs ${tier.totalChipClass}`}
+                    >
+                      <Trophy className="h-3 w-3" />
+                      全体
                     </span>
-                    <span className="text-[11px] font-bold">STEP</span>
-                  </div>
-                </div>
-              </div>
-
-              <div
-                className={`flex items-center justify-between gap-3 rounded-xl border px-3.5 py-2 ${tier.statBoxClass}`}
-              >
-                <div className="flex items-center gap-2">
-                  <span
-                    className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-black tracking-wide shadow-xs ${tier.totalChipClass}`}
-                  >
-                    <Trophy className="h-3 w-3" />
-                    全体
-                  </span>
-                  <div className="leading-tight">
-                    <div className="text-[10px] font-bold opacity-75">累計解答数</div>
-                    <div className="flex items-baseline gap-0.5">
-                      <span
-                        className={`text-2xl font-black tabular-nums leading-none ${tier.accentNumClass}`}
-                      >
-                        {solvedCount.toLocaleString()}
-                      </span>
-                      <span className="text-xs font-bold">問</span>
+                    <div className="leading-tight">
+                      <div className="text-[10px] font-bold opacity-75">累計解答数</div>
+                      <div className="flex items-baseline gap-0.5">
+                        <span
+                          className={`text-2xl font-black tabular-nums leading-none ${tier.accentNumClass}`}
+                        >
+                          {solvedCount.toLocaleString()}
+                        </span>
+                        <span className="text-xs font-bold">問</span>
+                      </div>
                     </div>
                   </div>
-                </div>
 
-                <div className="border-l border-current/15 pl-3 text-right leading-tight">
-                  <div className="text-[10px] font-bold opacity-75">完全クリア</div>
-                  <div className="flex items-baseline justify-end gap-0.5">
-                    <span className="text-xl font-black tabular-nums leading-none">
-                      {clearedCount}
-                    </span>
-                    <span className="text-[11px] font-bold">STEP</span>
-                  </div>
-                  <div className="mt-0.5 text-[10px] font-semibold opacity-70">
-                    挑戦 {attemptsCount} 回
+                  <div className="border-l border-current/15 pl-3 text-right leading-tight">
+                    <div className="text-[10px] font-bold opacity-75">完全クリア</div>
+                    <div className="flex items-baseline justify-end gap-0.5">
+                      <span className="text-xl font-black tabular-nums leading-none">
+                        {clearedCount}
+                      </span>
+                      <span className="text-[11px] font-bold">STEP</span>
+                    </div>
+                    <div className="mt-0.5 text-[10px] font-semibold opacity-70">
+                      挑戦 {attemptsCount} 回
+                    </div>
                   </div>
                 </div>
               </div>
             </div>
           </div>
-        </div>
-      </section>
+        </section>
+      )}
 
       {/* ネタバレ厳禁！獲得済みのみ表示し、未解放は「🔒 ???」で秘密にするコレクションモーダル */}
       {showCollectionModal && (
@@ -295,7 +349,7 @@ export function StudentAvatarCard({ studentName, progress }: StudentAvatarCardPr
             <div className="flex items-center justify-between border-b border-slate-800 px-5 py-3.5">
               <div>
                 <h2 className="text-base font-black tracking-tight text-white">
-                  獲得済みランク＆ポートレート履歴
+                  獲得済みコレクション
                 </h2>
                 <p className="text-[11px] text-slate-400">
                   解放済み：{tier.rank} / {RANK_TIERS.length} ランク ・ 未解放のアイコンは到達してからのお楽しみ！
@@ -312,7 +366,6 @@ export function StudentAvatarCard({ studentName, progress }: StudentAvatarCardPr
             </div>
 
             <div className="flex-1 space-y-6 overflow-y-auto p-5">
-              {/* Unlocked Ranks Only; Future Ranks Strictly Hidden as ??? */}
               <div>
                 <h3 className="mb-3 text-xs font-extrabold tracking-wider text-amber-300 uppercase">
                   RANK EMBLEMS（解放済み {tier.rank} / 20）
@@ -362,10 +415,9 @@ export function StudentAvatarCard({ studentName, progress }: StudentAvatarCardPr
                 </div>
               </div>
 
-              {/* Unlocked Portrait Borders Only; Future Borders Strictly Hidden */}
               <div>
                 <h3 className="mb-3 text-xs font-extrabold tracking-wider text-cyan-300 uppercase">
-                  STEP PORTRAIT BORDERS（解放済み {currentBorderIdx + 1} / {STEP_PORTRAIT_BORDERS.length}）
+                  STEP PORTRAIT FRAMES（解放済み {currentBorderIdx + 1} / {STEP_PORTRAIT_BORDERS.length}）
                 </h3>
                 <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
                   {STEP_PORTRAIT_BORDERS.map((pb, idx) => {
@@ -380,7 +432,7 @@ export function StudentAvatarCard({ studentName, progress }: StudentAvatarCardPr
                           <div className="flex h-14 w-14 items-center justify-center rounded-full border border-dashed border-slate-700 bg-slate-950/80 text-slate-600">
                             <Lock className="h-5 w-5" />
                           </div>
-                          <div className="mt-1.5 text-xs font-black text-slate-600">??? 枠</div>
+                          <div className="mt-1.5 text-xs font-black text-slate-600">???</div>
                           <div className="font-mono text-[10px] text-slate-500">
                             {pb.minSteps} STEP〜
                           </div>
@@ -407,8 +459,7 @@ export function StudentAvatarCard({ studentName, progress }: StudentAvatarCardPr
                           solvedSteps={previewSteps}
                           className="h-18 w-18"
                         />
-                        <div className="mt-1 text-xs font-black text-white">{pb.nameJa}</div>
-                        <div className="font-mono text-[10px] text-slate-400">
+                        <div className="mt-1 font-mono text-[10px] font-bold text-slate-300">
                           {pb.minSteps} STEP〜
                         </div>
                       </div>

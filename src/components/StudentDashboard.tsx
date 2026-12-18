@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
+  ArrowRight,
   BookOpen,
   Check,
   CheckCircle2,
@@ -12,6 +13,7 @@ import {
   PenLine,
   Plus,
   Sparkles,
+  X,
 } from 'lucide-react';
 import {
   ALL_MICRO_STEPS,
@@ -19,7 +21,6 @@ import {
   getStepDocument,
   getWorksheetData,
   MICRO_STEPS_BY_ID,
-  MICRO_STEPS_BY_STAGE,
   resolveStepId,
   STAGE_GROUPS,
   type StageGroup,
@@ -27,7 +28,6 @@ import {
 import { getOrGenerateVariantSet } from '../lib/variantStore';
 import type {
   StudentProgress,
-  StudyGoal,
   UserAccount,
   VariantProblemSet,
 } from '../types/curriculum';
@@ -38,13 +38,14 @@ import {
   computeStepPortrait,
   computeStudentRankBySteps,
 } from '../lib/rankSystem';
+import { StepPortraitSvg } from './StepPortraitSvg';
 import { computeStudentRank, StudentAvatarCard } from './StudentAvatarCard';
-import { StudentGoalCard } from './StudentGoalCard';
-import { StudyGoalModal } from './StudyGoalModal';
 
 interface StudentDashboardProps {
   user: UserAccount;
   progress: StudentProgress;
+  selectedViewStepId?: string | null;
+  onSelectViewStepId?: (stepId: string | null) => void;
   onRateClarity: (stepId: string, score: 1 | 2 | 3 | 4 | 5) => void;
   onAddConfusionNote: (stepId: string, note: string) => void;
   onSelfGradeSubmit: (
@@ -60,7 +61,6 @@ interface StudentDashboardProps {
     studentReason: string
   ) => void;
   onSelectVariantNumber: (stepId: string, variantNumber: number) => void;
-  onUpdateStudyGoal: (goal: StudyGoal | null) => void;
   onVariantPoolChanged?: () => void;
 }
 
@@ -89,11 +89,12 @@ function splitProblemTag(prompt: string): {
 export function StudentDashboard({
   user,
   progress,
+  selectedViewStepId: controlledViewStepId,
+  onSelectViewStepId,
   onRateClarity,
   onAddConfusionNote,
   onSelfGradeSubmit,
   onStartRemediation,
-  onUpdateStudyGoal,
   onVariantPoolChanged,
 }: StudentDashboardProps) {
   const assignedStepId = resolveStepId(progress.currentStepId);
@@ -112,8 +113,17 @@ export function StudentDashboard({
     return maxIdx;
   }, [assignedStepIndex, progress.completedStepIds]);
 
-  // 復習モード or 自由選択モードで一時的に表示中のステップID（null のときは割り当てレベル）
-  const [selectedViewStepId, setSelectedViewStepId] = useState<string | null>(null);
+  // 復習モード or 自由選択モードで一時的に表示中のステップID（親のNavbarと同期）
+  const [internalViewStepId, setInternalViewStepId] = useState<string | null>(null);
+  const selectedViewStepId =
+    controlledViewStepId !== undefined ? controlledViewStepId : internalViewStepId;
+  const setSelectedViewStepId = (next: string | null) => {
+    if (onSelectViewStepId) {
+      onSelectViewStepId(next);
+    } else {
+      setInternalViewStepId(next);
+    }
+  };
   const [reviewPickerOpen, setReviewPickerOpen] = useState(false);
 
   const isFreeSelectMode = Boolean(progress.freeSelectEnabled);
@@ -135,15 +145,6 @@ export function StudentDashboard({
   const activeStep = useMemo(() => getStepDocument(resolvedStepId, 0), [resolvedStepId]);
   const activeStepId = activeStep.frontmatter.id;
   const activeVariantNum = progress.activeVariantByStep[activeStepId] ?? 0;
-
-  // 自由選択・復習ピッカー用のステージ選択状態
-  const [pickerStage, setPickerStage] = useState<StageGroup>(
-    (activeStep.frontmatter.stage as StageGroup) || STAGE_GROUPS[0]
-  );
-
-  useEffect(() => {
-    setPickerStage((activeStep.frontmatter.stage as StageGroup) || STAGE_GROUPS[0]);
-  }, [activeStep.frontmatter.stage]);
 
   // 復習可能（到達済み・現在より前）のステップ一覧
   const reviewableSteps = useMemo(
@@ -245,12 +246,22 @@ export function StudentDashboard({
   const [showNoteForm, setShowNoteForm] = useState(false);
   const [noteInput, setNoteInput] = useState('');
   const [toast, setToast] = useState<string | null>(null);
-  const [goalModalOpen, setGoalModalOpen] = useState(false);
   const [celebration, setCelebration] = useState<{
     id: number;
     kind: 'pass' | 'rankup' | 'challenge';
     headline: string;
     subline: string;
+    evolution?: {
+      beforeRank: number;
+      beforeRankName: string;
+      beforeCleared: number;
+      beforeStars: number;
+      afterRank: number;
+      afterRankName: string;
+      afterCleared: number;
+      afterStars: number;
+      changes: string[];
+    };
   } | null>(null);
 
   // Load or generate shared variant set (PRIME steps load AI supplements from v0; other steps on v1+)
@@ -342,27 +353,60 @@ export function StudentDashboard({
 
     if (result.passed) {
       const celebId = Date.now();
+      const changes: string[] = [];
+      if (didRankUp) {
+        changes.push(
+          `Rank ${prevRankInfo.rank} ${prevRankInfo.tier.nameJa} → Rank ${nextRankInfo.rank} ${nextRankInfo.tier.nameJa}`
+        );
+      }
+      if (didPortraitBorderUp) {
+        changes.push(`ポートレート枠が新しく進化！`);
+      }
+      if (didPortraitStarUp) {
+        changes.push(`ポートレート ★${prevPortrait.stars} → ★${nextPortrait.stars}`);
+      }
+      const hasEvolution = didRankUp || didPortraitBorderUp || didPortraitStarUp;
+
       const headline = didRankUp
-        ? `RANK UP!! → ${nextRankInfo.tier.nameJa} (Rank ${nextRankInfo.rank})`
+        ? `RANK UP!! → ${nextRankInfo.tier.nameJa}`
         : didPortraitBorderUp
-        ? `PORTRAIT PROMOTED!! → ${nextPortrait.border.nameJa}`
+        ? 'PORTRAIT EVOLUTION!!'
         : didPortraitStarUp
-        ? `STAR UP!! → ${nextPortrait.border.nameJa} ★${nextPortrait.stars}`
+        ? `STAR UP!! ★${nextPortrait.stars}`
         : 'STEP CLEAR!!';
       const subline = didRankUp
-        ? `全ステップ達成率 ${nextRankInfo.completionPct.toFixed(1)}% 突破！新エンブレム解禁！`
+        ? `全制覇 ${nextRankInfo.completionPct.toFixed(1)}% 突破！新ランクアイコン解禁！`
         : didPortraitBorderUp || didPortraitStarUp
         ? `累計 ${nextClearedCount} STEP 到達！ポートレートが進化した！`
         : `正答率 ${accuracy}% で見事突破！次のステップへ！`;
+
       setCelebration({
         id: celebId,
-        kind: didRankUp || didPortraitBorderUp ? 'rankup' : 'pass',
+        kind: hasEvolution ? 'rankup' : 'pass',
         headline,
         subline,
+        ...(hasEvolution
+          ? {
+              evolution: {
+                beforeRank: prevRankInfo.rank,
+                beforeRankName: prevRankInfo.tier.nameJa,
+                beforeCleared: progress.completedStepIds.length,
+                beforeStars: prevPortrait.stars,
+                afterRank: nextRankInfo.rank,
+                afterRankName: nextRankInfo.tier.nameJa,
+                afterCleared: nextClearedCount,
+                afterStars: nextPortrait.stars,
+                changes,
+              },
+            }
+          : {}),
       });
-      setTimeout(() => {
-        setCelebration((cur) => (cur?.id === celebId ? null : cur));
-      }, 2800);
+      setTimeout(
+        () => {
+          setCelebration((cur) => (cur?.id === celebId ? null : cur));
+        },
+        hasEvolution ? 4600 : 2600
+      );
 
       setTransitionBanner({
         kind: 'pass',
@@ -448,99 +492,120 @@ export function StudentDashboard({
               );
             })}
 
-          <div className="flex justify-center pt-16">
-            <div
-              className={`ms-pop-toast inline-flex items-center gap-3 rounded-2xl border-2 px-6 py-3.5 shadow-2xl ${
-                celebration.kind === 'rankup'
-                  ? 'border-amber-300 bg-gradient-to-r from-amber-500 via-orange-500 to-fuchsia-600 text-white'
-                  : celebration.kind === 'pass'
-                    ? 'border-emerald-300 bg-gradient-to-r from-teal-600 via-emerald-500 to-cyan-500 text-white'
-                    : 'border-sky-300 bg-gradient-to-r from-slate-900 via-indigo-900 to-sky-900 text-white'
-              }`}
-            >
-              <Sparkles className="h-6 w-6 shrink-0 text-yellow-200" />
-              <div>
-                <div className="text-lg font-black tracking-wider">{celebration.headline}</div>
-                <div className="text-xs font-bold opacity-95">{celebration.subline}</div>
+          <div className="flex justify-center px-4 pt-14">
+            {celebration.evolution ? (
+              /* Before → After 進化ビジュアルカード（ステータス格納中でも変化が一目でわかる！） */
+              <div className="pointer-events-auto relative w-full max-w-md rounded-3xl border-2 border-amber-300 bg-gradient-to-br from-[#140c29] via-[#271246] to-[#1a1333] p-5 text-white shadow-[0_20px_60px_rgba(245,158,11,0.5)]">
+                <button
+                  type="button"
+                  onClick={() => setCelebration(null)}
+                  className="absolute top-3 right-3 rounded-full bg-white/10 p-1.5 text-white/75 transition hover:bg-white/20 hover:text-white"
+                  aria-label="閉じる"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+
+                <div className="text-center">
+                  <div className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-amber-300 via-yellow-200 to-orange-400 px-3 py-0.5 text-[11px] font-black text-slate-950">
+                    <Sparkles className="h-3.5 w-3.5" />
+                    EVOLUTION!!
+                  </div>
+                  <div className="mt-1.5 text-xl font-black tracking-wide text-amber-200">
+                    {celebration.headline}
+                  </div>
+                  <div className="mt-0.5 text-xs font-semibold text-white/80">
+                    {celebration.subline}
+                  </div>
+                </div>
+
+                {/* Before → After Portrait Comparison */}
+                <div className="mt-4 flex items-center justify-center gap-3 sm:gap-5">
+                  <div className="flex flex-col items-center opacity-75">
+                    <span className="mb-1 text-[10px] font-bold tracking-wider text-slate-300">
+                      BEFORE
+                    </span>
+                    <StepPortraitSvg
+                      rank={celebration.evolution.beforeRank}
+                      solvedSteps={celebration.evolution.beforeCleared}
+                      className="h-22 w-22"
+                    />
+                    <span className="mt-1 text-[11px] font-bold text-slate-300">
+                      Rank {celebration.evolution.beforeRank}・{celebration.evolution.beforeRankName}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-col items-center text-amber-300">
+                    <ArrowRight className="h-7 w-7 animate-pulse" />
+                  </div>
+
+                  <div className="flex flex-col items-center">
+                    <span className="mb-1 text-[10px] font-black tracking-wider text-amber-300">
+                      AFTER
+                    </span>
+                    <div className="relative">
+                      <div className="pointer-events-none absolute inset-0 rounded-full bg-amber-400/40 blur-xl ms-aura" />
+                      <StepPortraitSvg
+                        rank={celebration.evolution.afterRank}
+                        solvedSteps={celebration.evolution.afterCleared}
+                        className="relative h-26 w-26"
+                      />
+                    </div>
+                    <span className="mt-1 text-xs font-black text-amber-200">
+                      Rank {celebration.evolution.afterRank}・{celebration.evolution.afterRankName}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Explicit Change Diff Pills */}
+                <div className="mt-3.5 flex flex-wrap justify-center gap-1.5">
+                  {celebration.evolution.changes.map((ch) => (
+                    <span
+                      key={ch}
+                      className="rounded-full border border-amber-300/40 bg-amber-300/15 px-3 py-1 text-[11px] font-extrabold text-amber-100"
+                    >
+                      {ch}
+                    </span>
+                  ))}
+                </div>
               </div>
-            </div>
+            ) : (
+              <div
+                className={`ms-pop-toast inline-flex items-center gap-3 rounded-2xl border-2 px-6 py-3.5 shadow-2xl ${
+                  celebration.kind === 'rankup'
+                    ? 'border-amber-300 bg-gradient-to-r from-amber-500 via-orange-500 to-fuchsia-600 text-white'
+                    : celebration.kind === 'pass'
+                      ? 'border-emerald-300 bg-gradient-to-r from-teal-600 via-emerald-500 to-cyan-500 text-white'
+                      : 'border-sky-300 bg-gradient-to-r from-slate-900 via-indigo-900 to-sky-900 text-white'
+                }`}
+              >
+                <Sparkles className="h-6 w-6 shrink-0 text-yellow-200" />
+                <div>
+                  <div className="text-lg font-black tracking-wider">{celebration.headline}</div>
+                  <div className="text-xs font-bold opacity-95">{celebration.subline}</div>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}
 
-      {/* Student Growth Avatar & Effort Rank Card */}
+      {/* Student Growth Avatar & Effort Rank Card (Collapsible with persisted preference) */}
       <StudentAvatarCard studentName={user.name} progress={progress} />
 
-      {/* Daily Study Goal & Pace Navigator */}
-      <StudentGoalCard
-        progress={progress}
-        onOpenGoalModal={() => setGoalModalOpen(true)}
-      />
-
-      {goalModalOpen && (
-        <StudyGoalModal
-          studentName={user.name}
-          progress={progress}
-          editorRole="student"
-          onSave={(goal) => {
-            onUpdateStudyGoal(goal);
-            showToast(goal ? '学習目標を保存しました！' : '学習目標を解除しました');
-          }}
-          onClose={() => setGoalModalOpen(false)}
-        />
-      )}
-
-      {/* Free Step Selection Bar (Enabled by Teacher — Default OFF) */}
-      {isFreeSelectMode && (
-        <section
-          aria-label="ステップ自由選択"
-          className="mb-5 rounded-xl border border-teal-200 bg-white px-4 py-3.5 shadow-xs"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs font-bold text-teal-900">
-              ステップ自由選択モード（全 {totalSteps} ステップから自由に選択できます）
-            </span>
-            {isReviewingOtherStep && (
-              <button
-                type="button"
-                onClick={() => setSelectedViewStepId(null)}
-                className="text-[11px] font-bold text-teal-700 hover:underline"
-              >
-                元の進度（STEP {assignedStepIndex + 1}）へ戻る
-              </button>
-            )}
-          </div>
-          <div className="mt-2.5 grid gap-2 sm:grid-cols-[190px_1fr]">
-            <select
-              value={pickerStage}
-              onChange={(e) => {
-                const nextStage = e.target.value as StageGroup;
-                setPickerStage(nextStage);
-                const first = MICRO_STEPS_BY_STAGE[nextStage]?.[0];
-                if (first) setSelectedViewStepId(first.id);
-              }}
-              className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-900 focus:border-teal-700 focus:bg-white focus:outline-none"
-            >
-              {STAGE_GROUPS.map((st) => (
-                <option key={st} value={st}>
-                  {st} ({MICRO_STEPS_BY_STAGE[st].length})
-                </option>
-              ))}
-            </select>
-
-            <select
-              value={activeStepId}
-              onChange={(e) => setSelectedViewStepId(e.target.value)}
-              className="min-w-0 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-900 focus:border-teal-700 focus:bg-white focus:outline-none"
-            >
-              {(MICRO_STEPS_BY_STAGE[pickerStage] ?? []).map((s) => (
-                <option key={s.id} value={s.id}>
-                  [{s.category}] {s.title}（{s.questionCount}問）
-                </option>
-              ))}
-            </select>
-          </div>
-        </section>
+      {/* Notice when freely viewing another step from Top Banner */}
+      {isFreeSelectMode && isReviewingOtherStep && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-teal-200 bg-teal-50/80 px-3.5 py-2 text-xs font-semibold text-teal-900">
+          <span>
+            自由選択中：STEP {stepIndex + 1}「{activeStep.frontmatter.title}」
+          </span>
+          <button
+            type="button"
+            onClick={() => setSelectedViewStepId(null)}
+            className="rounded-lg bg-teal-700 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-teal-800"
+          >
+            元の進度（STEP {assignedStepIndex + 1}）へ戻る
+          </button>
+        </div>
       )}
 
       {/* Previous-Step Review Banner (When reviewing an earlier step) */}
