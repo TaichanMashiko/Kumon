@@ -1,5 +1,5 @@
 import type { MicroStepSpec, StageGroup } from './mathEngine';
-import { buildPrimeMath1Steps, buildPrimeMathASteps } from './primeCatalog';
+import { buildPrimeStepsByUnitIds } from './primeCatalog';
 
 interface SeriesBlueprint {
   prefix: string;
@@ -52,6 +52,7 @@ export function buildHighSchoolCatalog(): MicroStepSpec[] {
       template: 'suc_h1_poly_ops',
       paramsFn: (i) => ({ mode: i < 2 ? 'deg_coef' : 'add_sub' }),
     }),
+    ...buildPrimeStepsByUnitIds(['P1-1-1', 'P1-1-2A'], '1章 数と式'),
     ...expandSeries({
       prefix: 'H1-EXP',
       stage: '高校 数学Ⅰ',
@@ -66,6 +67,7 @@ export function buildHighSchoolCatalog(): MicroStepSpec[] {
       templateFn: (i) => (i < 2 ? 'expand_poly' : 'factor_poly'),
       paramsFn: (i) => ({ kind: i < 2 ? 'ax_b_cx_d' : 'tasuki' }),
     }),
+    ...buildPrimeStepsByUnitIds(['P1-1-2B'], '1章 数と式'),
     ...expandSeries({
       prefix: 'H1S-EXP2',
       stage: '高校 数学Ⅰ',
@@ -80,6 +82,7 @@ export function buildHighSchoolCatalog(): MicroStepSpec[] {
       template: 'suc_h1_expand_adv',
       paramsFn: (i) => ({ mode: i < 2 ? 'trinomial' : 'cubic_formula' }),
     }),
+    ...buildPrimeStepsByUnitIds(['P1-1-2C'], '1章 数と式'),
     ...expandSeries({
       prefix: 'H1-CUBIC',
       stage: '高校 数学Ⅰ',
@@ -96,6 +99,7 @@ export function buildHighSchoolCatalog(): MicroStepSpec[] {
       template: 'hs1_cubic_expand_factor',
       paramsFn: (i) => ({ mode: i === 0 ? 'expand' : i === 1 ? 'factor' : 'decimal' }),
     }),
+    ...buildPrimeStepsByUnitIds(['P1-1-3A', 'P1-1-3B'], '1章 数と式'),
     ...expandSeries({
       prefix: 'H1S-FAC2',
       stage: '高校 数学Ⅰ',
@@ -112,6 +116,7 @@ export function buildHighSchoolCatalog(): MicroStepSpec[] {
       template: 'suc_h1_factor_adv',
       paramsFn: (i) => ({ mode: i < 2 ? 'biquadratic' : i < 4 ? 'multi_var' : 'sym_cubic' }),
     }),
+    ...buildPrimeStepsByUnitIds(['P1-1-3C'], '1章 数と式'),
     ...expandSeries({
       prefix: 'H1-SYM',
       stage: '高校 数学Ⅰ',
@@ -160,6 +165,7 @@ export function buildHighSchoolCatalog(): MicroStepSpec[] {
       template: 'hs1_double_sqrt',
       paramsFn: (i) => ({ isMinus: i >= 2 }),
     }),
+    ...buildPrimeStepsByUnitIds(['P1-2-1A', 'P1-2-1B', 'P1-2-2A', 'P1-2-2B'], '1章 数と式'),
     ...expandSeries({
       prefix: 'H1-ABS',
       stage: '高校 数学Ⅰ',
@@ -192,6 +198,7 @@ export function buildHighSchoolCatalog(): MicroStepSpec[] {
       template: 'suc_h1_lin_ineq',
       paramsFn: (i) => ({ mode: i < 2 ? 'basic_sim' : i < 4 ? 'int_sol' : 'abs_cases' }),
     }),
+    ...buildPrimeStepsByUnitIds(['P1-3-1', 'P1-3-2A', 'P1-3-2B', 'P1-3-3'], '1章 数と式'),
 
     // --- 2章 集合と命題（数A 準備の集合基礎を重複なく統合） ---
     ...expandSeries({
@@ -208,6 +215,7 @@ export function buildHighSchoolCatalog(): MicroStepSpec[] {
       template: 'suc_h1_sets',
       paramsFn: (i) => ({ mode: i < 2 ? 'ops' : 'param' }),
     }),
+    ...buildPrimeStepsByUnitIds(['P1-4-1A', 'P1-4-1B'], '2章 集合と命題'),
     ...expandSeries({
       prefix: 'H1-LOGIC',
       stage: '高校 数学Ⅰ',
@@ -219,6 +227,7 @@ export function buildHighSchoolCatalog(): MicroStepSpec[] {
         '$p \\implies q$ が真なら $p$ は $q$ の**十分条件**、$q \\implies p$ が真なら**必要条件**、両方真なら**必要十分条件**です。反例を1つ探して真偽を確かめます。',
       template: 'hs1_logic_cond',
     }),
+    ...buildPrimeStepsByUnitIds(['P1-4-2A', 'P1-4-2B'], '2章 集合と命題'),
     ...expandSeries({
       prefix: 'H1S-PROP',
       stage: '高校 数学Ⅰ',
@@ -233,6 +242,7 @@ export function buildHighSchoolCatalog(): MicroStepSpec[] {
       template: 'suc_h1_prop_proof',
       paramsFn: (i) => ({ mode: i < 2 ? 'neg_conv' : 'irrational' }),
     }),
+    ...buildPrimeStepsByUnitIds(['P1-4-2C'], '2章 集合と命題'),
 
     // --- 3章 2次関数 ---
     ...expandSeries({
@@ -249,6 +259,7 @@ export function buildHighSchoolCatalog(): MicroStepSpec[] {
       template: 'hs_complete_sq',
       paramsFn: (i) => ({ leadOne: i < 2 ? 1 : 0 }),
     }),
+    ...buildPrimeStepsByUnitIds(['P1-C3-1', 'P1-C3-2'], '3章 2次関数'),
     ...expandSeries({
       prefix: 'H1S-QF-MD',
       stage: '高校 数学Ⅰ',
@@ -290,6 +301,7 @@ export function buildHighSchoolCatalog(): MicroStepSpec[] {
       template: 'suc_h1_qf_maxmin_adv',
       paramsFn: (i) => ({ mode: i < 2 ? 'cond_word' : i < 4 ? 'sub_2var' : 'moving_axis' }),
     }),
+    ...buildPrimeStepsByUnitIds(['P1-C3-3', 'P1-C3-4'], '3章 2次関数'),
     ...expandSeries({
       prefix: 'H1-QF-DISC',
       stage: '高校 数学Ⅰ',
@@ -304,6 +316,7 @@ export function buildHighSchoolCatalog(): MicroStepSpec[] {
       template: 'hs1_qf_disc',
       paramsFn: (i) => ({ mode: i >= 2 ? 'touch' : 'two' }),
     }),
+    ...buildPrimeStepsByUnitIds(['P1-C3-5', 'P1-C3-6'], '3章 2次関数'),
     ...expandSeries({
       prefix: 'H1-QINEQ',
       stage: '高校 数学Ⅰ',
@@ -334,6 +347,7 @@ export function buildHighSchoolCatalog(): MicroStepSpec[] {
       template: 'suc_h1_qineq_adv',
       paramsFn: (i) => ({ mode: i < 2 ? 'special_always' : i < 4 ? 'common_interval' : 'sim_line_seg' }),
     }),
+    ...buildPrimeStepsByUnitIds(['P1-C3-7'], '3章 2次関数'),
     ...expandSeries({
       prefix: 'H1-QF-LOC',
       stage: '高校 数学Ⅰ',
@@ -345,6 +359,7 @@ export function buildHighSchoolCatalog(): MicroStepSpec[] {
         '解の配置は「①判別式 $D$」「②軸の位置」「③境界（端点）の符号 $f(0)$」の3条件をすべて連立して解きます。',
       template: 'hs1_qf_root_loc',
     }),
+    ...buildPrimeStepsByUnitIds(['P1-C3-8'], '3章 2次関数'),
 
     // --- 4章 図形と計量 ---
     ...expandSeries({
@@ -361,6 +376,7 @@ export function buildHighSchoolCatalog(): MicroStepSpec[] {
       template: 'hs1_trig_rel',
       paramsFn: (i) => ({ obtuse: i >= 4 }),
     }),
+    ...buildPrimeStepsByUnitIds(['P1-C4-1', 'P1-C4-2'], '4章 図形と計量'),
     ...expandSeries({
       prefix: 'H1S-TRIG-EQ',
       stage: '高校 数学Ⅰ',
@@ -375,6 +391,7 @@ export function buildHighSchoolCatalog(): MicroStepSpec[] {
       template: 'suc_h1_trig_eq',
       paramsFn: (i) => ({ mode: i < 2 ? 'eq_ineq' : 'sym_quad' }),
     }),
+    ...buildPrimeStepsByUnitIds(['P1-C4-3'], '4章 図形と計量'),
     ...expandSeries({
       prefix: 'H1-TRIG-TH',
       stage: '高校 数学Ⅰ',
@@ -391,6 +408,7 @@ export function buildHighSchoolCatalog(): MicroStepSpec[] {
       template: 'hs1_sine_cosine',
       paramsFn: (i) => ({ mode: i < 2 ? 'sine' : i < 4 ? 'cosine' : 'area' }),
     }),
+    ...buildPrimeStepsByUnitIds(['P1-C4-4', 'P1-C4-5'], '4章 図形と計量'),
     ...expandSeries({
       prefix: 'H1S-TRIG-GEO',
       stage: '高校 数学Ⅰ',
@@ -407,6 +425,7 @@ export function buildHighSchoolCatalog(): MicroStepSpec[] {
       template: 'suc_h1_trig_geo',
       paramsFn: (i) => ({ mode: i < 2 ? 'cos_shape' : i < 4 ? 'quad_inrad' : 'space_trig' }),
     }),
+    ...buildPrimeStepsByUnitIds(['P1-C4-6'], '4章 図形と計量'),
 
     // --- 5章 データの分析 ---
     ...expandSeries({
@@ -420,6 +439,7 @@ export function buildHighSchoolCatalog(): MicroStepSpec[] {
         '各値と平均値の差（偏差）を2乗し、その平均をとったものが分散 $s^2$ です。',
       template: 'hs1_stats',
     }),
+    ...buildPrimeStepsByUnitIds(['P1-C5-1'], '5章 データの分析'),
     ...expandSeries({
       prefix: 'H1S-DATA1',
       stage: '高校 数学Ⅰ',
@@ -434,6 +454,7 @@ export function buildHighSchoolCatalog(): MicroStepSpec[] {
       template: 'suc_h1_data_basic',
       paramsFn: (i) => ({ mode: i < 2 ? 'quartiles' : 'combine_var' }),
     }),
+    ...buildPrimeStepsByUnitIds(['P1-C5-2'], '5章 データの分析'),
     ...expandSeries({
       prefix: 'H1-CORR',
       stage: '高校 数学Ⅰ',
@@ -462,8 +483,7 @@ export function buildHighSchoolCatalog(): MicroStepSpec[] {
       template: 'suc_h1_data_adv',
       paramsFn: (i) => ({ mode: i < 2 ? 'cov_hyp' : 'hyp_test' }),
     }),
-    // --- 改訂版 PRIME 数学Ⅰ（全章A問題＋同型類題 完全網羅） ---
-    ...buildPrimeMath1Steps()
+    ...buildPrimeStepsByUnitIds(['P1-C5-3'], '5章 データの分析')
   );
 
   // ================= 高校 数学A（教科書・サクシード1〜3章・全節網羅） =================
@@ -497,6 +517,7 @@ export function buildHighSchoolCatalog(): MicroStepSpec[] {
       template: 'suc_ha_counting',
       paramsFn: (i) => ({ mode: i < 2 ? 'rule_dice' : 'coins_path' }),
     }),
+    ...buildPrimeStepsByUnitIds(['PA-1-1'], '1章 場合の数と確率'),
     ...expandSeries({
       prefix: 'HA-PC',
       stage: '高校 数学A',
@@ -525,6 +546,7 @@ export function buildHighSchoolCatalog(): MicroStepSpec[] {
       template: 'suc_ha_perm_adv',
       paramsFn: (i) => ({ mode: i < 2 ? 'digits_line' : 'neck_rep' }),
     }),
+    ...buildPrimeStepsByUnitIds(['PA-1-2'], '1章 場合の数と確率'),
     ...expandSeries({
       prefix: 'HA-PC-ADV',
       stage: '高校 数学A',
@@ -555,6 +577,7 @@ export function buildHighSchoolCatalog(): MicroStepSpec[] {
       template: 'suc_ha_comb_adv',
       paramsFn: (i) => ({ mode: i < 2 ? 'geom_group' : 'order_rep' }),
     }),
+    ...buildPrimeStepsByUnitIds(['PA-1-3'], '1章 場合の数と確率'),
     ...expandSeries({
       prefix: 'HA-PROB',
       stage: '高校 数学A',
@@ -569,6 +592,7 @@ export function buildHighSchoolCatalog(): MicroStepSpec[] {
       template: 'hsa_prob_events',
       paramsFn: (i) => ({ mode: i < 2 ? 'complement' : 'rep' }),
     }),
+    ...buildPrimeStepsByUnitIds(['PA-1-4'], '1章 場合の数と確率'),
     ...expandSeries({
       prefix: 'HAS-PROB2',
       stage: '高校 数学A',
@@ -583,6 +607,7 @@ export function buildHighSchoolCatalog(): MicroStepSpec[] {
       template: 'suc_ha_prob_adv',
       paramsFn: (i) => ({ mode: i < 2 ? 'classic_max' : 'indep_move' }),
     }),
+    ...buildPrimeStepsByUnitIds(['PA-1-5'], '1章 場合の数と確率'),
     ...expandSeries({
       prefix: 'HA-COND',
       stage: '高校 数学A',
@@ -611,6 +636,7 @@ export function buildHighSchoolCatalog(): MicroStepSpec[] {
       template: 'suc_ha_bayes_exp',
       paramsFn: (i) => ({ mode: i < 2 ? 'bayes_trans' : 'exp_adv' }),
     }),
+    ...buildPrimeStepsByUnitIds(['PA-1-6'], '1章 場合の数と確率'),
 
     // --- 2章 図形の性質 ---
     ...expandSeries({
@@ -643,6 +669,7 @@ export function buildHighSchoolCatalog(): MicroStepSpec[] {
       template: 'suc_ha_ratio_tri',
       paramsFn: (i) => ({ mode: i < 2 ? 'div_ext' : i < 4 ? 'centers' : 'ineq_ceva' }),
     }),
+    ...buildPrimeStepsByUnitIds(['PA-2-1'], '2章 図形の性質'),
     ...expandSeries({
       prefix: 'HA-CEVA',
       stage: '高校 数学A',
@@ -655,6 +682,7 @@ export function buildHighSchoolCatalog(): MicroStepSpec[] {
       template: 'hsa_ceva_menelaus',
       paramsFn: (i) => ({ mode: i === 0 ? 'ceva' : 'menelaus' }),
     }),
+    ...buildPrimeStepsByUnitIds(['PA-2-2'], '2章 図形の性質'),
     ...expandSeries({
       prefix: 'HAS-CIRC',
       stage: '高校 数学A',
@@ -669,6 +697,7 @@ export function buildHighSchoolCatalog(): MicroStepSpec[] {
       template: 'suc_ha_circle_adv',
       paramsFn: (i) => ({ mode: i < 2 ? 'sec_tan' : 'power_two' }),
     }),
+    ...buildPrimeStepsByUnitIds(['PA-2-3', 'PA-2-4'], '2章 図形の性質'),
     ...expandSeries({
       prefix: 'HAS-SPACE',
       stage: '高校 数学A',
@@ -683,6 +712,7 @@ export function buildHighSchoolCatalog(): MicroStepSpec[] {
       template: 'suc_ha_space_poly',
       paramsFn: (i) => ({ mode: i < 2 ? 'euler_rel' : 'poly_vol' }),
     }),
+    ...buildPrimeStepsByUnitIds(['PA-2-5'], '2章 図形の性質'),
 
     // --- 3章 数学と人間の活動 ---
     ...expandSeries({
@@ -699,6 +729,7 @@ export function buildHighSchoolCatalog(): MicroStepSpec[] {
       template: 'hsa_int_diophantine',
       paramsFn: (i) => ({ mode: i >= 2 ? 'base' : 'divisors' }),
     }),
+    ...buildPrimeStepsByUnitIds(['PA-3-1'], '3章 数学と人間の活動'),
     ...expandSeries({
       prefix: 'HAS-DIV',
       stage: '高校 数学A',
@@ -713,6 +744,7 @@ export function buildHighSchoolCatalog(): MicroStepSpec[] {
       template: 'suc_ha_div_mult',
       paramsFn: (i) => ({ mode: i < 2 ? 'mult_rule' : 'gcm_lcm' }),
     }),
+    ...buildPrimeStepsByUnitIds(['PA-3-2'], '3章 数学と人間の活動'),
     ...expandSeries({
       prefix: 'HA-EUCLID',
       stage: '高校 数学A',
@@ -741,6 +773,7 @@ export function buildHighSchoolCatalog(): MicroStepSpec[] {
       template: 'suc_ha_rem_dioph',
       paramsFn: (i) => ({ mode: i < 2 ? 'mod_adv' : 'dioph_quad' }),
     }),
+    ...buildPrimeStepsByUnitIds(['PA-3-3'], '3章 数学と人間の活動'),
     ...expandSeries({
       prefix: 'HAS-BASE',
       stage: '高校 数学A',
@@ -755,8 +788,7 @@ export function buildHighSchoolCatalog(): MicroStepSpec[] {
       template: 'suc_ha_base_gauss',
       paramsFn: (i) => ({ mode: i < 2 ? 'base_adv' : 'gauss_coord' }),
     }),
-    // --- 改訂版 PRIME 数学A（全章A問題＋同型類題 完全網羅） ---
-    ...buildPrimeMathASteps()
+    ...buildPrimeStepsByUnitIds(['PA-3-4'], '3章 数学と人間の活動')
   );
 
   // ================= 高校 数学Ⅱ（教科書全章網羅） =================

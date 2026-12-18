@@ -1,6 +1,10 @@
 import type { MicroStepSpec } from './mathEngine';
 import type { PrimeProblemSlot, PrimeUnitDef } from './primeTypes';
-import { PRIME_MATH1_UNITS, PRIME_MATHA_UNITS } from './primeEngine';
+import {
+  PRIME_MATH1_UNITS,
+  PRIME_MATHA_UNITS,
+  PRIME_UNITS_BY_ID,
+} from './primeEngine';
 import { computeSupplementSplit } from './primeSucceedBridge';
 
 function formatSliceRangeLabel(slots: PrimeProblemSlot[], fallback: string): string {
@@ -90,4 +94,21 @@ export function buildPrimeMath1Steps(): MicroStepSpec[] {
 
 export function buildPrimeMathASteps(): MicroStepSpec[] {
   return unitsToMicroSteps(PRIME_MATHA_UNITS);
+}
+
+/**
+ * 指定した unitId 配列に対応する PRIME ステップ群をそのまま返す（各分野の直後に差し込む用）
+ */
+export function buildPrimeStepsByUnitIds(
+  unitIds: string[],
+  categoryOverride?: string
+): MicroStepSpec[] {
+  const units: PrimeUnitDef[] = [];
+  for (const id of unitIds) {
+    const found = PRIME_UNITS_BY_ID.get(id);
+    if (found) {
+      units.push(categoryOverride ? { ...found, category: categoryOverride } : found);
+    }
+  }
+  return unitsToMicroSteps(units);
 }

@@ -739,7 +739,7 @@ export const PRIME_MATHA_PART1: PrimeUnitDef[] = [
       ],
       answer: '$\\frac{37}{39}$',
     },
-    remediationIds: ['HA-PROB-001', 'HAS-PROB2-001'],
+    remediationIds: ['HA-PROB-001', 'HA-PROB-002'],
     slots: [
       {
         code: '66',

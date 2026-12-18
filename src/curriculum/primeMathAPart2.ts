@@ -1194,7 +1194,7 @@ export const PRIME_MATHA_PART2: PrimeUnitDef[] = [
       ],
       answer: '$(a, \\ b) = (-4, \\ 11), \\ (8, \\ -1), \\ (-6, \\ -15), \\ (-18, \\ -3)$',
     },
-    remediationIds: ['HA-INT-001', 'HAS-DIV-001'],
+    remediationIds: ['HA-INT-001', 'HA-INT-002'],
     slots: [
       {
         code: '230',

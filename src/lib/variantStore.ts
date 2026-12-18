@@ -78,13 +78,17 @@ function isValidCachedVariantForStep(
   return true;
 }
 
+export type VariantLoadPhase = 'checking' | 'generating_first' | 'generating_retry';
+
 export async function getOrGenerateVariantSet(
   step: StepDocument,
-  variantNumber: number
+  variantNumber: number,
+  onStatusChange?: (phase: VariantLoadPhase) => void
 ): Promise<{
   variant: VariantProblemSet;
   source: 'firestore-cache' | 'local-cache' | 'generator' | 'gemini';
 }> {
+  onStatusChange?.('checking');
   const stepId = step.frontmatter.id;
   const spec = MICRO_STEPS_BY_ID[stepId];
   const questionCount = spec?.questionCount ?? step.frontmatter.question_count ?? 10;
@@ -143,6 +147,7 @@ export async function getOrGenerateVariantSet(
     // 3層目: まだ10問/20問に足りない分（aiCount > 0）だけ Gemini API で新規AI類題生成！
     const needAiCount = Math.max(0, questionCount - primeOriginals.length - succeedSupplements.length);
     if (needAiCount > 0) {
+      onStatusChange?.(variantNumber === 0 ? 'generating_first' : 'generating_retry');
       try {
         const res = await fetch('/api/generate-variants', {
           method: 'POST',
@@ -200,6 +205,7 @@ export async function getOrGenerateVariantSet(
 
   // 3B. 高校・大学入試レベル（PRIME以外）は Gemini API で「真の類題」を生成し、Firestore へ保存して全生徒で再利用！
   if (shouldUseGeminiForVariants(step.frontmatter.stage)) {
+    onStatusChange?.('generating_retry');
     try {
       const originalData = spec ? generateWorksheetData(spec, 0) : null;
       const res = await fetch('/api/generate-variants', {

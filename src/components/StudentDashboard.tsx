@@ -25,7 +25,10 @@ import {
   STAGE_GROUPS,
   type StageGroup,
 } from '../lib/contentLoader';
-import { getOrGenerateVariantSet } from '../lib/variantStore';
+import {
+  getOrGenerateVariantSet,
+  type VariantLoadPhase,
+} from '../lib/variantStore';
 import type {
   StudentProgress,
   UserAccount,
@@ -74,7 +77,7 @@ function splitProblemTag(prompt: string): {
   if (!m) return { tag: null, kind: null, body: prompt };
   const tag = m[1].trim();
   const body = m[2];
-  if (tag.startsWith('PRIME ')) {
+  if (tag.startsWith('PRIME ') || tag.startsWith('PRIME　')) {
     return { tag, kind: 'prime', body };
   }
   if (tag.startsWith('サクシード')) {
@@ -180,6 +183,7 @@ export function StudentDashboard({
   );
   const [loadedVariant, setLoadedVariant] = useState<VariantProblemSet | null>(null);
   const [variantLoading, setVariantLoading] = useState(false);
+  const [variantLoadPhase, setVariantLoadPhase] = useState<VariantLoadPhase>('checking');
 
   const worksheet = useMemo(() => {
     if (
@@ -274,7 +278,10 @@ export function StudentDashboard({
     }
 
     setVariantLoading(true);
-    getOrGenerateVariantSet(activeStep, activeVariantNum)
+    setVariantLoadPhase('checking');
+    getOrGenerateVariantSet(activeStep, activeVariantNum, (phase) => {
+      if (!cancelled) setVariantLoadPhase(phase);
+    })
       .then(({ variant }) => {
         if (cancelled) return;
         setLoadedVariant(variant);
@@ -847,13 +854,48 @@ export function StudentDashboard({
             </div>
 
             {variantLoading ? (
-              <div className="flex flex-col items-center justify-center gap-3 py-12 text-xs text-slate-500">
-                <Loader2 className="h-5 w-5 animate-spin text-teal-700" />
-                <span>
-                  {isPrimeStep
-                    ? `PRIME原題（${primeOrigCount}問）＋ AI類題（${primeAiCount}問）を準備しています...`
-                    : `新しい類題セット（全 ${questionCount} 問）を作成しています...`}
-                </span>
+              <div className="my-4 flex flex-col items-center justify-center rounded-2xl border border-teal-200/80 bg-gradient-to-br from-teal-50/70 via-white to-amber-50/60 px-6 py-10 text-center shadow-xs">
+                <Loader2 className="h-7 w-7 animate-spin text-teal-700" />
+                {variantLoadPhase === 'generating_first' ? (
+                  <div className="mt-3.5 max-w-md space-y-1.5">
+                    <div className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-3 py-0.5 text-[11px] font-black text-amber-900">
+                      <Sparkles className="h-3.5 w-3.5 text-amber-600" />
+                      FIRST ARRIVAL!!
+                    </div>
+                    <p className="text-sm font-black text-slate-900">
+                      あなたが一番最初にこのステップに到達しました！
+                    </p>
+                    <p className="text-xs leading-relaxed text-slate-600">
+                      そのため現在、AIがこのステップ専用の補充問題（
+                      {isPrimeStep ? `AI類題 ${primeAiCount}問` : `全 ${questionCount}問`}
+                      ）を新しく生成しています。初回のみ{' '}
+                      <strong className="text-teal-800">10〜20秒ほど</strong>
+                      読み込みに時間がかかりますので、このまま少しお待ちください。
+                    </p>
+                  </div>
+                ) : variantLoadPhase === 'generating_retry' ? (
+                  <div className="mt-3.5 max-w-md space-y-1.5">
+                    <div className="inline-flex items-center gap-1 rounded-full bg-teal-100 px-3 py-0.5 text-[11px] font-black text-teal-900">
+                      <Sparkles className="h-3.5 w-3.5 text-teal-700" />
+                      AI 類題生成中
+                    </div>
+                    <p className="text-sm font-black text-slate-900">
+                      再挑戦用の新しい類題をAIが作成しています...
+                    </p>
+                    <p className="text-xs leading-relaxed text-slate-600">
+                      {isPrimeStep
+                        ? `PRIME原題（${primeOrigCount}問）はそのまま残し、補充の新しいAI類題（${primeAiCount}問）を生成しているため、`
+                        : `前回と重複しない新しい類題セット（全 ${questionCount}問）をAIが生成しているため、`}
+                      読み込みが長くなることがあります（
+                      <strong className="text-teal-800">10〜20秒ほど</strong>
+                      ）。画面を閉じずにこのままお待ちください。
+                    </p>
+                  </div>
+                ) : (
+                  <p className="mt-3 text-xs font-semibold text-slate-500">
+                    問題を読み込んでいます...
+                  </p>
+                )}
               </div>
             ) : (
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

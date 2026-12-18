@@ -30,19 +30,19 @@ function createLocalRng(seedStr: string): () => number {
 }
 
 /**
- * PRIME の問題番号・小問番号を明確な日本語ラベルへ整形する
- * 例: "182(4)" -> "PRIME 数学Ⅰ 182番 小問(4)"
- *     "290" (本文に (1)〜(3) を含む) -> "PRIME 数学Ⅰ 290番 小問(1)〜(3)"
- *     "184" (単問) -> "PRIME 数学Ⅰ 184番"
+ * PRIME の問題番号・小問番号を問題集冊子に倣った簡潔な表記へ整形する
+ * 例: "182(4)" -> "PRIME 182(4)"
+ *     "290" (本文に (1)〜(3) を含む) -> "PRIME 290(1)〜(3)"
+ *     "184" (単問) -> "PRIME 184"
  */
 export function formatPrimeProblemRef(
-  subject: '数学Ⅰ' | '数学A',
+  _subject: '数学Ⅰ' | '数学A',
   code: string,
   originalPrompt = ''
 ): string {
   const subMatch = code.match(/^(\d+)\((\d+)\)$/);
   if (subMatch) {
-    return `PRIME ${subject} ${subMatch[1]}番 小問(${subMatch[2]})`;
+    return `PRIME ${subMatch[1]}(${subMatch[2]})`;
   }
   const numOnly = code.match(/^(\d+)$/);
   if (numOnly) {
@@ -57,11 +57,11 @@ export function formatPrimeProblemRef(
       }
     }
     if (maxSeq >= 2) {
-      return `PRIME ${subject} ${numOnly[1]}番 小問(1)〜(${maxSeq})`;
+      return `PRIME ${numOnly[1]}(1)〜(${maxSeq})`;
     }
-    return `PRIME ${subject} ${numOnly[1]}番`;
+    return `PRIME ${numOnly[1]}`;
   }
-  return `PRIME ${subject} ${code}`;
+  return `PRIME ${code}`;
 }
 
 function getPrimeSlice(spec: MicroStepSpec): {

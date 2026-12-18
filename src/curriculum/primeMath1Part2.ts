@@ -3284,7 +3284,7 @@ export const PRIME_MATH1_PART2: PrimeUnitDef[] = [
       ],
       answer: '中央値 $12.5$、平均値 $12$',
     },
-    remediationIds: ['H1-STAT-001', 'H1S-DATA1-001'],
+    remediationIds: ['H1-STAT-001', 'H1-STAT-002'],
     slots: [
       {
         code: '379',
