@@ -3,8 +3,6 @@ import {
   ArrowRight,
   Check,
   CheckCircle2,
-  ChevronDown,
-  ChevronRight,
   FlaskConical,
   Search,
   Sparkles,
@@ -70,11 +68,6 @@ export function WizardSubjectPicker({
   highlightStage,
   onSelectSubject,
 }: WizardSubjectPickerProps) {
-  const isHighlightElementary = Boolean(
-    highlightStage && ELEMENTARY_STAGES.includes(highlightStage)
-  );
-  const [showElementary, setShowElementary] = useState(isHighlightElementary);
-
   const isIndigo = accent === 'indigo';
   const cardHover = isIndigo
     ? 'hover:border-indigo-500 hover:bg-indigo-50/70'
@@ -136,44 +129,31 @@ export function WizardSubjectPicker({
 
   return (
     <div className="space-y-4">
-      {/* 高校数学（最優先・大きい押しやすいカード） */}
+      {/* 小学校（常時表示） */}
       <div>
         <div className="mb-2 flex items-center justify-between">
-          <span className="text-xs font-black text-slate-700">高校数学・大学入試</span>
+          <span className="text-xs font-black text-slate-700">小学校の算数（小1〜小6）</span>
           <span className="text-[11px] text-slate-400">タップして範囲選択へ</span>
         </div>
-        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-          {HIGH_SCHOOL_STAGES.map((st) => renderCard(st, true))}
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+          {ELEMENTARY_STAGES.map((st) => renderCard(st, false))}
         </div>
       </div>
 
-      {/* 中学校 */}
+      {/* 中学校（常時表示） */}
       <div>
-        <div className="mb-2 text-xs font-black text-slate-700">中学校の数学</div>
+        <div className="mb-2 text-xs font-black text-slate-700">中学校の数学（中1〜中3）</div>
         <div className="grid grid-cols-3 gap-2">
           {JUNIOR_HIGH_STAGES.map((st) => renderCard(st, false))}
         </div>
       </div>
 
-      {/* 小学校（折りたたみ） */}
-      <div className="rounded-2xl border border-slate-200 bg-slate-50/70">
-        <button
-          type="button"
-          onClick={() => setShowElementary((v) => !v)}
-          className="flex w-full items-center justify-between px-4 py-2.5 text-xs font-bold text-slate-700 hover:text-slate-900"
-        >
-          <span>小学校の算数（小1〜小6）から選ぶ</span>
-          {showElementary ? (
-            <ChevronDown className="h-4 w-4 text-slate-500" />
-          ) : (
-            <ChevronRight className="h-4 w-4 text-slate-500" />
-          )}
-        </button>
-        {showElementary && (
-          <div className="grid grid-cols-2 gap-2 border-t border-slate-200/80 p-3 sm:grid-cols-3">
-            {ELEMENTARY_STAGES.map((st) => renderCard(st, false))}
-          </div>
-        )}
+      {/* 高校数学・大学入試（常時表示） */}
+      <div>
+        <div className="mb-2 text-xs font-black text-slate-700">高校数学・大学入試</div>
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+          {HIGH_SCHOOL_STAGES.map((st) => renderCard(st, true))}
+        </div>
       </div>
     </div>
   );
