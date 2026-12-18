@@ -57,7 +57,8 @@ rules_version = '2';
 //       - approvals: list (required, <= 5000 items)
 //       - activeRemediation: map (optional; targetStepId, remediationStepId, accuracyBefore, startedAt, optional remediationPassed)
 //       - remediationOutcomes: list (optional, <= 1000 items)
-//       - studyGoal: map (optional; targetStepId, targetDate YYYY-MM-DD, optional label <= 80 chars, setBy 'student'|'teacher', updatedAt ISO 8601)
+//       - studyGoal: map (optional; targetStepId, targetDate YYYY-MM-DD, optional label <= 80 chars, optional ranges list of 1..10 StepRange maps [startStepId, endStepId, optional label <= 80 chars], setBy 'student'|'teacher', updatedAt ISO 8601)
+//       - testScope: map (optional; teacher-only to set/modify/clear; title 1..80 chars, optional examDate YYYY-MM-DD, ranges list of 1..10 StepRange maps [startStepId, endStepId, optional label <= 80 chars], updatedBy 1..100 chars, updatedAt ISO 8601)
 //
 //   Collection: /kumon_shared_variants/{variantId}
 //     Document ID: `${stepId}-v${variantNumber}` (matches `id` field)
@@ -267,15 +268,52 @@ service cloud.firestore {
         && (!('remediationPassed' in rem) || rem.remediationPassed is bool);
     }
 
+    function isValidKumonStepRange(r) {
+      return r is map
+        && r.keys().hasAll(['startStepId', 'endStepId'])
+        && r.keys().hasOnly(['startStepId', 'endStepId', 'label'])
+        && r.startStepId is string && r.startStepId.size() >= 1 && r.startStepId.size() <= 64
+        && r.endStepId is string && r.endStepId.size() >= 1 && r.endStepId.size() <= 64
+        && (!('label' in r) || (r.label is string && r.label.size() <= 80));
+    }
+
+    function isValidKumonStepRanges(ranges) {
+      return ranges is list
+        && ranges.size() >= 1
+        && ranges.size() <= 10
+        && isValidKumonStepRange(ranges[0])
+        && (ranges.size() < 2 || isValidKumonStepRange(ranges[1]))
+        && (ranges.size() < 3 || isValidKumonStepRange(ranges[2]))
+        && (ranges.size() < 4 || isValidKumonStepRange(ranges[3]))
+        && (ranges.size() < 5 || isValidKumonStepRange(ranges[4]))
+        && (ranges.size() < 6 || isValidKumonStepRange(ranges[5]))
+        && (ranges.size() < 7 || isValidKumonStepRange(ranges[6]))
+        && (ranges.size() < 8 || isValidKumonStepRange(ranges[7]))
+        && (ranges.size() < 9 || isValidKumonStepRange(ranges[8]))
+        && (ranges.size() < 10 || isValidKumonStepRange(ranges[9]));
+    }
+
     function isValidKumonStudyGoal(goal) {
       return goal is map
         && goal.keys().hasAll(['targetStepId', 'targetDate', 'setBy', 'updatedAt'])
-        && goal.keys().hasOnly(['targetStepId', 'targetDate', 'label', 'setBy', 'updatedAt'])
+        && goal.keys().hasOnly(['targetStepId', 'targetDate', 'label', 'ranges', 'setBy', 'updatedAt'])
         && goal.targetStepId is string && goal.targetStepId.size() >= 1 && goal.targetStepId.size() <= 64
         && goal.targetDate is string && goal.targetDate.size() == 10 && goal.targetDate.matches('^\\d{4}-\\d{2}-\\d{2}$')
         && (!('label' in goal) || (goal.label is string && goal.label.size() <= 80))
+        && (!('ranges' in goal) || isValidKumonStepRanges(goal.ranges))
         && goal.setBy in ['student', 'teacher']
         && isValidKumonIsoDate(goal.updatedAt);
+    }
+
+    function isValidKumonTestScope(scope) {
+      return scope is map
+        && scope.keys().hasAll(['title', 'ranges', 'updatedBy', 'updatedAt'])
+        && scope.keys().hasOnly(['title', 'examDate', 'ranges', 'updatedBy', 'updatedAt'])
+        && scope.title is string && scope.title.size() >= 1 && scope.title.size() <= 80
+        && (!('examDate' in scope) || (scope.examDate is string && scope.examDate.size() == 10 && scope.examDate.matches('^\\d{4}-\\d{2}-\\d{2}$')))
+        && isValidKumonStepRanges(scope.ranges)
+        && scope.updatedBy is string && scope.updatedBy.size() >= 1 && scope.updatedBy.size() <= 100
+        && isValidKumonIsoDate(scope.updatedAt);
     }
 
     function isValidKumonStudentProgress(data, studentId) {
@@ -289,7 +327,7 @@ service cloud.firestore {
           'passThresholdPercent', 'completedStepIds',
           'currentStepId', 'streakCount', 'totalSolvedProblems', 'activeVariantByStep',
           'reviewQueueStepIds', 'clarityRatings', 'confusionNotes', 'approvals',
-          'activeRemediation', 'remediationOutcomes', 'studyGoal'
+          'activeRemediation', 'remediationOutcomes', 'studyGoal', 'testScope'
         ])
         && data.studentId == studentId
         && isValidKumonDocId(studentId)
@@ -308,7 +346,8 @@ service cloud.firestore {
         && data.approvals is list && data.approvals.size() <= 5000
         && (!('activeRemediation' in data) || isValidKumonActiveRemediation(data.activeRemediation))
         && (!('remediationOutcomes' in data) || (data.remediationOutcomes is list && data.remediationOutcomes.size() <= 1000))
-        && (!('studyGoal' in data) || isValidKumonStudyGoal(data.studyGoal));
+        && (!('studyGoal' in data) || isValidKumonStudyGoal(data.studyGoal))
+        && (!('testScope' in data) || isValidKumonTestScope(data.testScope));
     }
 
     function isValidKumonVariant(data, variantId) {
@@ -621,9 +660,10 @@ service cloud.firestore {
 
     // Student learning progress
     // Owner can read/write their own progress (initialized with selfStudyEnabled == true, passThresholdPercent == 90,
-    // and either freeSelectEnabled/freeSelectReviewPending both omitted/false OR both true for first-login teacher review;
-    // cannot modify selfStudyEnabled, passThresholdPercent, freeSelectEnabled, or freeSelectReviewPending after create);
-    // verified teachers have full read/write access to manage student progress.
+    // without testScope, and either freeSelectEnabled/freeSelectReviewPending both omitted/false OR both true for
+    // first-login teacher review; cannot modify selfStudyEnabled, passThresholdPercent, freeSelectEnabled,
+    // freeSelectReviewPending, or testScope after create);
+    // verified teachers have full read/write access to manage student progress (including setting/modifying/clearing testScope).
     match /kumon_student_progress/{studentId} {
       allow read: if isKumonOwner(studentId) || isKumonTeacher();
 
@@ -634,6 +674,7 @@ service cloud.firestore {
             isKumonOwner(studentId)
             && incoming().selfStudyEnabled == true
             && incoming().passThresholdPercent == 90
+            && !('testScope' in incoming())
             && (
               (
                 (!('freeSelectEnabled' in incoming()) || incoming().freeSelectEnabled == false)
@@ -663,6 +704,10 @@ service cloud.firestore {
             && (
               (!('freeSelectReviewPending' in incoming()) && !('freeSelectReviewPending' in existing())) ||
               (('freeSelectReviewPending' in incoming()) && ('freeSelectReviewPending' in existing()) && incoming().freeSelectReviewPending == existing().freeSelectReviewPending)
+            )
+            && (
+              (!('testScope' in incoming()) && !('testScope' in existing())) ||
+              (('testScope' in incoming()) && ('testScope' in existing()) && incoming().testScope == existing().testScope)
             )
           )
         );

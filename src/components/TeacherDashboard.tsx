@@ -7,6 +7,7 @@ import {
   ChevronRight,
   CornerUpLeft,
   Download,
+  FlaskConical,
   MessageSquare,
   Minus,
   PanelLeft,
@@ -33,6 +34,7 @@ import { FirstLoginReviewModal } from './FirstLoginReviewModal';
 import { StudentAnalyticsPanel } from './StudentAnalyticsPanel';
 import { StudentProfileModal } from './StudentProfileModal';
 import { StudyGoalModal } from './StudyGoalModal';
+import { TestScopeModal } from './TestScopeModal';
 import {
   TeacherOverviewDashboard,
   type RecentActivityItem,
@@ -42,17 +44,28 @@ import {
   getRemediationSteps,
   getStepSummary,
   MICRO_STEPS_BY_STAGE,
+  resolveStepId,
   STAGE_GROUPS,
   STAGE_TO_KUMON_RANK,
   type StageGroup,
 } from '../lib/contentLoader';
+import {
+  getTestScopeProgress,
+  getTestScopeStepIdSet,
+  summarizeStepRange,
+} from '../lib/testScopeUtils';
 import {
   subscribeAppFeedbacks,
   updateAppFeedbackStatus,
   type AppFeedbackRecord,
 } from '../lib/firestoreSync';
 import { buildFeedbackExportLog, type ProgressMap } from '../lib/store';
-import type { StudyGoal, UserAccount, VariantProblemSet } from '../types/curriculum';
+import type {
+  StudyGoal,
+  TestScope,
+  UserAccount,
+  VariantProblemSet,
+} from '../types/curriculum';
 
 interface TeacherDashboardProps {
   teacher: UserAccount;
@@ -81,6 +94,7 @@ interface TeacherDashboardProps {
   onResolveFirstLoginFreeSelect: (decisions: Record<string, boolean>) => void;
   onUpdatePassThreshold: (studentId: string, threshold: number) => void;
   onUpdateStudyGoal: (studentId: string, goal: StudyGoal | null) => void;
+  onBulkUpdateTestScope: (studentIds: string[], scope: TestScope | null) => void;
   onUpdateStudentProfile: (updated: UserAccount) => Promise<void>;
   onBatchPurgeDateRecords: (targetDateJst: string, studentIds: string[]) => Promise<void>;
   onResetDemo: () => void;
@@ -114,6 +128,7 @@ function getClassGroupLabel(stu: UserAccount): string {
 }
 
 export function TeacherDashboard({
+  teacher,
   students,
   progressStore,
   variantPool,
@@ -129,6 +144,7 @@ export function TeacherDashboard({
   onResolveFirstLoginFreeSelect,
   onUpdatePassThreshold,
   onUpdateStudyGoal,
+  onBulkUpdateTestScope,
   onUpdateStudentProfile,
   onBatchPurgeDateRecords,
 }: TeacherDashboardProps) {
@@ -142,6 +158,7 @@ export function TeacherDashboard({
   const [zoomedScreenshot, setZoomedScreenshot] = useState<string | null>(null);
   const [editingProfile, setEditingProfile] = useState(false);
   const [editingGoal, setEditingGoal] = useState(false);
+  const [testScopeTargetIds, setTestScopeTargetIds] = useState<string[] | null>(null);
   // 初回ログイン生徒の権限確認ポップアップ（未確認生徒がいれば自動で開く、保留時は再表示バッジを出して待機）
   const [firstLoginModalDismissed, setFirstLoginModalDismissed] = useState(false);
 
@@ -246,6 +263,30 @@ export function TeacherDashboard({
       return hay.includes(q);
     });
   }, [classScopedStudents, searchQuery]);
+
+  const allClassGroups = useMemo(() => {
+    const map = new Map<string, { label: string; sortKey: string; members: UserAccount[] }>();
+    for (const s of students) {
+      const label = getClassGroupLabel(s);
+      const sortKey = `${s.grade || 'zzz'}-${String(s.classNumber ?? 99).padStart(2, '0')}-${label}`;
+      const existing = map.get(label);
+      if (existing) {
+        existing.members.push(s);
+      } else {
+        map.set(label, { label, sortKey, members: [s] });
+      }
+    }
+    return Array.from(map.values())
+      .sort((a, b) => a.sortKey.localeCompare(b.sortKey, 'ja'))
+      .map((group) => ({
+        label: group.label,
+        members: [...group.members].sort((a, b) => {
+          const nCmp = (a.studentNumber ?? 999) - (b.studentNumber ?? 999);
+          if (nCmp !== 0) return nCmp;
+          return a.name.localeCompare(b.name, 'ja');
+        }),
+      }));
+  }, [students]);
 
   const groupedStudents = useMemo(() => {
     const map = new Map<string, { label: string; sortKey: string; members: UserAccount[] }>();
@@ -701,6 +742,14 @@ export function TeacherDashboard({
                   </div>
                 </div>
               </div>
+              <button
+                type="button"
+                onClick={() => setTestScopeTargetIds(validSelectedIds)}
+                className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-[11px] font-black text-white shadow-2xs transition hover:bg-indigo-700"
+              >
+                <FlaskConical className="h-3.5 w-3.5" />
+                <span>選択中 {validSelectedIds.length}名のテスト範囲を設定・解除</span>
+              </button>
             </div>
           )}
         </div>
@@ -843,6 +892,14 @@ export function TeacherDashboard({
                                     </span>
                                   </div>
                                   <div className="flex shrink-0 items-center gap-1">
+                                    {Boolean(prog?.testScope?.ranges?.length) && (
+                                      <span
+                                        className="rounded bg-indigo-600 px-1 py-0.5 text-[9px] font-black text-white"
+                                        title={`テスト範囲：${prog?.testScope?.title}`}
+                                      >
+                                        TEST
+                                      </span>
+                                    )}
                                     {avgAcc !== null && (
                                       <span
                                         className={`rounded px-1 py-0.5 font-mono text-[10px] font-bold ${
@@ -1133,11 +1190,21 @@ export function TeacherDashboard({
                       onChange={(e) => setAssignStepId(e.target.value)}
                       className="w-full rounded-lg border border-neutral-200 bg-neutral-50 px-2.5 py-2 text-xs font-medium text-neutral-900 focus:border-neutral-900 focus:bg-white focus:outline-none"
                     >
-                      {stageSteps.map((step) => (
-                        <option key={step.id} value={step.id}>
-                          [{step.category}] {step.title}（{step.questionCount}問）
-                        </option>
-                      ))}
+                      {stageSteps.map((step) => {
+                        const gIdx = ALL_MICRO_STEPS.findIndex((x) => x.id === step.id);
+                        const stuDone = selectedProgress.completedStepIds.some(
+                          (cid) => resolveStepId(cid) === step.id
+                        );
+                        const stuTest = getTestScopeStepIdSet(selectedProgress.testScope).has(
+                          step.id
+                        );
+                        const flags = `${stuTest ? '[TEST] ' : ''}${stuDone ? '✓済 ' : ''}`;
+                        return (
+                          <option key={step.id} value={step.id}>
+                            {flags}S{gIdx + 1} [{step.category}] {step.title}（{step.questionCount}問）
+                          </option>
+                        );
+                      })}
                     </select>
                     <button
                       type="button"
@@ -1356,6 +1423,17 @@ export function TeacherDashboard({
                     </button>
                   </div>
                 </div>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    setTestScopeTargetIds(classScopedStudents.map((s) => s.id))
+                  }
+                  className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-2 text-xs font-bold text-white shadow-2xs transition hover:bg-indigo-700"
+                >
+                  <FlaskConical className="h-3.5 w-3.5" />
+                  <span>クラス別テスト範囲を設定・解除</span>
+                </button>
               </div>
             )}
           </div>
@@ -1621,6 +1699,18 @@ export function TeacherDashboard({
           )}
           <button
             type="button"
+            onClick={() =>
+              setTestScopeTargetIds(classScopedStudents.map((s) => s.id))
+            }
+            className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-bold text-indigo-900 transition hover:bg-indigo-600 hover:text-white"
+            title="クラス単位・複数範囲（数学Ⅰ＋数学Aなど）でテスト範囲を設定・解除"
+          >
+            <FlaskConical className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">テスト範囲</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setIsRosterOpen((prev) => !prev)}
             className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-bold transition ${
               isRosterOpen
@@ -1711,6 +1801,7 @@ export function TeacherDashboard({
                 const stuRank = computeStudentRank(selectedProgress);
                 const stuPortrait = computeStepPortrait(selectedProgress.completedStepIds.length);
                 const stuGoalPace = computeGoalPace(selectedProgress);
+                const stuTestProg = getTestScopeProgress(selectedProgress);
                 return (
                   <>
                     {/* Sleek Minimal Student Identity Bar */}
@@ -1744,13 +1835,35 @@ export function TeacherDashboard({
                             <p className="mt-1 inline-flex flex-wrap items-center gap-1.5 rounded-lg bg-teal-50/80 px-2 py-0.5 text-[11px] font-semibold text-teal-900">
                               <Target className="h-3 w-3 text-teal-700" />
                               <span>
-                                目標：{formatGoalDateJa(stuGoalPace.goal.targetDate)} までに STEP{' '}
-                                {stuGoalPace.targetStepNumber}
+                                目標：{formatGoalDateJa(stuGoalPace.goal.targetDate)} までに{' '}
+                                {stuGoalPace.isMultiRange
+                                  ? stuGoalPace.rangeBreakdown
+                                      .map(
+                                        (r) =>
+                                          `${r.label}(S${r.startStepNumber}〜${r.endStepNumber})`
+                                      )
+                                      .join('＋')
+                                  : `STEP ${stuGoalPace.targetStepNumber}`}
                                 {stuGoalPace.isGoalAchieved
                                   ? '（達成済！）'
                                   : stuGoalPace.isTodayGoalMet
                                   ? `（1日${stuGoalPace.dailyQuota}S・今日ノルマ達成）`
-                                  : `（1日${stuGoalPace.dailyQuota}S・今日はSTEP ${stuGoalPace.todayTargetStepNumber}まで）`}
+                                  : `（1日${stuGoalPace.dailyQuota}S・今日残り${stuGoalPace.todayRemainingSteps}S）`}
+                              </span>
+                            </p>
+                          )}
+                          {selectedProgress.testScope && stuTestProg && (
+                            <p className="mt-1 ml-1 inline-flex flex-wrap items-center gap-1.5 rounded-lg bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-950">
+                              <FlaskConical className="h-3 w-3 text-indigo-600" />
+                              <span>
+                                TEST「{selectedProgress.testScope.title}」：
+                                {selectedProgress.testScope.ranges
+                                  .map((r) => {
+                                    const s = summarizeStepRange(r);
+                                    return `${s.label}(S${s.startStepNumber}〜${s.endStepNumber})`;
+                                  })
+                                  .join('＋')}
+                                （{stuTestProg.completed}/{stuTestProg.total}完了）
                               </span>
                             </p>
                           )}
@@ -1759,6 +1872,15 @@ export function TeacherDashboard({
 
                       {/* Compact Icon Actions */}
                       <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setTestScopeTargetIds([selectedStudent.id])}
+                          className="rounded-lg border border-indigo-200 bg-indigo-50 p-2 text-indigo-700 transition hover:bg-indigo-600 hover:text-white"
+                          title="この生徒のテスト範囲を設定・解除"
+                          aria-label="テスト範囲設定"
+                        >
+                          <FlaskConical className="h-4 w-4" />
+                        </button>
                         <button
                           type="button"
                           onClick={() => setEditingGoal(true)}
@@ -2172,6 +2294,25 @@ export function TeacherDashboard({
             );
           }}
           onClose={() => setShowDateCleanup(false)}
+        />
+      )}
+
+      {testScopeTargetIds !== null && (
+        <TestScopeModal
+          teacherName={teacher.name}
+          students={students}
+          classGroups={allClassGroups}
+          progressStore={progressStore}
+          initialStudentIds={testScopeTargetIds}
+          onApplyTestScope={(targetIds, scope) => {
+            onBulkUpdateTestScope(targetIds, scope);
+            showToast(
+              scope
+                ? `${targetIds.length}名にテスト範囲「${scope.title}」を設定しました`
+                : `${targetIds.length}名のテスト範囲を解除しました`
+            );
+          }}
+          onClose={() => setTestScopeTargetIds(null)}
         />
       )}
 

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { FeedbackModal } from './components/FeedbackModal';
 import { LoginView } from './components/LoginView';
 import { Navbar } from './components/Navbar';
+import { PrimeSearchModal } from './components/PrimeSearchModal';
 import { RoleSetupView, type RoleSetupPayload } from './components/RoleSetupView';
 import { StudentDashboard } from './components/StudentDashboard';
 import { StudentProfileModal } from './components/StudentProfileModal';
@@ -43,6 +44,7 @@ import {
   toggleStudentSelfStudy,
   updateStudentPassThreshold,
   updateStudentStudyGoal,
+  updateStudentTestScope,
   type ProgressMap,
 } from './lib/store';
 import {
@@ -73,6 +75,7 @@ export default function App() {
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [profileEditOpen, setProfileEditOpen] = useState(false);
   const [studentGoalModalOpen, setStudentGoalModalOpen] = useState(false);
+  const [primeSearchOpen, setPrimeSearchOpen] = useState(false);
   const [studentSelectedViewStepId, setStudentSelectedViewStepId] = useState<string | null>(null);
   const [googleDisplayName, setGoogleDisplayName] = useState<string>('');
   const [teacherOpenFeedbackCount, setTeacherOpenFeedbackCount] = useState<number>(0);
@@ -257,36 +260,39 @@ export default function App() {
     ? normalizedGoogleKana
     : undefined;
 
+  const handleStudentSelectStep = (stepId: string | null) => {
+    if (
+      stepId &&
+      user.role === 'student' &&
+      currentStudentProgress?.freeSelectEnabled
+    ) {
+      setProgressStore((prev) => {
+        const base = prev[user.id]
+          ? prev
+          : { ...prev, [user.id]: currentStudentProgress };
+        const next = assignStudentStep(base, user.id, stepId);
+        persistIfFirebase(next[user.id]);
+        return next;
+      });
+      setStudentSelectedViewStepId(null);
+    } else {
+      setStudentSelectedViewStepId(stepId);
+    }
+  };
+
   return (
     <div className="min-h-screen bg-[#F4F6F4]">
       <Navbar
         user={user}
         stepSubtitle={currentStepTitle}
         onOpenFeedback={() => setFeedbackOpen(true)}
+        onOpenPrimeSearch={() => setPrimeSearchOpen(true)}
         onOpenProfileEdit={
           user.role === 'student' ? () => setProfileEditOpen(true) : undefined
         }
         studentProgress={currentStudentProgress}
         studentSelectedViewStepId={studentSelectedViewStepId}
-        onStudentSelectViewStepId={(stepId) => {
-          if (
-            stepId &&
-            user.role === 'student' &&
-            currentStudentProgress?.freeSelectEnabled
-          ) {
-            setProgressStore((prev) => {
-              const base = prev[user.id]
-                ? prev
-                : { ...prev, [user.id]: currentStudentProgress };
-              const next = assignStudentStep(base, user.id, stepId);
-              persistIfFirebase(next[user.id]);
-              return next;
-            });
-            setStudentSelectedViewStepId(null);
-          } else {
-            setStudentSelectedViewStepId(stepId);
-          }
-        }}
+        onStudentSelectViewStepId={handleStudentSelectStep}
         onOpenStudentGoalModal={
           user.role === 'student' ? () => setStudentGoalModalOpen(true) : undefined
         }
@@ -299,6 +305,15 @@ export default function App() {
         }
         onLogout={handleLogout}
       />
+
+      {primeSearchOpen && (
+        <PrimeSearchModal
+          role={user.role}
+          studentProgress={currentStudentProgress}
+          onSelectStep={user.role === 'student' ? handleStudentSelectStep : undefined}
+          onClose={() => setPrimeSearchOpen(false)}
+        />
+      )}
 
       {studentGoalModalOpen && user.role === 'student' && currentStudentProgress && (
         <StudyGoalModal
@@ -510,6 +525,16 @@ export default function App() {
             setProgressStore((prev) => {
               const next = updateStudentStudyGoal(prev, studentId, goal);
               persistIfFirebase(next[studentId]);
+              return next;
+            });
+          }}
+          onBulkUpdateTestScope={(studentIds, scope) => {
+            setProgressStore((prev) => {
+              let next = prev;
+              for (const sid of studentIds) {
+                next = updateStudentTestScope(next, sid, scope);
+                persistIfFirebase(next[sid]);
+              }
               return next;
             });
           }}

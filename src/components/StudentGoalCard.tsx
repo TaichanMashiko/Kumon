@@ -186,8 +186,20 @@ export function StudentGoalCard({ progress, onOpenGoalModal }: StudentGoalCardPr
             <span className="inline-flex items-center gap-1">
               <Flag className="h-3 w-3 text-slate-400" />
               最終目標：
-              <strong className="font-mono text-slate-800">STEP {pace.targetStepNumber}</strong>（
-              {pace.targetStage}・{pace.targetTitle}）
+              {pace.isMultiRange ? (
+                <strong className="text-slate-800">
+                  {pace.rangeBreakdown
+                    .map((r) => `${r.label}(S${r.startStepNumber}〜${r.endStepNumber})`)
+                    .join(' ＋ ')}
+                </strong>
+              ) : (
+                <>
+                  <strong className="font-mono text-slate-800">
+                    STEP {pace.targetStepNumber}
+                  </strong>
+                  （{pace.targetStage}・{pace.targetTitle}）
+                </>
+              )}
             </span>
           </div>
           <span className="font-mono font-bold text-slate-700">

@@ -4,6 +4,7 @@ import type {
   RemediationOutcomeRecord,
   StudentProgress,
   StudyGoal,
+  TestScope,
 } from '../types/curriculum';
 import { getNextStepId, getStepSummary, resolveStepId } from './contentLoader';
 
@@ -480,6 +481,27 @@ export function updateStudentStudyGoal(
     nextProgress.studyGoal = goal;
   } else {
     delete nextProgress.studyGoal;
+  }
+  const updated: ProgressMap = {
+    ...store,
+    [studentId]: nextProgress,
+  };
+  saveProgressStore(updated);
+  return updated;
+}
+
+export function updateStudentTestScope(
+  store: ProgressMap,
+  studentId: string,
+  testScope: TestScope | null
+): ProgressMap {
+  const current = store[studentId];
+  if (!current) return store;
+  const nextProgress: StudentProgress = { ...current };
+  if (testScope && testScope.ranges.length > 0) {
+    nextProgress.testScope = testScope;
+  } else {
+    delete nextProgress.testScope;
   }
   const updated: ProgressMap = {
     ...store,

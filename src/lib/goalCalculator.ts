@@ -1,8 +1,22 @@
 import { ALL_MICRO_STEPS, getStepSummary, resolveStepId } from './contentLoader';
+import { expandStepRangesToIndices, summarizeStepRange } from './testScopeUtils';
 import type { StudentProgress, StudyGoal } from '../types/curriculum';
+
+export interface GoalRangeBreakdown {
+  label: string;
+  startStepNumber: number;
+  endStepNumber: number;
+  startStepId: string;
+  endStepId: string;
+  total: number;
+  completed: number;
+  remaining: number;
+}
 
 export interface GoalPaceSummary {
   goal: StudyGoal;
+  isMultiRange: boolean;
+  rangeBreakdown: GoalRangeBreakdown[];
   targetIndex: number; // 0-based
   targetStepNumber: number; // 1-based
   targetStage: string;
@@ -75,35 +89,167 @@ export function formatGoalDateJa(yyyyMmDd: string): string {
 }
 
 /**
- * 生徒の現在位置・今日クリアした実績・目標ステップ＆目標日から、
- * 「今日は STEP ○○ まで進めると目標達成！」をブレずに算出する
+ * 生徒の現在位置・今日クリアした実績・目標ステップ（単一目標 or 複数単元レンジ）＆目標日から、
+ * 「今日は残り ○ STEP（STEP ○○ まで）」をブレずに算出する
  */
 export function computeGoalPace(
   progress: StudentProgress,
   goalOverride?: StudyGoal
 ): GoalPaceSummary | null {
   const goal = goalOverride ?? progress.studyGoal;
-  if (!goal || !goal.targetStepId || !goal.targetDate) return null;
+  if (!goal || !goal.targetDate) return null;
 
-  const resolvedTargetId = resolveStepId(goal.targetStepId);
+  const hasMultiRanges = Boolean(goal.ranges && goal.ranges.length > 0);
+  if (!hasMultiRanges && !goal.targetStepId) return null;
+
   const resolvedCurrentId = resolveStepId(progress.currentStepId);
-
-  const targetSummary = getStepSummary(resolvedTargetId);
   const currentSummary = getStepSummary(resolvedCurrentId);
-
-  const targetIndex = targetSummary.index;
   const currentIndex = currentSummary.index;
 
   const completedSet = new Set(progress.completedStepIds.map((id) => resolveStepId(id)));
 
-  // 目標達成判定：現在位置が目標を超えている、または目標ステップ自体をクリア済みかつ現在位置が目標以上
+  // 今日すでに合格（クリア）したステップID集合
+  const todayStart = new Date();
+  todayStart.setHours(0, 0, 0, 0);
+  const todayStartMs = todayStart.getTime();
+  const allTodayClearedIds = new Set<string>();
+  for (const app of progress.approvals) {
+    if (!app.passed) continue;
+    const ms = Date.parse(app.approvedAt);
+    if (!Number.isNaN(ms) && ms >= todayStartMs) {
+      allTodayClearedIds.add(resolveStepId(app.stepId));
+    }
+  }
+
+  // 日数計算（今日を含めた残り日数）
+  const todayStr = getTodayDateStr();
+  const todayMs = parseLocalDateMiddayMs(todayStr);
+  const targetMs = parseLocalDateMiddayMs(goal.targetDate);
+  const diffDays = Math.round((targetMs - todayMs) / (24 * 60 * 60 * 1000));
+
+  // =========================================================================
+  // モードA: 複数単元・複数範囲モード（例：数学Ⅰ STEP 501〜520 ＋ 数学A STEP 610〜625）
+  // =========================================================================
+  if (hasMultiRanges && goal.ranges) {
+    const targetIndices = expandStepRangesToIndices(goal.ranges);
+    if (targetIndices.length === 0) return null;
+
+    const targetIdSet = new Set(targetIndices.map((idx) => ALL_MICRO_STEPS[idx].id));
+    const remainingIndices = targetIndices.filter(
+      (idx) => !completedSet.has(ALL_MICRO_STEPS[idx].id)
+    );
+    const remainingSteps = remainingIndices.length;
+    const isGoalAchieved = remainingSteps === 0;
+
+    const isOverdue = diffDays < 0 && !isGoalAchieved;
+    const overdueDays = isOverdue ? Math.abs(diffDays) : 0;
+    const daysRemaining = diffDays >= 0 ? diffDays + 1 : 1;
+
+    let todayClearedCount = 0;
+    for (const sid of allTodayClearedIds) {
+      if (targetIdSet.has(sid)) todayClearedCount += 1;
+    }
+
+    const remainingAtStartOfToday = remainingSteps + todayClearedCount;
+    const dailyQuota = isGoalAchieved
+      ? 0
+      : Math.max(1, Math.ceil(remainingAtStartOfToday / daysRemaining));
+
+    const todayRemainingSteps = isGoalAchieved
+      ? 0
+      : Math.max(0, Math.min(remainingSteps, dailyQuota - todayClearedCount));
+    const isTodayGoalMet = isGoalAchieved || todayRemainingSteps === 0;
+
+    const lastIdx = targetIndices[targetIndices.length - 1];
+    const lastStep = ALL_MICRO_STEPS[lastIdx];
+
+    // 今日の着地ステップ：現在位置以降の未クリア目標ステップから順に数え、足りなければ先頭から折り返す
+    let todayTargetIndex = lastIdx;
+    if (!isGoalAchieved) {
+      if (isTodayGoalMet) {
+        todayTargetIndex = remainingIndices[0] ?? lastIdx;
+      } else {
+        const orderedRemaining = [
+          ...remainingIndices.filter((idx) => idx >= currentIndex),
+          ...remainingIndices.filter((idx) => idx < currentIndex),
+        ];
+        todayTargetIndex =
+          orderedRemaining[Math.min(todayRemainingSteps - 1, orderedRemaining.length - 1)] ??
+          lastIdx;
+      }
+    }
+    const todayTargetStep = ALL_MICRO_STEPS[todayTargetIndex] ?? lastStep;
+
+    const completedCount = targetIndices.length - remainingSteps;
+    const goalProgressPercent = isGoalAchieved
+      ? 100
+      : Math.min(99, Math.round((completedCount / Math.max(1, targetIndices.length)) * 100));
+
+    const rangeBreakdown: GoalRangeBreakdown[] = goal.ranges.map((r) => {
+      const sum = summarizeStepRange(r);
+      let comp = 0;
+      for (let i = sum.startIndex; i <= sum.endIndex; i++) {
+        if (completedSet.has(ALL_MICRO_STEPS[i].id)) comp += 1;
+      }
+      return {
+        label: sum.label,
+        startStepNumber: sum.startStepNumber,
+        endStepNumber: sum.endStepNumber,
+        startStepId: sum.startStepId,
+        endStepId: sum.endStepId,
+        total: sum.stepCount,
+        completed: comp,
+        remaining: Math.max(0, sum.stepCount - comp),
+      };
+    });
+
+    const multiStageLabel =
+      rangeBreakdown.length === 1
+        ? rangeBreakdown[0].label
+        : rangeBreakdown.map((b) => b.label).join(' ＋ ');
+
+    return {
+      goal,
+      isMultiRange: true,
+      rangeBreakdown,
+      targetIndex: lastIdx,
+      targetStepNumber: lastIdx + 1,
+      targetStage: multiStageLabel,
+      targetTitle:
+        goal.label?.trim() ||
+        `${rangeBreakdown.length}範囲（全${targetIndices.length}STEP）`,
+      currentIndex,
+      currentStepNumber: currentIndex + 1,
+      remainingSteps,
+      isGoalAchieved,
+      daysRemaining,
+      isOverdue,
+      overdueDays,
+      dailyQuota,
+      todayClearedCount,
+      todayRemainingSteps,
+      isTodayGoalMet,
+      todayTargetStepNumber: todayTargetIndex + 1,
+      todayTargetStepId: todayTargetStep.id,
+      todayTargetStage: todayTargetStep.stage,
+      todayTargetTitle: todayTargetStep.title,
+      goalProgressPercent,
+    };
+  }
+
+  // =========================================================================
+  // モードB: 従来の単一目標ステップモード（現在位置 〜 targetStepId）
+  // =========================================================================
+  const resolvedTargetId = resolveStepId(goal.targetStepId);
+  const targetSummary = getStepSummary(resolvedTargetId);
+  const targetIndex = targetSummary.index;
+
   let remainingSteps = 0;
   if (currentIndex > targetIndex) {
     remainingSteps = 0;
   } else if (currentIndex === targetIndex) {
     remainingSteps = completedSet.has(resolvedTargetId) ? 0 : 1;
   } else {
-    // currentIndex .. targetIndex までの未クリアステップ数をカウント
     for (let i = currentIndex; i <= targetIndex; i++) {
       if (!completedSet.has(ALL_MICRO_STEPS[i].id)) {
         remainingSteps += 1;
@@ -112,35 +258,18 @@ export function computeGoalPace(
   }
 
   const isGoalAchieved = remainingSteps === 0;
-
-  // 日数計算（今日を含めた残り日数）
-  const todayStr = getTodayDateStr();
-  const todayMs = parseLocalDateMiddayMs(todayStr);
-  const targetMs = parseLocalDateMiddayMs(goal.targetDate);
-  const diffDays = Math.round((targetMs - todayMs) / (24 * 60 * 60 * 1000));
   const isOverdue = diffDays < 0 && !isGoalAchieved;
   const overdueDays = isOverdue ? Math.abs(diffDays) : 0;
   const daysRemaining = diffDays >= 0 ? diffDays + 1 : 1;
 
-  // 今日すでに合格（クリア）したステップ数（重複ステップは1回カウント）
-  const todayStart = new Date();
-  todayStart.setHours(0, 0, 0, 0);
-  const todayStartMs = todayStart.getTime();
-  const todayClearedStepIds = new Set<string>();
-  for (const app of progress.approvals) {
-    if (!app.passed) continue;
-    const ms = Date.parse(app.approvedAt);
-    if (!Number.isNaN(ms) && ms >= todayStartMs) {
-      const sid = resolveStepId(app.stepId);
-      const sIdx = ALL_MICRO_STEPS.findIndex((s) => s.id === sid);
-      if (sIdx >= 0 && sIdx <= targetIndex) {
-        todayClearedStepIds.add(sid);
-      }
+  let todayClearedCount = 0;
+  for (const sid of allTodayClearedIds) {
+    const sIdx = ALL_MICRO_STEPS.findIndex((s) => s.id === sid);
+    if (sIdx >= 0 && sIdx <= targetIndex) {
+      todayClearedCount += 1;
     }
   }
-  const todayClearedCount = todayClearedStepIds.size;
 
-  // 今日の開始時点での残りステップ数から1日ノルマを算出（今日クリアしても今日のゴールが逃げない！）
   const remainingAtStartOfToday = remainingSteps + todayClearedCount;
   const dailyQuota = isGoalAchieved
     ? 0
@@ -151,14 +280,11 @@ export function computeGoalPace(
     : Math.max(0, Math.min(remainingSteps, dailyQuota - todayClearedCount));
   const isTodayGoalMet = isGoalAchieved || todayRemainingSteps === 0;
 
-  // 「今日はこのステップまで終わらせよう！」の具体的な着地ステップを算出
   let todayTargetIndex = targetIndex;
   if (!isGoalAchieved) {
     if (isTodayGoalMet) {
-      // 今日のノルマ完了時は、直近クリアした到達ラインを表示
       todayTargetIndex = Math.min(targetIndex, Math.max(0, currentIndex - 1));
     } else {
-      // currentIndex から未クリアステップを todayRemainingSteps 個数えた地点が今日の着地ステップ
       let needed = todayRemainingSteps;
       let cursor = currentIndex;
       while (cursor <= targetIndex) {
@@ -176,7 +302,6 @@ export function computeGoalPace(
 
   const todayTargetStep = ALL_MICRO_STEPS[todayTargetIndex] ?? ALL_MICRO_STEPS[targetIndex];
 
-  // 目標ステップまでの全体達成率
   const goalTotalSpan = Math.max(1, targetIndex + 1);
   let completedUpToTarget = 0;
   for (let i = 0; i <= targetIndex; i++) {
@@ -190,6 +315,8 @@ export function computeGoalPace(
 
   return {
     goal,
+    isMultiRange: false,
+    rangeBreakdown: [],
     targetIndex,
     targetStepNumber: targetIndex + 1,
     targetStage: targetSummary.stage,
