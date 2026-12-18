@@ -15,13 +15,6 @@ function formatSliceRangeLabel(slots: PrimeProblemSlot[], fallback: string): str
   return firstNum === lastNum ? `A問題 No.${firstNum}` : `A問題 No.${firstNum}〜${lastNum}`;
 }
 
-function buildCompositionLabel(origCount: number, succeedCount: number, aiCount: number): string {
-  const parts = [`原題${origCount}`];
-  if (succeedCount > 0) parts.push(`サクシード${succeedCount}`);
-  if (aiCount > 0) parts.push(`AI${aiCount}`);
-  return parts.join('＋');
-}
-
 function makeUnifiedSpec(
   unit: PrimeUnitDef,
   id: string,
@@ -39,7 +32,6 @@ function makeUnifiedSpec(
     ? formatSliceRangeLabel(slice, unit.rangeLabel)
     : unit.rangeLabel;
   const partTag = partSuffix ? `・${partSuffix}` : '';
-  const compLabel = buildCompositionLabel(origCount, succeedCount, aiCount);
 
   const supplementDesc =
     succeedCount > 0 && aiCount > 0
@@ -52,7 +44,7 @@ function makeUnifiedSpec(
     id,
     stage: unit.stage,
     category: unit.category,
-    title: `【PRIME】${unit.sectionTitle}（${rangeLabel}${partTag}｜${compLabel}）`,
+    title: `【PRIME】${unit.sectionTitle}（${rangeLabel}${partTag}）`,
     questionCount: totalCount,
     explanation:
       `学校問題集『改訂版 PRIME ${unit.subject}』の **${rangeLabel}**（原題 **${origCount}問**）をそのまま収録し、${supplementDesc} のドリルです。` +
