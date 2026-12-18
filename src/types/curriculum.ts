@@ -191,6 +191,8 @@ export interface StudentProgress {
   studyGoal?: StudyGoal;
   /** 教員が設定したテスト範囲（ステップ自由選択OFFの生徒でも範囲内のステップは選択可能） */
   testScope?: TestScope;
+  /** LoL風フレンド欄でお気に入り登録した友人のユーザーID一覧 */
+  favoriteFriendIds?: string[];
   clarityRatings: Record<string, ClarityRating>;
   confusionNotes: ConfusionNoteEntry[];
   approvals: ApprovalRecord[];

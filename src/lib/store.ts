@@ -187,6 +187,30 @@ export function toggleStudentSelfStudy(
   return updated;
 }
 
+export function toggleFavoriteFriend(
+  store: ProgressMap,
+  studentId: string,
+  friendId: string
+): ProgressMap {
+  const current = store[studentId];
+  if (!current || !friendId || friendId === studentId) return store;
+  const existing = Array.isArray(current.favoriteFriendIds)
+    ? current.favoriteFriendIds
+    : [];
+  const nextIds = existing.includes(friendId)
+    ? existing.filter((id) => id !== friendId)
+    : [...existing, friendId].slice(0, 100);
+  const updated: ProgressMap = {
+    ...store,
+    [studentId]: {
+      ...current,
+      favoriteFriendIds: nextIds,
+    },
+  };
+  saveProgressStore(updated);
+  return updated;
+}
+
 export function toggleStudentFreeSelect(
   store: ProgressMap,
   studentId: string,

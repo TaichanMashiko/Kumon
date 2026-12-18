@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import { computeStepPortrait } from '../lib/rankSystem';
 import { RankEmblemSvg } from './RankEmblemSvg';
 
@@ -20,7 +21,8 @@ export function StepPortraitSvg({
   className = 'h-28 w-28 sm:h-32 sm:w-32',
 }: StepPortraitSvgProps) {
   const { border, stars, ornamentTier } = computeStepPortrait(solvedSteps);
-  const uid = `owp-${border.id}-${rank}-${solvedSteps}-${stars}`;
+  const reactId = useId().replace(/[^a-zA-Z0-9_-]/g, '');
+  const uid = `owp-${border.id}-${rank}-${solvedSteps}-${stars}-${reactId}`;
   const isHighTier =
     border.id === 'platinum' ||
     border.id === 'diamond' ||

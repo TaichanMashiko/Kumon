@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import { RANK_TIERS } from '../lib/rankSystem';
 
 interface RankEmblemSvgProps {
@@ -12,7 +13,8 @@ interface RankEmblemSvgProps {
 export function RankEmblemSvg({ rank, className = 'h-24 w-24' }: RankEmblemSvgProps) {
   const safeRank = Math.max(1, Math.min(20, Math.round(rank)));
   const spec = RANK_TIERS[safeRank - 1];
-  const uid = `rk${safeRank}`;
+  const reactId = useId().replace(/[^a-zA-Z0-9_-]/g, '');
+  const uid = `rk${safeRank}-${reactId}`;
 
   // Visual feature flags escalating cleanly from Rank 1 to Rank 20
   const hasSparkles = safeRank >= 4;

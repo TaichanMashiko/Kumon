@@ -3,6 +3,8 @@ import type { StudentProgress, UserAccount } from '../types/curriculum';
 
 export interface AnonymousStandingEntry {
   studentId: string;
+  /** フレンド欄検索・表示用の氏名（メールアドレスや出席番号は含まない） */
+  displayName?: string;
   classGroup: string;
   completedCount: number;
   currentStepNumber: number;
@@ -76,8 +78,11 @@ export function buildAnonymousStandingEntry(
     ALL_MICRO_STEPS.findIndex((s) => s.id === resolveStepId(progress.currentStepId))
   );
 
+  const cleanName = (user.name || '').trim().slice(0, 100);
+
   return {
     studentId: user.id,
+    ...(cleanName ? { displayName: cleanName } : {}),
     classGroup: getClassGroupForStanding(user),
     completedCount: Math.min(1000, Math.max(0, progress.completedStepIds?.length ?? 0)),
     currentStepNumber: Math.min(1000, Math.max(1, curIdx + 1)),

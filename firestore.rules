@@ -59,6 +59,7 @@ rules_version = '2';
 //       - remediationOutcomes: list (optional, <= 1000 items)
 //       - studyGoal: map (optional; targetStepId, targetDate YYYY-MM-DD, optional label <= 80 chars, optional ranges list of 1..10 StepRange maps [startStepId, endStepId, optional label <= 80 chars], setBy 'student'|'teacher', updatedAt ISO 8601)
 //       - testScope: map (optional; teacher-only to set/modify/clear; title 1..80 chars, optional examDate YYYY-MM-DD, ranges list of 1..10 StepRange maps [startStepId, endStepId, optional label <= 80 chars], updatedBy 1..100 chars, updatedAt ISO 8601)
+//       - favoriteFriendIds: list (optional, <= 100 items; student personal friend bookmark list)
 //
 //   Collection: /kumon_shared_variants/{variantId}
 //     Document ID: `${stepId}-v${variantNumber}` (matches `id` field)
@@ -103,10 +104,11 @@ rules_version = '2';
 //
 //   Collection: /kumon_leaderboard_entries/{studentId}
 //     Document ID: Student Firebase Auth UID (matches `studentId` field)
-//     Note: Strictly NO PII (no name, email, or studentNumber). Used for anonymous class & school standings.
+//     Note: Student displayName only (strictly NO email or studentNumber). Used for class/school standings and the school friend progress sidebar.
 //     Fields:
 //       - studentId: string (required, immutable, == studentId, 1..128 chars, valid Kumon doc ID)
 //       - classGroup: string (required, 1..60 chars, e.g. "高校1年 5組")
+//       - displayName: string (optional, 1..100 chars; student display name only, strictly NO email or studentNumber)
 //       - completedCount: int (required, 0..1000)
 //       - currentStepNumber: int (required, 1..1000)
 //       - weeklyClearedCount: int (required, 0..1000)
@@ -341,7 +343,8 @@ service cloud.firestore {
           'passThresholdPercent', 'completedStepIds',
           'currentStepId', 'streakCount', 'totalSolvedProblems', 'activeVariantByStep',
           'reviewQueueStepIds', 'clarityRatings', 'confusionNotes', 'approvals',
-          'activeRemediation', 'remediationOutcomes', 'studyGoal', 'testScope'
+          'activeRemediation', 'remediationOutcomes', 'studyGoal', 'testScope',
+          'favoriteFriendIds'
         ])
         && data.studentId == studentId
         && isValidKumonDocId(studentId)
@@ -361,7 +364,8 @@ service cloud.firestore {
         && (!('activeRemediation' in data) || isValidKumonActiveRemediation(data.activeRemediation))
         && (!('remediationOutcomes' in data) || (data.remediationOutcomes is list && data.remediationOutcomes.size() <= 1000))
         && (!('studyGoal' in data) || isValidKumonStudyGoal(data.studyGoal))
-        && (!('testScope' in data) || isValidKumonTestScope(data.testScope));
+        && (!('testScope' in data) || isValidKumonTestScope(data.testScope))
+        && (!('favoriteFriendIds' in data) || (data.favoriteFriendIds is list && data.favoriteFriendIds.size() <= 100));
     }
 
     function isValidKumonVariant(data, variantId) {
@@ -460,12 +464,13 @@ service cloud.firestore {
           'weeklyClearedCount', 'weeklySolvedCount', 'totalSolvedProblems', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'studentId', 'classGroup', 'completedCount', 'currentStepNumber',
+          'studentId', 'classGroup', 'displayName', 'completedCount', 'currentStepNumber',
           'weeklyClearedCount', 'weeklySolvedCount', 'totalSolvedProblems', 'updatedAt'
         ])
         && data.studentId == studentId
         && isValidKumonDocId(studentId)
         && data.classGroup is string && data.classGroup.size() >= 1 && data.classGroup.size() <= 60
+        && (!('displayName' in data) || (data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100))
         && data.completedCount is int && data.completedCount >= 0 && data.completedCount <= 1000
         && data.currentStepNumber is int && data.currentStepNumber >= 1 && data.currentStepNumber <= 1000
         && data.weeklyClearedCount is int && data.weeklyClearedCount >= 0 && data.weeklyClearedCount <= 1000
@@ -818,7 +823,7 @@ service cloud.firestore {
       allow delete: if isKumonTeacher();
     }
 
-    // Anonymous class & school standings (strictly zero PII; readable by all signed-in users)
+    // Class & school standings + school friend progress sidebar (displayName only; strictly NO email or studentNumber; readable by all signed-in users)
     match /kumon_leaderboard_entries/{studentId} {
       allow read: if isSignedIn();
 

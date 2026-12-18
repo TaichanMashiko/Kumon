@@ -47,6 +47,7 @@ import {
   saveProgressStore,
   setActiveVariantForStep,
   submitStepAttempt,
+  toggleFavoriteFriend,
   toggleStudentFreeSelect,
   toggleStudentSelfStudy,
   updateStudentPassThreshold,
@@ -183,13 +184,13 @@ export default function App() {
       return;
     }
     const entry = buildAnonymousStandingEntry(user, activeStudentProgressForSync);
-    const sig = `${entry.classGroup}|${entry.completedCount}|${entry.currentStepNumber}|${entry.weeklyClearedCount}|${entry.weeklySolvedCount}|${entry.totalSolvedProblems}`;
+    const sig = `${entry.displayName || ''}|${entry.classGroup}|${entry.completedCount}|${entry.currentStepNumber}|${entry.weeklyClearedCount}|${entry.weeklySolvedCount}|${entry.totalSolvedProblems}`;
     if (syncedStandingHashRef.current.get(user.id) === sig) return;
     syncedStandingHashRef.current.set(user.id, sig);
     void saveAnonymousStandingToFirestore(entry);
   }, [user, activeStudentProgressForSync]);
 
-  // 教員がダッシュボードを開いた際、既存生徒全員の匿名立ち位置をバックフィル同期
+  // 教員がダッシュボードを開いた際、既存生徒全員の立ち位置・フレンド情報をバックフィル同期
   useEffect(() => {
     if (!isFirebaseConfigured || !user || user.role !== 'teacher' || students.length === 0) {
       return;
@@ -198,7 +199,7 @@ export default function App() {
       const prog = progressStore[stu.id];
       if (!prog) continue;
       const entry = buildAnonymousStandingEntry(stu, prog);
-      const sig = `${entry.classGroup}|${entry.completedCount}|${entry.currentStepNumber}|${entry.weeklyClearedCount}|${entry.weeklySolvedCount}|${entry.totalSolvedProblems}`;
+      const sig = `${entry.displayName || ''}|${entry.classGroup}|${entry.completedCount}|${entry.currentStepNumber}|${entry.weeklyClearedCount}|${entry.weeklySolvedCount}|${entry.totalSolvedProblems}`;
       if (syncedStandingHashRef.current.get(stu.id) === sig) continue;
       syncedStandingHashRef.current.set(stu.id, sig);
       void saveAnonymousStandingToFirestore(entry);
@@ -250,18 +251,21 @@ export default function App() {
     setUser(null);
   };
 
+  const friendDirectoryEntries = useMemo(() => {
+    if (isFirebaseConfigured) {
+      return standingEntries;
+    }
+    return students
+      .filter((s) => progressStore[s.id])
+      .map((s) => buildAnonymousStandingEntry(s, progressStore[s.id]));
+  }, [standingEntries, students, progressStore]);
+
   const currentStudentStandings = useMemo(() => {
     if (!user || user.role !== 'student') return null;
     const stuProg = progressStore[user.id] ?? createDefaultStudentProgress(user.id);
     const myEntry = buildAnonymousStandingEntry(user, stuProg);
-    if (isFirebaseConfigured) {
-      return computeStudentStandings(myEntry, standingEntries);
-    }
-    const demoEntries = students
-      .filter((s) => progressStore[s.id])
-      .map((s) => buildAnonymousStandingEntry(s, progressStore[s.id]));
-    return computeStudentStandings(myEntry, demoEntries);
-  }, [user, standingEntries, students, progressStore]);
+    return computeStudentStandings(myEntry, friendDirectoryEntries);
+  }, [user, friendDirectoryEntries, progressStore]);
 
   if (!authReady) {
     return (
@@ -415,6 +419,17 @@ export default function App() {
           user={user}
           progress={currentStudentProgress}
           standings={currentStudentStandings}
+          friendEntries={friendDirectoryEntries}
+          onToggleFavoriteFriend={(friendId) => {
+            setProgressStore((prev) => {
+              const base = prev[user.id]
+                ? prev
+                : { ...prev, [user.id]: currentStudentProgress };
+              const next = toggleFavoriteFriend(base, user.id, friendId);
+              persistIfFirebase(next[user.id]);
+              return next;
+            });
+          }}
           selectedViewStepId={studentSelectedViewStepId}
           onSelectViewStepId={setStudentSelectedViewStepId}
           onRateClarity={(stepId, score) => {
