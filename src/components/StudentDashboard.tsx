@@ -17,6 +17,7 @@ import {
   getRemediationSteps,
   getStepDocument,
   getWorksheetData,
+  MICRO_STEPS_BY_ID,
   MICRO_STEPS_BY_STAGE,
   resolveStepId,
   STAGE_GROUPS,
@@ -131,7 +132,14 @@ export function StudentDashboard({
     }
   }, [reviewableStages, reviewStage]);
 
-  // Base worksheet (v0) + async loaded variant set (v1+: Firestore shared cache or Gemini AI)
+  const activeSpec = MICRO_STEPS_BY_ID[activeStepId];
+  const isPrimeStep = activeSpec?.template === 'prime_workbook';
+  const primeOrigCount = Number(activeSpec?.params?.primeOriginalCount ?? 0);
+  const primeAiCount = Number(activeSpec?.params?.aiSupplementCount ?? 0);
+  const shouldLoadSharedVariant = isPrimeStep || activeVariantNum > 0;
+  const expectedStorageVariantNum = isPrimeStep ? activeVariantNum + 1 : activeVariantNum;
+
+  // Base worksheet (v0) + async loaded variant set (PRIME: v0〜, その他: v1〜 で Firestore共有キャッシュ or Gemini AI)
   const baseWorksheet = useMemo(
     () => getWorksheetData(activeStepId, 0),
     [activeStepId]
@@ -140,7 +148,13 @@ export function StudentDashboard({
   const [variantLoading, setVariantLoading] = useState(false);
 
   const worksheet = useMemo(() => {
-    if (activeVariantNum > 0 && loadedVariant?.problems?.length) {
+    if (
+      shouldLoadSharedVariant &&
+      loadedVariant &&
+      loadedVariant.stepId === activeStepId &&
+      loadedVariant.variantNumber === expectedStorageVariantNum &&
+      loadedVariant.problems?.length
+    ) {
       return {
         explanation: baseWorksheet.explanation,
         workedExample: baseWorksheet.workedExample,
@@ -151,7 +165,14 @@ export function StudentDashboard({
     return activeVariantNum > 0
       ? getWorksheetData(activeStepId, activeVariantNum)
       : baseWorksheet;
-  }, [activeStepId, activeVariantNum, baseWorksheet, loadedVariant]);
+  }, [
+    activeStepId,
+    activeVariantNum,
+    baseWorksheet,
+    expectedStorageVariantNum,
+    loadedVariant,
+    shouldLoadSharedVariant,
+  ]);
 
   const stepIndex = Math.max(
     0,
@@ -192,10 +213,10 @@ export function StudentDashboard({
   const [noteInput, setNoteInput] = useState('');
   const [toast, setToast] = useState<string | null>(null);
 
-  // Load or generate shared variant set when activeVariantNum > 0
+  // Load or generate shared variant set (PRIME steps load AI supplements from v0; other steps on v1+)
   useEffect(() => {
     let cancelled = false;
-    if (activeVariantNum <= 0) {
+    if (!shouldLoadSharedVariant) {
       setLoadedVariant(null);
       setVariantLoading(false);
       return;
@@ -218,7 +239,7 @@ export function StudentDashboard({
     return () => {
       cancelled = true;
     };
-  }, [activeStep, activeVariantNum, onVariantPoolChanged]);
+  }, [activeStep, activeVariantNum, onVariantPoolChanged, shouldLoadSharedVariant]);
 
   // Reset per-sheet UI when step or variant changes
   useEffect(() => {
@@ -278,7 +299,9 @@ export function StudentDashboard({
       setLastFailedAccuracy(accuracy);
       setTransitionBanner({
         kind: 'retry',
-        message: `正答率 ${accuracy}%（合格基準 ${passThreshold}%）でした。同じステップの類題（全${questionCount}問）に切り替わりました。`,
+        message: isPrimeStep
+          ? `正答率 ${accuracy}%（合格基準 ${passThreshold}%）でした。PRIME原題 ${primeOrigCount}問 はそのまま出題し、補充の ${primeAiCount}問 を新しいAI類題に入れ替えました。`
+          : `正答率 ${accuracy}%（合格基準 ${passThreshold}%）でした。同じステップの類題（全${questionCount}問）に切り替わりました。`,
       });
       // 同じステップで2回以上90%未満だった場合、つまずき診断＆戻り学習モーダルを自動表示！
       if (nextFailCount >= 2 && remediationSteps.length > 0) {
@@ -433,9 +456,14 @@ export function StudentDashboard({
               <span className="text-xs font-semibold text-teal-900/70">
                 {activeStep.frontmatter.stage} ／ {activeStep.frontmatter.category}
               </span>
+              {isPrimeStep && (
+                <span className="rounded-full bg-teal-100 px-2.5 py-0.5 text-[11px] font-bold text-teal-900">
+                  PRIME原題 {primeOrigCount}問 ＋ {loadedVariant?.createdBy === 'gemini' ? 'AI生成類題' : '類題'} {primeAiCount}問
+                </span>
+              )}
               {activeVariantNum > 0 && (
                 <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-800">
-                  類題 #{activeVariantNum}
+                  {isPrimeStep ? `やり直し #${activeVariantNum}（AI類題更新）` : `類題 #${activeVariantNum}`}
                 </span>
               )}
             </div>
@@ -609,7 +637,11 @@ export function StudentDashboard({
             {variantLoading ? (
               <div className="flex flex-col items-center justify-center gap-3 py-12 text-xs text-slate-500">
                 <Loader2 className="h-5 w-5 animate-spin text-teal-700" />
-                <span>新しい類題セット（全 {questionCount} 問）を作成しています...</span>
+                <span>
+                  {isPrimeStep
+                    ? `PRIME原題（${primeOrigCount}問）＋ AI類題（${primeAiCount}問）を準備しています...`
+                    : `新しい類題セット（全 ${questionCount} 問）を作成しています...`}
+                </span>
               </div>
             ) : (
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

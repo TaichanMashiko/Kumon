@@ -1599,7 +1599,11 @@ export function TeacherDashboard({
                         <div>
                           <span className="font-semibold text-neutral-900">{s.title}</span>
                           <span className="ml-2 text-neutral-400">
-                            類題 {v.variantNumber}（全{v.questionCount}問）
+                            {v.stepId.startsWith('P1-') || v.stepId.startsWith('PA-')
+                              ? v.variantNumber === 1
+                                ? `初回セット（全${v.questionCount}問）`
+                                : `再挑戦 #${v.variantNumber - 1}（全${v.questionCount}問）`
+                              : `類題 ${v.variantNumber}（全${v.questionCount}問）`}
                           </span>
                         </div>
                         <span className="text-[11px] text-neutral-500">
