@@ -281,7 +281,6 @@ export function TeacherDashboard({
     ? ALL_MICRO_STEPS[currentSummary.index]?.questionCount ?? 10
     : 10;
   const [correctCount, setCorrectCount] = useState<number>(currentQuestionCount);
-  const [comment, setComment] = useState<string>('');
   const [toast, setToast] = useState<string | null>(null);
 
   const accuracyPercent = Math.round(
@@ -391,7 +390,7 @@ export function TeacherDashboard({
       selectedStudent.id,
       currentSummary.id,
       accuracyPercent,
-      comment,
+      undefined,
       correctCount
     );
     showToast(
@@ -399,7 +398,6 @@ export function TeacherDashboard({
         ? `合格を承認しました（正答率 ${accuracyPercent}%）`
         : `再挑戦（類題出題）を記録しました（正答率 ${accuracyPercent}%）`
     );
-    setComment('');
   };
 
   const handleAssignStep = () => {
@@ -1182,7 +1180,7 @@ export function TeacherDashboard({
                             </div>
                           </div>
 
-                          <div className="grid gap-4 sm:grid-cols-2">
+                          <div>
                             <div>
                               <label className="block text-xs font-semibold text-neutral-700">
                                 正解数：{correctCount} / 全{currentQuestionCount}問（正答率{' '}
@@ -1255,19 +1253,6 @@ export function TeacherDashboard({
                                   ))}
                                 </div>
                               </div>
-                            </div>
-
-                            <div>
-                              <label className="block text-xs font-semibold text-neutral-700">
-                                コメント（任意・生徒画面の上部に表示）
-                              </label>
-                              <input
-                                type="text"
-                                value={comment}
-                                onChange={(e) => setComment(e.target.value)}
-                                placeholder="途中式が丁寧でした"
-                                className="mt-1.5 w-full rounded-xl border border-neutral-200 px-3 py-2 text-xs text-neutral-900 focus:border-neutral-900 focus:outline-none"
-                              />
                             </div>
                           </div>
 

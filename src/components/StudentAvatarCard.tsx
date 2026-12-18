@@ -1,3 +1,4 @@
+import { getStepSummary } from '../lib/contentLoader';
 import type { StudentProgress } from '../types/curriculum';
 
 interface StudentAvatarCardProps {
@@ -57,6 +58,15 @@ const CHARACTER_TIERS: CharacterTier[] = [
     stageKey: 'sage',
   },
 ];
+
+function getStartOfThisWeekMs(): number {
+  const now = new Date();
+  const day = now.getDay(); // 0=Sun, 1=Mon, ...
+  const diffToMonday = day === 0 ? 6 : day - 1;
+  const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - diffToMonday);
+  monday.setHours(0, 0, 0, 0);
+  return monday.getTime();
+}
 
 function CharacterAvatarSvg({ stageKey }: { stageKey: CharacterTier['stageKey'] }) {
   if (stageKey === 'egg') {
@@ -151,7 +161,7 @@ function CharacterAvatarSvg({ stageKey }: { stageKey: CharacterTier['stageKey'] 
 
 /**
  * 生徒の努力（合格だけでなく、間違えても答案を提出した回数・解いた問題数・メモ記録）を
- * 経験値（XP）として可視化し、キャラクターがレベルアップする成長カード
+ * 成長ランクとして可視化し、今週・累計（全体）の解答問題数と進んだステップ数を表示するカード
  */
 export function StudentAvatarCard({ studentName, progress }: StudentAvatarCardProps) {
   const attemptsCount = progress.approvals.length;
@@ -159,7 +169,21 @@ export function StudentAvatarCard({ studentName, progress }: StudentAvatarCardPr
   const solvedCount = progress.totalSolvedProblems;
   const notesCount = progress.confusionNotes.length;
 
-  // 合格 (+100XP) だけでなく、間違えても提出・挑戦 (+40XP)、解いた問題 (+2XP)、振り返りメモ (+25XP) を加算
+  // 今週（月曜0:00〜）の解答問題数・進んだステップ数
+  const weekStartMs = getStartOfThisWeekMs();
+  let weeklySolvedProblems = 0;
+  const weeklyPassedSteps = new Set<string>();
+  for (const app of progress.approvals) {
+    const ts = Date.parse(app.approvedAt);
+    if (!Number.isNaN(ts) && ts >= weekStartMs) {
+      weeklySolvedProblems += app.totalCount ?? getStepSummary(app.stepId).questionCount;
+      if (app.passed) {
+        weeklyPassedSteps.add(app.stepId);
+      }
+    }
+  }
+  const weeklyClearedCount = weeklyPassedSteps.size;
+
   const totalXp =
     clearedCount * 100 +
     attemptsCount * 40 +
@@ -209,16 +233,33 @@ export function StudentAvatarCard({ studentName, progress }: StudentAvatarCardPr
             </span>
           </div>
 
-          <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-600">
-            <span>
-              答案提出・挑戦 <strong className="text-slate-900">{attemptsCount}</strong> 回
-            </span>
-            <span>
-              合格クリア <strong className="text-slate-900">{clearedCount}</strong> ステップ
-            </span>
-            <span>
-              解いた問題 <strong className="text-slate-900">{solvedCount}</strong> 問
-            </span>
+          <div className="mt-2.5 grid gap-2 sm:grid-cols-2">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 rounded-xl bg-white/80 px-3 py-1.5 text-[11px] text-slate-600 ring-1 ring-slate-200/70">
+              <span className="rounded bg-teal-100 px-1.5 py-0.5 text-[10px] font-bold text-teal-900">
+                今週
+              </span>
+              <span>
+                解いた問題 <strong className="text-slate-900">{weeklySolvedProblems}</strong> 問
+              </span>
+              <span>
+                進んだ <strong className="text-slate-900">{weeklyClearedCount}</strong> ステップ
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 rounded-xl bg-white/80 px-3 py-1.5 text-[11px] text-slate-600 ring-1 ring-slate-200/70">
+              <span className="rounded bg-slate-200/80 px-1.5 py-0.5 text-[10px] font-bold text-slate-700">
+                全体
+              </span>
+              <span>
+                解いた問題 <strong className="text-slate-900">{solvedCount}</strong> 問
+              </span>
+              <span>
+                進んだ <strong className="text-slate-900">{clearedCount}</strong> ステップ
+              </span>
+              <span>
+                提出 <strong className="text-slate-900">{attemptsCount}</strong> 回
+              </span>
+            </div>
           </div>
         </div>
       </div>
