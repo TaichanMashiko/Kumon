@@ -41,7 +41,6 @@ import type {
   UserAccount,
   VariantProblemSet,
 } from '../types/curriculum';
-import { AiTutorPanel } from './AiTutorPanel';
 import { GeometryFigureSvg } from './GeometryFigureSvg';
 import { MarkdownMath } from './MarkdownMath';
 import { RemediationDiagnosisModal } from './RemediationDiagnosisModal';
@@ -252,6 +251,25 @@ export function StudentDashboard({
   // UI toggles (explanation & answers hidden by default!)
   const [showExplanation, setShowExplanation] = useState(false);
   const [showAnswers, setShowAnswers] = useState(false);
+
+  // Answer display layout: 'bottom' (今までの下表示・デフォルト) | 'side' (横並び表示)
+  const [answerLayout, setAnswerLayout] = useState<'bottom' | 'side'>(() => {
+    try {
+      const saved = localStorage.getItem('mathstep_answer_layout_v1');
+      if (saved === 'side' || saved === 'bottom') return saved;
+    } catch {
+      // ignore
+    }
+    return 'bottom';
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('mathstep_answer_layout_v1', answerLayout);
+    } catch {
+      // ignore
+    }
+  }, [answerLayout]);
 
   // Compact / Standard grid density toggle (persisted in localStorage; 'auto' compacts short calculation drills)
   const [densityMode, setDensityMode] = useState<'auto' | 'compact' | 'standard'>(() => {
@@ -959,22 +977,52 @@ export function StudentDashboard({
                 </button>
 
                 {!isVariantBusy && (
-                  <button
-                    type="button"
-                    onClick={() => setShowAnswers((prev) => !prev)}
-                    className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-bold transition ${
-                      showAnswers
-                        ? 'border-teal-700 bg-teal-700 text-white hover:bg-teal-800'
-                        : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-teal-400 hover:bg-slate-100'
-                    }`}
-                  >
-                    {showAnswers ? (
-                      <EyeOff className="h-3.5 w-3.5" />
-                    ) : (
-                      <Eye className="h-3.5 w-3.5 text-teal-700" />
-                    )}
-                    <span>{showAnswers ? '解答を隠す' : '答え合わせ（横並び）'}</span>
-                  </button>
+                  <div className="inline-flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setShowAnswers((prev) => !prev)}
+                      className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-bold transition ${
+                        showAnswers
+                          ? 'border-teal-700 bg-teal-700 text-white hover:bg-teal-800'
+                          : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-teal-400 hover:bg-slate-100'
+                      }`}
+                    >
+                      {showAnswers ? (
+                        <EyeOff className="h-3.5 w-3.5" />
+                      ) : (
+                        <Eye className="h-3.5 w-3.5 text-teal-700" />
+                      )}
+                      <span>{showAnswers ? '解答を隠す' : '答え合わせ'}</span>
+                    </button>
+
+                    <div
+                      className="hidden items-center rounded-xl border border-slate-200 bg-slate-50 p-0.5 text-[11px] font-bold lg:inline-flex"
+                      title="解答の表示位置を切り替え"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setAnswerLayout('bottom')}
+                        className={`rounded-lg px-2 py-1 transition ${
+                          answerLayout === 'bottom'
+                            ? 'bg-white text-teal-900 shadow-2xs ring-1 ring-slate-200'
+                            : 'text-slate-500 hover:text-slate-800'
+                        }`}
+                      >
+                        下に解答
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setAnswerLayout('side')}
+                        className={`rounded-lg px-2 py-1 transition ${
+                          answerLayout === 'side'
+                            ? 'bg-white text-teal-900 shadow-2xs ring-1 ring-slate-200'
+                            : 'text-slate-500 hover:text-slate-800'
+                        }`}
+                      >
+                        横並び
+                      </button>
+                    </div>
+                  </div>
                 )}
               </div>
 
@@ -1136,7 +1184,7 @@ export function StudentDashboard({
             ) : (
               <div
                 className={
-                  showAnswers
+                  showAnswers && answerLayout === 'side'
                     ? 'grid grid-cols-1 gap-4 lg:grid-cols-[1fr_minmax(320px,42%)] lg:items-start'
                     : ''
                 }
@@ -1145,10 +1193,10 @@ export function StudentDashboard({
                 <div
                   className={
                     useCompactGrid
-                      ? showAnswers
+                      ? showAnswers && answerLayout === 'side'
                         ? 'grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:grid-cols-2 xl:grid-cols-3'
                         : 'grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4'
-                      : showAnswers
+                      : showAnswers && answerLayout === 'side'
                       ? 'grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2'
                       : 'grid grid-cols-1 gap-2.5 sm:grid-cols-2'
                   }
@@ -1198,8 +1246,8 @@ export function StudentDashboard({
                   })}
                 </div>
 
-                {/* Right Pane (Sticky on PC/Chromebook): Side-by-Side Answers Panel */}
-                {showAnswers && (
+                {/* Right Pane (Only when user selects 'side' layout) */}
+                {showAnswers && answerLayout === 'side' && (
                   <aside
                     aria-label="解答（自己採点用）"
                     className="rounded-xl border-2 border-teal-200/90 bg-teal-50/40 p-3.5 shadow-xs lg:sticky lg:top-16 lg:max-h-[calc(100vh-11.5rem)] lg:overflow-y-auto"
@@ -1208,13 +1256,22 @@ export function StudentDashboard({
                       <span className="text-xs font-black text-teal-950">
                         解答（自己採点用・全{questionCount}問）
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => setShowAnswers(false)}
-                        className="rounded-md bg-white px-2 py-0.5 text-[11px] font-bold text-slate-600 ring-1 ring-slate-200 hover:bg-slate-100"
-                      >
-                        閉じる
-                      </button>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setAnswerLayout('bottom')}
+                          className="hidden rounded-md bg-white px-2 py-0.5 text-[11px] font-bold text-teal-800 ring-1 ring-teal-200 hover:bg-teal-50 lg:inline-block"
+                        >
+                          下に表示
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setShowAnswers(false)}
+                          className="rounded-md bg-white px-2 py-0.5 text-[11px] font-bold text-slate-600 ring-1 ring-slate-200 hover:bg-slate-100"
+                        >
+                          閉じる
+                        </button>
+                      </div>
                     </div>
                     <div
                       className={
@@ -1227,7 +1284,7 @@ export function StudentDashboard({
                         const parsed = splitProblemTag(prob.prompt);
                         return (
                           <div
-                            key={`ans-${idx}`}
+                            key={`ans-side-${idx}`}
                             className={`flex items-start gap-2 rounded-lg bg-white text-slate-800 shadow-[0_1px_2px_rgba(0,0,0,0.03)] ${
                               useCompactGrid ? 'px-2.5 py-1.5 text-xs' : 'px-3 py-2 text-sm'
                             }`}
@@ -1254,6 +1311,76 @@ export function StudentDashboard({
               </div>
             )}
           </section>
+
+          {/* Default Bottom Answers Grid (今までの下表示がデフォルト・ワンタップで横並び切替可) */}
+          {!isVariantBusy && answerLayout === 'bottom' && (
+            <section className="mt-6 border-t border-slate-100 pt-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowAnswers((prev) => !prev)}
+                  className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-100"
+                >
+                  {showAnswers ? (
+                    <EyeOff className="h-3.5 w-3.5 text-slate-500" />
+                  ) : (
+                    <Eye className="h-3.5 w-3.5 text-teal-700" />
+                  )}
+                  <span>
+                    {showAnswers ? '解答を隠す' : '解き終わったらここを押して答え合わせ'}
+                  </span>
+                </button>
+                {showAnswers && (
+                  <button
+                    type="button"
+                    onClick={() => setAnswerLayout('side')}
+                    className="hidden rounded-lg border border-teal-200 bg-teal-50/70 px-2.5 py-1.5 text-[11px] font-bold text-teal-800 transition hover:bg-teal-100 lg:inline-flex"
+                  >
+                    問題の横に表示する
+                  </button>
+                )}
+              </div>
+
+              {showAnswers && (
+                <div className="mt-3.5 rounded-xl border border-slate-200 bg-slate-50/70 p-4 sm:p-5">
+                  <div className="mb-3 text-xs font-bold text-slate-600">
+                    解答（自己採点用）
+                  </div>
+                  <div
+                    className={
+                      useCompactGrid
+                        ? 'grid grid-cols-2 gap-1.5 sm:grid-cols-3 md:grid-cols-4'
+                        : 'grid grid-cols-1 gap-2 sm:grid-cols-2'
+                    }
+                  >
+                    {worksheet.problems.map((prob, idx) => {
+                      const parsed = splitProblemTag(prob.prompt);
+                      return (
+                        <div
+                          key={`ans-${idx}`}
+                          className="flex items-start gap-2.5 rounded-lg bg-white px-3 py-2 text-sm text-slate-800 shadow-[0_1px_2px_rgba(0,0,0,0.03)]"
+                        >
+                          <span className="mt-0.5 shrink-0 font-mono text-xs font-bold text-teal-700">
+                            ({idx + 1})
+                          </span>
+                          <div className="min-w-0 flex-1 overflow-x-auto">
+                            {parsed.tag && (
+                              <div className="mb-0.5 text-[10px] font-bold text-slate-500">
+                                {parsed.tag}
+                              </div>
+                            )}
+                            <div className="math-inline">
+                              <MarkdownMath content={prob.answer} />
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </section>
+          )}
 
           {!isVariantBusy && !progress.selfStudyEnabled && (
             <section className="mt-5 border-t border-slate-100 pt-4">
@@ -1520,16 +1647,6 @@ export function StudentDashboard({
           }}
         />
       )}
-
-      {/* Floating AI Question Button & Drawer */}
-      <AiTutorPanel
-        key={`${activeStepId}-${activeVariantNum}`}
-        step={activeStep}
-        variantNumber={activeVariantNum}
-        explanation={worksheet.explanation}
-        problems={worksheet.problems}
-        onLogConfusionNote={(note) => onAddConfusionNote(activeStepId, note)}
-      />
 
       {toast && (
         <div className="fixed bottom-6 left-6 z-40 rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-medium text-white shadow-md">
