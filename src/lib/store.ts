@@ -3,6 +3,7 @@ import type {
   FeedbackStepLog,
   RemediationOutcomeRecord,
   StudentProgress,
+  StudyGoal,
 } from '../types/curriculum';
 import { getNextStepId, getStepSummary, resolveStepId } from './contentLoader';
 
@@ -461,6 +462,27 @@ export function setActiveVariantForStep(
         [stepId]: variantNumber,
       },
     },
+  };
+  saveProgressStore(updated);
+  return updated;
+}
+
+export function updateStudentStudyGoal(
+  store: ProgressMap,
+  studentId: string,
+  goal: StudyGoal | null
+): ProgressMap {
+  const current = store[studentId];
+  if (!current) return store;
+  const nextProgress: StudentProgress = { ...current };
+  if (goal) {
+    nextProgress.studyGoal = goal;
+  } else {
+    delete nextProgress.studyGoal;
+  }
+  const updated: ProgressMap = {
+    ...store,
+    [studentId]: nextProgress,
   };
   saveProgressStore(updated);
   return updated;

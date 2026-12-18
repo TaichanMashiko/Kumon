@@ -41,6 +41,7 @@ import {
   toggleStudentFreeSelect,
   toggleStudentSelfStudy,
   updateStudentPassThreshold,
+  updateStudentStudyGoal,
   type ProgressMap,
 } from './lib/store';
 import {
@@ -369,6 +370,16 @@ export default function App() {
               return next;
             });
           }}
+          onUpdateStudyGoal={(goal) => {
+            setProgressStore((prev) => {
+              const base = prev[user.id]
+                ? prev
+                : { ...prev, [user.id]: currentStudentProgress };
+              const next = updateStudentStudyGoal(base, user.id, goal);
+              persistIfFirebase(next[user.id]);
+              return next;
+            });
+          }}
           onVariantPoolChanged={refreshVariantPool}
         />
       ) : (
@@ -443,6 +454,13 @@ export default function App() {
           onUpdatePassThreshold={(studentId, threshold) => {
             setProgressStore((prev) => {
               const next = updateStudentPassThreshold(prev, studentId, threshold);
+              persistIfFirebase(next[studentId]);
+              return next;
+            });
+          }}
+          onUpdateStudyGoal={(studentId, goal) => {
+            setProgressStore((prev) => {
+              const next = updateStudentStudyGoal(prev, studentId, goal);
               persistIfFirebase(next[studentId]);
               return next;
             });

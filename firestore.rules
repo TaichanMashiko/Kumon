@@ -56,6 +56,7 @@ rules_version = '2';
 //       - approvals: list (required, <= 5000 items)
 //       - activeRemediation: map (optional; targetStepId, remediationStepId, accuracyBefore, startedAt, optional remediationPassed)
 //       - remediationOutcomes: list (optional, <= 1000 items)
+//       - studyGoal: map (optional; targetStepId, targetDate YYYY-MM-DD, optional label <= 80 chars, setBy 'student'|'teacher', updatedAt ISO 8601)
 //
 //   Collection: /kumon_shared_variants/{variantId}
 //     Document ID: `${stepId}-v${variantNumber}` (matches `id` field)
@@ -265,6 +266,17 @@ service cloud.firestore {
         && (!('remediationPassed' in rem) || rem.remediationPassed is bool);
     }
 
+    function isValidKumonStudyGoal(goal) {
+      return goal is map
+        && goal.keys().hasAll(['targetStepId', 'targetDate', 'setBy', 'updatedAt'])
+        && goal.keys().hasOnly(['targetStepId', 'targetDate', 'label', 'setBy', 'updatedAt'])
+        && goal.targetStepId is string && goal.targetStepId.size() >= 1 && goal.targetStepId.size() <= 64
+        && goal.targetDate is string && goal.targetDate.size() == 10 && goal.targetDate.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && (!('label' in goal) || (goal.label is string && goal.label.size() <= 80))
+        && goal.setBy in ['student', 'teacher']
+        && isValidKumonIsoDate(goal.updatedAt);
+    }
+
     function isValidKumonStudentProgress(data, studentId) {
       return data.keys().hasAll([
           'studentId', 'selfStudyEnabled', 'passThresholdPercent', 'completedStepIds',
@@ -275,7 +287,7 @@ service cloud.firestore {
           'studentId', 'selfStudyEnabled', 'freeSelectEnabled', 'passThresholdPercent', 'completedStepIds',
           'currentStepId', 'streakCount', 'totalSolvedProblems', 'activeVariantByStep',
           'reviewQueueStepIds', 'clarityRatings', 'confusionNotes', 'approvals',
-          'activeRemediation', 'remediationOutcomes'
+          'activeRemediation', 'remediationOutcomes', 'studyGoal'
         ])
         && data.studentId == studentId
         && isValidKumonDocId(studentId)
@@ -292,7 +304,8 @@ service cloud.firestore {
         && data.confusionNotes is list && data.confusionNotes.size() <= 1000
         && data.approvals is list && data.approvals.size() <= 5000
         && (!('activeRemediation' in data) || isValidKumonActiveRemediation(data.activeRemediation))
-        && (!('remediationOutcomes' in data) || (data.remediationOutcomes is list && data.remediationOutcomes.size() <= 1000));
+        && (!('remediationOutcomes' in data) || (data.remediationOutcomes is list && data.remediationOutcomes.size() <= 1000))
+        && (!('studyGoal' in data) || isValidKumonStudyGoal(data.studyGoal));
     }
 
     function isValidKumonVariant(data, variantId) {

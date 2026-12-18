@@ -27,6 +27,7 @@ import {
 import { getOrGenerateVariantSet } from '../lib/variantStore';
 import type {
   StudentProgress,
+  StudyGoal,
   UserAccount,
   VariantProblemSet,
 } from '../types/curriculum';
@@ -38,6 +39,8 @@ import {
   computeStudentRankBySteps,
 } from '../lib/rankSystem';
 import { computeStudentRank, StudentAvatarCard } from './StudentAvatarCard';
+import { StudentGoalCard } from './StudentGoalCard';
+import { StudyGoalModal } from './StudyGoalModal';
 
 interface StudentDashboardProps {
   user: UserAccount;
@@ -57,6 +60,7 @@ interface StudentDashboardProps {
     studentReason: string
   ) => void;
   onSelectVariantNumber: (stepId: string, variantNumber: number) => void;
+  onUpdateStudyGoal: (goal: StudyGoal | null) => void;
   onVariantPoolChanged?: () => void;
 }
 
@@ -89,6 +93,7 @@ export function StudentDashboard({
   onAddConfusionNote,
   onSelfGradeSubmit,
   onStartRemediation,
+  onUpdateStudyGoal,
   onVariantPoolChanged,
 }: StudentDashboardProps) {
   const assignedStepId = resolveStepId(progress.currentStepId);
@@ -240,6 +245,7 @@ export function StudentDashboard({
   const [showNoteForm, setShowNoteForm] = useState(false);
   const [noteInput, setNoteInput] = useState('');
   const [toast, setToast] = useState<string | null>(null);
+  const [goalModalOpen, setGoalModalOpen] = useState(false);
   const [celebration, setCelebration] = useState<{
     id: number;
     kind: 'pass' | 'rankup' | 'challenge';
@@ -464,6 +470,25 @@ export function StudentDashboard({
 
       {/* Student Growth Avatar & Effort Rank Card */}
       <StudentAvatarCard studentName={user.name} progress={progress} />
+
+      {/* Daily Study Goal & Pace Navigator */}
+      <StudentGoalCard
+        progress={progress}
+        onOpenGoalModal={() => setGoalModalOpen(true)}
+      />
+
+      {goalModalOpen && (
+        <StudyGoalModal
+          studentName={user.name}
+          progress={progress}
+          editorRole="student"
+          onSave={(goal) => {
+            onUpdateStudyGoal(goal);
+            showToast(goal ? '学習目標を保存しました！' : '学習目標を解除しました');
+          }}
+          onClose={() => setGoalModalOpen(false)}
+        />
+      )}
 
       {/* Free Step Selection Bar (Enabled by Teacher — Default OFF) */}
       {isFreeSelectMode && (

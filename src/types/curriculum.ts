@@ -136,6 +136,17 @@ export interface RemediationOutcomeRecord {
   recordedAt: string;
 }
 
+export interface StudyGoal {
+  /** 到達したい目標ステップID */
+  targetStepId: string;
+  /** 目標期限日（YYYY-MM-DD、ローカル日付） */
+  targetDate: string;
+  /** 任意の目標メモ（例：中間テストまで、数Ⅰ制覇） */
+  label?: string;
+  setBy: 'student' | 'teacher';
+  updatedAt: string;
+}
+
 export interface StudentProgress {
   studentId: string;
   selfStudyEnabled: boolean;
@@ -154,6 +165,8 @@ export interface StudentProgress {
   activeRemediation?: ActiveRemediationContext;
   /** Historical remediation correlation outcomes for weekly curriculum evolution */
   remediationOutcomes?: RemediationOutcomeRecord[];
+  /** いつまでに・どこまで進めるかの学習目標 */
+  studyGoal?: StudyGoal;
   clarityRatings: Record<string, ClarityRating>;
   confusionNotes: ConfusionNoteEntry[];
   approvals: ApprovalRecord[];
