@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import {
   Award,
-  ChevronDown,
-  ChevronUp,
+  Eye,
+  EyeOff,
   Flame,
   Globe,
   Lock,
@@ -100,66 +100,19 @@ export function StudentAvatarCard({
   return (
     <>
       {isCollapsed ? (
-        /* 格納時：1行の超スリムバー（次画面へ進んでもこの状態を維持） */
-        <section
-          aria-label="ステータスバー（格納中）"
-          className={`mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-3.5 py-2 transition-all ${tier.cardClass}`}
-        >
-          <div className="flex flex-wrap items-center gap-2">
-            <span
-              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-black ${tier.badgeClass}`}
-            >
-              <Sparkles className="h-3 w-3" />
-              Rank {tier.rank}・{tier.nameJa}
-            </span>
-            <span
-              className={`rounded-full px-2 py-0.5 font-mono text-[11px] font-bold ${
-                tier.isDarkTheme ? 'bg-white/15 text-amber-200' : 'bg-slate-900/8 text-slate-700'
-              }`}
-            >
-              全制覇 {completionPct.toFixed(1)}%
-            </span>
-            <span
-              className={`hidden font-mono text-[11px] font-bold sm:inline ${
-                tier.isDarkTheme ? 'text-white/80' : 'text-slate-600'
-              }`}
-            >
-              今週 {weeklySolvedProblems}問（+{weeklyClearedCount}S）
-            </span>
-            {standings && (
-              <span
-                className={`hidden rounded-full px-2 py-0.5 font-mono text-[10px] font-black md:inline ${
-                  tier.isDarkTheme
-                    ? 'bg-indigo-400/25 text-indigo-100'
-                    : 'bg-indigo-100 text-indigo-900'
-                }`}
-              >
-                クラス {standings.classTotal}人中{standings.classRank}位 ・ 全体{' '}
-                {standings.schoolTotal}人中{standings.schoolRank}位
-              </span>
-            )}
-            {progress.streakCount >= 2 && (
-              <span className="inline-flex items-center gap-0.5 rounded-full bg-gradient-to-r from-orange-500 to-rose-500 px-2 py-0.5 text-[10px] font-black text-white">
-                <Flame className="h-3 w-3" />
-                {progress.streakCount}連続
-              </span>
-            )}
-          </div>
-
+        /* 非表示時：ステータスカードを完全に隠し、再表示用の最小ボタンのみ配置（次画面へ進んでも状態を維持） */
+        <div className="mb-3 flex justify-end">
           <button
             type="button"
             onClick={() => setIsCollapsed(false)}
-            className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
-              tier.isDarkTheme
-                ? 'border border-white/25 bg-white/10 text-white hover:bg-white/20'
-                : 'border border-slate-300/80 bg-white/90 text-slate-700 hover:bg-white'
-            }`}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-teal-300 bg-white px-3 py-1.5 text-xs font-bold text-teal-800 shadow-2xs transition hover:border-teal-500 hover:bg-teal-50"
             aria-expanded={false}
+            title="ステータスカードを再表示"
           >
-            <span>ステータス表示</span>
-            <ChevronDown className="h-3.5 w-3.5" />
+            <Eye className="h-3.5 w-3.5 text-teal-700" />
+            <span>ステータスを表示</span>
           </button>
-        </section>
+        </div>
       ) : (
         /* 展開時：整理されたスッキリ高視認性ステータスカード */
         <section
@@ -246,16 +199,16 @@ export function StudentAvatarCard({
                   <button
                     type="button"
                     onClick={() => setIsCollapsed(true)}
-                    className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold transition ${
+                    className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold shadow-2xs transition ${
                       tier.isDarkTheme
-                        ? 'border border-white/20 bg-white/10 text-white hover:bg-white/20'
-                        : 'border border-slate-300/80 bg-white/85 text-slate-700 hover:bg-white'
+                        ? 'border border-amber-300/70 bg-amber-400/20 text-amber-100 hover:bg-amber-400/30'
+                        : 'border border-teal-400 bg-teal-50 text-teal-900 hover:border-teal-500 hover:bg-teal-100'
                     }`}
-                    title="ステータスを格納して問題を広く表示"
+                    title="ステータスを非表示にして問題を広く表示"
                     aria-expanded={true}
                   >
-                    <span>格納</span>
-                    <ChevronUp className="h-3.5 w-3.5" />
+                    <EyeOff className="h-3.5 w-3.5" />
+                    <span>非表示</span>
                   </button>
                 </div>
               </div>
