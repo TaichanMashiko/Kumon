@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Award, Flame, Sparkles, Trophy, X, Zap } from 'lucide-react';
+import { Award, Flame, Lock, Sparkles, Trophy, X, Zap } from 'lucide-react';
 import { ALL_MICRO_STEPS, getStepSummary } from '../lib/contentLoader';
 import {
   computeStepPortrait,
@@ -28,10 +28,12 @@ function getStartOfThisWeekMs(): number {
 }
 
 /**
- * 全ステップ達成率20段階ランク（Apex/LoL風）＋解いたステップ数のSTEPポートレート（OW風）＋今週＆全体爆進スタッツ
+ * OW風STEPポートレート枠（解いたステップ数＆★1〜5）の中に
+ * 20段階Apex/LoL風ランクアイコン（全ステップ達成率%）を収めた統合ヒーローカード
+ * ※未解放の将来アイコン・ポートレート枠は一切ネタバレしない仕様
  */
 export function StudentAvatarCard({ studentName, progress }: StudentAvatarCardProps) {
-  const [showCatalogModal, setShowCatalogModal] = useState(false);
+  const [showCollectionModal, setShowCollectionModal] = useState(false);
 
   const attemptsCount = progress.approvals.length;
   const clearedCount = progress.completedStepIds.length;
@@ -56,6 +58,9 @@ export function StudentAvatarCard({ studentName, progress }: StudentAvatarCardPr
   const rankInfo = computeStudentRank(progress);
   const portraitInfo = computeStepPortrait(clearedCount);
   const { tier, nextTier, completionPct, progressWithinTierPct, stepsToNextRank } = rankInfo;
+  const currentBorderIdx = STEP_PORTRAIT_BORDERS.findIndex(
+    (b) => b.id === portraitInfo.border.id
+  );
 
   return (
     <>
@@ -63,7 +68,7 @@ export function StudentAvatarCard({ studentName, progress }: StudentAvatarCardPr
         aria-label="ランクエンブレム・STEPポートレート・学習スタッツ"
         className={`relative mb-5 overflow-hidden rounded-2xl border-2 px-4 py-4 transition-all sm:px-5 ${tier.cardClass}`}
       >
-        {/* Ambient Aura Orbs (non-interactive) */}
+        {/* Ambient Aura Orbs */}
         <div
           className={`pointer-events-none absolute -top-12 -right-10 h-44 w-44 rounded-full blur-3xl ${tier.auraClass} ms-aura`}
         />
@@ -71,42 +76,27 @@ export function StudentAvatarCard({ studentName, progress }: StudentAvatarCardPr
           className={`pointer-events-none absolute -bottom-14 -left-10 h-40 w-40 rounded-full blur-3xl ${tier.auraClass} ms-aura`}
         />
 
-        <div className="relative z-10 flex flex-col gap-4 md:flex-row md:items-center">
-          {/* LEFT PAIR: 20-Tier Apex/LoL Rank Emblem + Overwatch-style STEP Portrait */}
-          <div className="flex items-center justify-center gap-3 sm:justify-start">
-            {/* 1. 20-Tier Rank Emblem (by % of all steps) */}
-            <div className="relative flex flex-col items-center">
+        <div className="relative z-10 flex flex-col gap-4 sm:flex-row sm:items-center">
+          {/* LEFT: Unified Overwatch-Style STEP Portrait Framing the 20-Tier Rank Icon */}
+          <div className="flex flex-col items-center justify-center sm:shrink-0">
+            <div className="relative">
               <div
-                className={`pointer-events-none absolute inset-0 rounded-full blur-xl ${tier.auraClass} ms-aura`}
+                className={`pointer-events-none absolute inset-2 rounded-full blur-xl ${tier.auraClass} ms-aura`}
               />
-              <div className="relative">
-                <RankEmblemSvg rank={tier.rank} className="h-22 w-22 sm:h-24 sm:w-24" />
-                <span
-                  className={`absolute -right-1 -bottom-0.5 rounded-full px-2 py-0.5 text-[10px] font-black tracking-wide shadow-md ${tier.rankPillClass}`}
-                >
-                  RANK {tier.rank}
-                </span>
-              </div>
-              <span
-                className={`mt-1 text-[10px] font-extrabold tracking-wider uppercase ${
-                  tier.isDarkTheme ? 'text-white/75' : 'text-slate-600'
-                }`}
-              >
-                {tier.codeEn}
-              </span>
+              <StepPortraitSvg
+                rank={tier.rank}
+                solvedSteps={clearedCount}
+                className="h-28 w-28 sm:h-32 sm:w-32"
+              />
             </div>
-
-            {/* 2. Overwatch-Style STEP Portrait (by total solved steps) */}
-            <div className="relative flex flex-col items-center">
-              <div className="relative">
-                <StepPortraitSvg
-                  solvedSteps={clearedCount}
-                  studentName={studentName}
-                  className="h-22 w-22 sm:h-24 sm:w-24"
-                />
-              </div>
+            <div className="mt-0.5 flex items-center gap-1.5">
               <span
-                className={`mt-1 text-[10px] font-extrabold ${
+                className={`rounded-full px-2 py-0.5 text-[10px] font-black tracking-wide ${tier.rankPillClass}`}
+              >
+                RANK {tier.rank}
+              </span>
+              <span
+                className={`text-[10px] font-extrabold ${
                   tier.isDarkTheme ? 'text-amber-200/90' : 'text-slate-600'
                 }`}
               >
@@ -116,9 +106,9 @@ export function StudentAvatarCard({ studentName, progress }: StudentAvatarCardPr
             </div>
           </div>
 
-          {/* RIGHT CONTENT: Identity, Percentage Rank Bar, and Big Dopamine Stats */}
+          {/* RIGHT: Identity, Percentage Rank Bar, and Big Dopamine Stats */}
           <div className="min-w-0 flex-1">
-            {/* Top Header Row: Student Name + Rank Badge + Streak + Rank Catalog Trigger */}
+            {/* Top Header Row */}
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                 <span
@@ -132,7 +122,7 @@ export function StudentAvatarCard({ studentName, progress }: StudentAvatarCardPr
                   className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-black tracking-wide ${tier.badgeClass}`}
                 >
                   <Sparkles className="h-3.5 w-3.5" />
-                  Rank {tier.rank}/20・{tier.nameJa}
+                  {tier.nameJa}
                 </span>
                 <span
                   className={`rounded-full px-2 py-0.5 font-mono text-[11px] font-black ${
@@ -154,21 +144,21 @@ export function StudentAvatarCard({ studentName, progress }: StudentAvatarCardPr
                 )}
                 <button
                   type="button"
-                  onClick={() => setShowCatalogModal(true)}
+                  onClick={() => setShowCollectionModal(true)}
                   className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold transition ${
                     tier.isDarkTheme
                       ? 'border border-white/20 bg-white/10 text-white hover:bg-white/20'
                       : 'border border-slate-300/80 bg-white/85 text-slate-700 hover:bg-white'
                   }`}
-                  title="全20ランク＆STEPポートレート一覧を見る"
+                  title="獲得済みのランク＆ポートレート履歴を見る"
                 >
                   <Award className="h-3.5 w-3.5" />
-                  <span>ランク一覧</span>
+                  <span>獲得履歴</span>
                 </button>
               </div>
             </div>
 
-            {/* Shimmering Next-Rank Progress Gauge (% based) */}
+            {/* Shimmering Next-Rank Gauge (No spoiler of next rank name/icon!) */}
             <div className="mt-2.5 space-y-1">
               <div className="flex items-center gap-3">
                 <div
@@ -189,8 +179,8 @@ export function StudentAvatarCard({ studentName, progress }: StudentAvatarCardPr
                   }`}
                 >
                   {nextTier
-                    ? `次「${nextTier.nameJa}」まであと ${stepsToNextRank} STEP`
-                    : '全ステップ制覇・神域到達!!'}
+                    ? `次のランク（Rank ${nextTier.rank}）まであと ${stepsToNextRank} STEP`
+                    : '全ステップ制覇・最高ランク到達!!'}
                 </span>
               </div>
               <div
@@ -202,17 +192,18 @@ export function StudentAvatarCard({ studentName, progress }: StudentAvatarCardPr
                   {tier.subtitle}（全{totalSteps}ステップ中 {clearedCount}ステップ完了）
                 </span>
                 <span>
-                  STEPポートレート：
+                  ポートレート進化：
                   {portraitInfo.stepsToNextMilestone > 0
-                    ? `次「${portraitInfo.nextMilestoneLabel}」まであと ${portraitInfo.stepsToNextMilestone} STEP`
-                    : '最高神域枠 MAX!!'}
+                    ? portraitInfo.nextMilestoneLabel.startsWith('★')
+                      ? `次の ${portraitInfo.nextMilestoneLabel} まであと ${portraitInfo.stepsToNextMilestone} STEP`
+                      : `次の新フレーム昇格まであと ${portraitInfo.stepsToNextMilestone} STEP`
+                    : '最高枠 MAX!!'}
                 </span>
               </div>
             </div>
 
-            {/* HIGH-IMPACT STATS: 今週の爆進 vs 全体（累計）レジェンド */}
+            {/* HIGH-IMPACT STATS: 今週 vs 全体（累計） */}
             <div className="mt-2.5 grid gap-2.5 sm:grid-cols-2">
-              {/* 今週の記録 */}
               <div
                 className={`flex items-center justify-between gap-3 rounded-xl border px-3.5 py-2 ${tier.statBoxClass}`}
               >
@@ -247,7 +238,6 @@ export function StudentAvatarCard({ studentName, progress }: StudentAvatarCardPr
                 </div>
               </div>
 
-              {/* 全体（累計）の記録 */}
               <div
                 className={`flex items-center justify-between gap-3 rounded-xl border px-3.5 py-2 ${tier.statBoxClass}`}
               >
@@ -289,31 +279,31 @@ export function StudentAvatarCard({ studentName, progress }: StudentAvatarCardPr
         </div>
       </section>
 
-      {/* 全20ランク＆OW風STEPポートレート図鑑モーダル */}
-      {showCatalogModal && (
+      {/* ネタバレ厳禁！獲得済みのみ表示し、未解放は「🔒 ???」で秘密にするコレクションモーダル */}
+      {showCollectionModal && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-3 backdrop-blur-xs sm:p-6"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-3 backdrop-blur-xs sm:p-6"
           role="dialog"
           aria-modal="true"
-          aria-label="全20ランク＆STEPポートレート一覧"
-          onClick={() => setShowCatalogModal(false)}
+          aria-label="獲得済みランク＆ポートレート履歴"
+          onClick={() => setShowCollectionModal(false)}
         >
           <div
-            className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-700 bg-slate-950 text-white shadow-2xl"
+            className="flex max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-700 bg-slate-950 text-white shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between border-b border-slate-800 px-5 py-3.5">
               <div>
                 <h2 className="text-base font-black tracking-tight text-white">
-                  全20ランク＆STEPポートレート図鑑
+                  獲得済みランク＆ポートレート履歴
                 </h2>
                 <p className="text-[11px] text-slate-400">
-                  ランクは全{totalSteps}ステップの達成率（%）、ポートレート枠は解いたステップ数で進化します
+                  解放済み：{tier.rank} / {RANK_TIERS.length} ランク ・ 未解放のアイコンは到達してからのお楽しみ！
                 </p>
               </div>
               <button
                 type="button"
-                onClick={() => setShowCatalogModal(false)}
+                onClick={() => setShowCollectionModal(false)}
                 className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-800 hover:text-white"
                 aria-label="閉じる"
               >
@@ -322,24 +312,38 @@ export function StudentAvatarCard({ studentName, progress }: StudentAvatarCardPr
             </div>
 
             <div className="flex-1 space-y-6 overflow-y-auto p-5">
-              {/* 20 Ranks Grid */}
+              {/* Unlocked Ranks Only; Future Ranks Strictly Hidden as ??? */}
               <div>
                 <h3 className="mb-3 text-xs font-extrabold tracking-wider text-amber-300 uppercase">
-                  RANK EMBLEMS（全20段階・達成率%別）
+                  RANK EMBLEMS（解放済み {tier.rank} / 20）
                 </h3>
                 <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 md:grid-cols-5">
                   {RANK_TIERS.map((rt) => {
-                    const isCurrent = rt.rank === tier.rank;
                     const isUnlocked = rt.rank <= tier.rank;
+                    const isCurrent = rt.rank === tier.rank;
+                    if (!isUnlocked) {
+                      return (
+                        <div
+                          key={rt.rank}
+                          className="flex flex-col items-center justify-center rounded-xl border border-slate-800 bg-slate-900/50 p-3 text-center"
+                        >
+                          <div className="flex h-14 w-14 items-center justify-center rounded-full border border-dashed border-slate-700 bg-slate-950/80 text-slate-600">
+                            <Lock className="h-5 w-5" />
+                          </div>
+                          <div className="mt-1.5 font-mono text-[10px] font-bold text-slate-500">
+                            Rank {rt.rank}・{rt.minPct}%〜
+                          </div>
+                          <div className="text-xs font-black text-slate-600">???</div>
+                        </div>
+                      );
+                    }
                     return (
                       <div
                         key={rt.rank}
-                        className={`relative flex flex-col items-center rounded-xl border p-2.5 text-center transition ${
+                        className={`relative flex flex-col items-center rounded-xl border p-2.5 text-center ${
                           isCurrent
                             ? 'border-amber-300 bg-amber-400/15 ring-2 ring-amber-300/60'
-                            : isUnlocked
-                            ? 'border-slate-700 bg-slate-900/90'
-                            : 'border-slate-800/80 bg-slate-900/45 opacity-80'
+                            : 'border-slate-700 bg-slate-900/90'
                         }`}
                       >
                         {isCurrent && (
@@ -347,50 +351,65 @@ export function StudentAvatarCard({ studentName, progress }: StudentAvatarCardPr
                             NOW
                           </span>
                         )}
-                        <RankEmblemSvg rank={rt.rank} className="h-16 w-16" />
-                        <div className="mt-1 text-[10px] font-mono font-bold text-slate-400">
+                        <RankEmblemSvg rank={rt.rank} className="h-14 w-14" />
+                        <div className="mt-1 font-mono text-[10px] font-bold text-slate-400">
                           Rank {rt.rank}・{rt.minPct}%〜
                         </div>
                         <div className="text-xs font-black text-white">{rt.nameJa}</div>
-                        <div className="text-[9px] font-bold tracking-wider text-slate-400">
-                          {rt.codeEn}
-                        </div>
                       </div>
                     );
                   })}
                 </div>
               </div>
 
-              {/* 7 OW-Style Portrait Borders */}
+              {/* Unlocked Portrait Borders Only; Future Borders Strictly Hidden */}
               <div>
                 <h3 className="mb-3 text-xs font-extrabold tracking-wider text-cyan-300 uppercase">
-                  STEP PORTRAIT BORDERS（解いたステップ数・★1〜★5昇格）
+                  STEP PORTRAIT BORDERS（解放済み {currentBorderIdx + 1} / {STEP_PORTRAIT_BORDERS.length}）
                 </h3>
-                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-7">
-                  {STEP_PORTRAIT_BORDERS.map((pb) => {
-                    const isCurrentBorder = pb.id === portraitInfo.border.id;
-                    const sampleSteps = pb.minSteps === 0 ? 40 : pb.minSteps + pb.starInterval * 3;
+                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                  {STEP_PORTRAIT_BORDERS.map((pb, idx) => {
+                    const isUnlocked = idx <= currentBorderIdx;
+                    const isCurrent = idx === currentBorderIdx;
+                    if (!isUnlocked) {
+                      return (
+                        <div
+                          key={pb.id}
+                          className="flex flex-col items-center justify-center rounded-xl border border-slate-800 bg-slate-900/50 p-3 text-center"
+                        >
+                          <div className="flex h-14 w-14 items-center justify-center rounded-full border border-dashed border-slate-700 bg-slate-950/80 text-slate-600">
+                            <Lock className="h-5 w-5" />
+                          </div>
+                          <div className="mt-1.5 text-xs font-black text-slate-600">??? 枠</div>
+                          <div className="font-mono text-[10px] text-slate-500">
+                            {pb.minSteps} STEP〜
+                          </div>
+                        </div>
+                      );
+                    }
+                    const previewSteps = isCurrent ? clearedCount : pb.maxStepsExclusive - 1;
                     return (
                       <div
                         key={pb.id}
-                        className={`flex flex-col items-center rounded-xl border p-2.5 text-center ${
-                          isCurrentBorder
+                        className={`relative flex flex-col items-center rounded-xl border p-2.5 text-center ${
+                          isCurrent
                             ? 'border-cyan-300 bg-cyan-400/15 ring-2 ring-cyan-300/60'
-                            : 'border-slate-800 bg-slate-900/80'
+                            : 'border-slate-700 bg-slate-900/90'
                         }`}
                       >
+                        {isCurrent && (
+                          <span className="absolute -top-2 rounded-full bg-cyan-300 px-2 py-0.5 text-[9px] font-black text-slate-950">
+                            NOW
+                          </span>
+                        )}
                         <StepPortraitSvg
-                          solvedSteps={sampleSteps}
-                          studentName={studentName}
-                          className="h-16 w-16"
+                          rank={tier.rank}
+                          solvedSteps={previewSteps}
+                          className="h-18 w-18"
                         />
                         <div className="mt-1 text-xs font-black text-white">{pb.nameJa}</div>
                         <div className="font-mono text-[10px] text-slate-400">
-                          {pb.minSteps}〜
-                          {Number.isFinite(pb.maxStepsExclusive)
-                            ? `${pb.maxStepsExclusive - 1}`
-                            : ''}
-                          STEP
+                          {pb.minSteps} STEP〜
                         </div>
                       </div>
                     );
