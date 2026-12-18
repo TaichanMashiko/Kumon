@@ -1,5 +1,17 @@
 import { useEffect, useState } from 'react';
-import { Award, ChevronDown, ChevronUp, Flame, Lock, Sparkles, Trophy, X, Zap } from 'lucide-react';
+import {
+  Award,
+  ChevronDown,
+  ChevronUp,
+  Flame,
+  Globe,
+  Lock,
+  Sparkles,
+  Trophy,
+  Users,
+  X,
+  Zap,
+} from 'lucide-react';
 import { getStepSummary } from '../lib/contentLoader';
 import {
   computeStepPortrait,
@@ -7,6 +19,7 @@ import {
   RANK_TIERS,
   STEP_PORTRAIT_BORDERS,
 } from '../lib/rankSystem';
+import type { StudentStandingsSummary } from '../lib/standings';
 import type { StudentProgress } from '../types/curriculum';
 import { RankEmblemSvg } from './RankEmblemSvg';
 import { StepPortraitSvg } from './StepPortraitSvg';
@@ -18,6 +31,7 @@ const STATUS_COLLAPSED_STORAGE_KEY = 'mathstep_student_status_collapsed_v1';
 interface StudentAvatarCardProps {
   studentName: string;
   progress: StudentProgress;
+  standings?: StudentStandingsSummary | null;
 }
 
 function getStartOfThisWeekMs(): number {
@@ -41,7 +55,11 @@ function loadCollapsedPreference(): boolean {
  * 格納・表示トグル付き（状態永続化）の生徒ステータスヒーローカード
  * 情報量を極限まで絞り、ランク・達成率%・次ランクまでの残ステップ・今週＆全体スタッツのみを明快に表示
  */
-export function StudentAvatarCard({ studentName, progress }: StudentAvatarCardProps) {
+export function StudentAvatarCard({
+  studentName,
+  progress,
+  standings,
+}: StudentAvatarCardProps) {
   const [isCollapsed, setIsCollapsed] = useState<boolean>(() => loadCollapsedPreference());
   const [showCollectionModal, setShowCollectionModal] = useState(false);
 
@@ -108,6 +126,18 @@ export function StudentAvatarCard({ studentName, progress }: StudentAvatarCardPr
             >
               今週 {weeklySolvedProblems}問（+{weeklyClearedCount}S）
             </span>
+            {standings && (
+              <span
+                className={`hidden rounded-full px-2 py-0.5 font-mono text-[10px] font-black md:inline ${
+                  tier.isDarkTheme
+                    ? 'bg-indigo-400/25 text-indigo-100'
+                    : 'bg-indigo-100 text-indigo-900'
+                }`}
+              >
+                クラス {standings.classRank}/{standings.classTotal}位 ・ 全体{' '}
+                {standings.schoolRank}/{standings.schoolTotal}位
+              </span>
+            )}
             {progress.streakCount >= 2 && (
               <span className="inline-flex items-center gap-0.5 rounded-full bg-gradient-to-r from-orange-500 to-rose-500 px-2 py-0.5 text-[10px] font-black text-white">
                 <Flame className="h-3 w-3" />
@@ -328,6 +358,140 @@ export function StudentAvatarCard({ studentName, progress }: StudentAvatarCardPr
                   </div>
                 </div>
               </div>
+
+              {/* 匿名立ち位置パネル（クラス内 / 学校全体・名前非表示） */}
+              {standings && (
+                <div className="mt-2.5 grid gap-2 sm:grid-cols-2">
+                  {/* クラス内の立ち位置 */}
+                  <div
+                    className={`rounded-xl border px-3.5 py-2 ${tier.statBoxClass}`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1 text-[11px] font-black">
+                        <Users className="h-3.5 w-3.5 opacity-80" />
+                        <span>{standings.classGroup} の立ち位置</span>
+                      </span>
+                      <span
+                        className={`rounded-full px-2 py-0.5 font-mono text-[10px] font-black ${
+                          tier.isDarkTheme
+                            ? 'bg-amber-300/25 text-amber-200'
+                            : 'bg-teal-100 text-teal-900'
+                        }`}
+                      >
+                        上位 {standings.classTopPercent}%
+                      </span>
+                    </div>
+
+                    <div className="mt-1 flex items-baseline justify-between gap-2">
+                      <div className="flex items-baseline gap-1">
+                        <span
+                          className={`text-xl font-black tabular-nums leading-none ${tier.accentNumClass}`}
+                        >
+                          {standings.classRank}
+                        </span>
+                        <span className="text-[11px] font-bold opacity-80">
+                          位 / {standings.classTotal}人
+                        </span>
+                      </div>
+                      <span className="font-mono text-[10px] font-semibold opacity-75">
+                        平均 {standings.classAvgSteps}S ・ 最高 {standings.classMaxSteps}S
+                      </span>
+                    </div>
+
+                    {/* クラス内進捗ポジションバー（平均位置マーカー付き） */}
+                    {(() => {
+                      const denom = Math.max(1, standings.classMaxSteps, standings.myCompletedCount);
+                      const myPct = Math.min(100, Math.max(4, Math.round((standings.myCompletedCount / denom) * 100)));
+                      const avgPct = Math.min(100, Math.max(2, Math.round((standings.classAvgSteps / denom) * 100)));
+                      return (
+                        <div className="relative mt-1.5 h-2 w-full overflow-hidden rounded-full bg-current/12">
+                          <div
+                            className={`h-full rounded-full ${tier.barClass}`}
+                            style={{ width: `${myPct}%` }}
+                          />
+                          <div
+                            className="absolute top-0 bottom-0 w-0.5 bg-amber-500"
+                            style={{ left: `${avgPct}%` }}
+                            title={`クラス平均：${standings.classAvgSteps} STEP`}
+                          />
+                        </div>
+                      );
+                    })()}
+
+                    <div className="mt-1 flex items-center justify-between text-[10px] font-semibold opacity-75">
+                      <span>
+                        {standings.stepsToNextClassRank !== null
+                          ? `あと ${standings.stepsToNextClassRank} STEP でクラス順位UP！`
+                          : standings.classTotal > 1
+                          ? '👑 現在クラス1位！'
+                          : '匿名集計中'}
+                      </span>
+                      <span>今週クラス計 {standings.classWeeklySolved.toLocaleString()}問</span>
+                    </div>
+                  </div>
+
+                  {/* 学校全体の立ち位置 */}
+                  <div
+                    className={`rounded-xl border px-3.5 py-2 ${tier.statBoxClass}`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1 text-[11px] font-black">
+                        <Globe className="h-3.5 w-3.5 opacity-80" />
+                        <span>学校全体での立ち位置</span>
+                      </span>
+                      <span
+                        className={`rounded-full px-2 py-0.5 font-mono text-[10px] font-black ${
+                          tier.isDarkTheme
+                            ? 'bg-sky-300/25 text-sky-200'
+                            : 'bg-indigo-100 text-indigo-900'
+                        }`}
+                      >
+                        上位 {standings.schoolTopPercent}%
+                      </span>
+                    </div>
+
+                    <div className="mt-1 flex items-baseline justify-between gap-2">
+                      <div className="flex items-baseline gap-1">
+                        <span
+                          className={`text-xl font-black tabular-nums leading-none ${tier.accentNumClass}`}
+                        >
+                          {standings.schoolRank}
+                        </span>
+                        <span className="text-[11px] font-bold opacity-80">
+                          位 / {standings.schoolTotal}人
+                        </span>
+                      </div>
+                      <span className="font-mono text-[10px] font-semibold opacity-75">
+                        全体平均 {standings.schoolAvgSteps}S ・ 最高 {standings.schoolMaxSteps}S
+                      </span>
+                    </div>
+
+                    {(() => {
+                      const denom = Math.max(1, standings.schoolMaxSteps, standings.myCompletedCount);
+                      const myPct = Math.min(100, Math.max(4, Math.round((standings.myCompletedCount / denom) * 100)));
+                      const avgPct = Math.min(100, Math.max(2, Math.round((standings.schoolAvgSteps / denom) * 100)));
+                      return (
+                        <div className="relative mt-1.5 h-2 w-full overflow-hidden rounded-full bg-current/12">
+                          <div
+                            className={`h-full rounded-full ${tier.barClass}`}
+                            style={{ width: `${myPct}%` }}
+                          />
+                          <div
+                            className="absolute top-0 bottom-0 w-0.5 bg-amber-500"
+                            style={{ left: `${avgPct}%` }}
+                            title={`学校全体平均：${standings.schoolAvgSteps} STEP`}
+                          />
+                        </div>
+                      );
+                    })()}
+
+                    <div className="mt-1 flex items-center justify-between text-[10px] font-semibold opacity-75">
+                      <span>※ 個人名非表示（完全匿名）</span>
+                      <span>今週全体 {standings.schoolWeeklySolved.toLocaleString()}問</span>
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         </section>

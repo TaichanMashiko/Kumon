@@ -2,6 +2,7 @@
 // テストプレイヤーからのご意見・報告を Gemini API で判定し、
 // 採用 / 保留 / 方針却下 / ノイズ除外 と「ルール自動アップデート案」を返す
 
+import { requireAuthAndRateLimit } from './_authGuard.js';
 import {
   callGeminiRobust,
   extractGeminiText,
@@ -12,6 +13,15 @@ export default async function handler(req, res) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method Not Allowed' });
   }
+
+  const authUser = await requireAuthAndRateLimit(req, res, {
+    route: 'triage-feedback',
+    maxPerUser: 10,
+    maxPerIp: 30,
+    windowMs: 10 * 60 * 1000,
+    maxBodyBytes: 420_000, // Allow <= 350KB base64 screenshot
+  });
+  if (!authUser) return;
 
   const { category, message, stepId, stepTitle, screenshotDataUrl } = req.body || {};
   if (!message || typeof message !== 'string' || !message.trim()) {

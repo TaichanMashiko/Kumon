@@ -15,6 +15,7 @@ import type {
   VariantProblemSet,
 } from '../types/curriculum';
 import { db, isFirebaseConfigured } from './firebase';
+import type { AnonymousStandingEntry } from './standings';
 import { DEFAULT_PASS_THRESHOLD, type ProgressMap } from './store';
 
 const COL_USERS = 'kumon_users';
@@ -22,6 +23,7 @@ const COL_PROGRESS = 'kumon_student_progress';
 const COL_VARIANTS = 'kumon_shared_variants';
 const COL_REMEDIATION_ANALYTICS = 'kumon_remediation_analytics';
 const COL_APP_FEEDBACK = 'kumon_app_feedback';
+const COL_LEADERBOARD = 'kumon_leaderboard_entries';
 
 export interface FeedbackAITriage {
   decision: 'adopted' | 'pending_corroboration' | 'rejected' | 'ignored';
@@ -343,4 +345,35 @@ export function subscribeSharedVariantsFromFirestore(
       .sort((a, b) => a.id.localeCompare(b.id));
     onUpdate(list);
   });
+}
+
+export async function saveAnonymousStandingToFirestore(
+  entry: AnonymousStandingEntry
+): Promise<void> {
+  if (!isFirebaseConfigured || !db) return;
+  try {
+    await setDoc(doc(db, COL_LEADERBOARD, entry.studentId), stripUndefined(entry));
+  } catch (err) {
+    console.error('[Firestore] 匿名立ち位置データの保存に失敗しました:', err);
+  }
+}
+
+export function subscribeAnonymousStandings(
+  onUpdate: (entries: AnonymousStandingEntry[]) => void
+): Unsubscribe {
+  if (!isFirebaseConfigured || !db) {
+    onUpdate([]);
+    return () => {};
+  }
+  return onSnapshot(
+    collection(db, COL_LEADERBOARD),
+    (snap) => {
+      const list = snap.docs.map((d) => d.data() as AnonymousStandingEntry);
+      onUpdate(list);
+    },
+    (err) => {
+      console.error('[Firestore] 匿名立ち位置データの取得に失敗しました:', err);
+      onUpdate([]);
+    }
+  );
 }

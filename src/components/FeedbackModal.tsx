@@ -7,6 +7,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { buildAuthJsonHeaders } from '../lib/apiClient';
 import { saveAppFeedbackToFirestore } from '../lib/firestoreSync';
 import type { UserAccount } from '../types/curriculum';
 
@@ -166,9 +167,10 @@ export function FeedbackModal({
         screenshotDataUrl ? 6500 : 4000
       );
       try {
+        const headers = await buildAuthJsonHeaders();
         const res = await fetch('/api/triage-feedback', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers,
           signal: controller.signal,
           body: JSON.stringify({
             category,

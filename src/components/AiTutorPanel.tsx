@@ -5,6 +5,7 @@ import type {
   StepDocument,
   VariantProblemItem,
 } from '../types/curriculum';
+import { buildAuthJsonHeaders } from '../lib/apiClient';
 import { MarkdownMath } from './MarkdownMath';
 
 interface AiTutorPanelProps {
@@ -67,9 +68,10 @@ export function AiTutorPanel({
     setLoading(true);
 
     try {
+      const headers = await buildAuthJsonHeaders();
       const res = await fetch('/api/ask-gemini', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           stepId: step.frontmatter.id,
           stepTitle: step.frontmatter.title,

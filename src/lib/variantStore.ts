@@ -5,6 +5,7 @@ import {
   getPrimeSucceedSupplements,
 } from '../curriculum/primeEngine';
 import type { StepDocument, VariantProblemSet } from '../types/curriculum';
+import { buildAuthJsonHeaders } from './apiClient';
 import { isFirebaseConfigured } from './firebase';
 import {
   fetchSharedVariantFromFirestore,
@@ -149,9 +150,10 @@ export async function getOrGenerateVariantSet(
     if (needAiCount > 0) {
       onStatusChange?.(variantNumber === 0 ? 'generating_first' : 'generating_retry');
       try {
+        const headers = await buildAuthJsonHeaders();
         const res = await fetch('/api/generate-variants', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers,
           body: JSON.stringify({
             mode: 'prime_supplement',
             stepId,
@@ -208,9 +210,10 @@ export async function getOrGenerateVariantSet(
     onStatusChange?.('generating_retry');
     try {
       const originalData = spec ? generateWorksheetData(spec, 0) : null;
+      const headers = await buildAuthJsonHeaders();
       const res = await fetch('/api/generate-variants', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           mode: 'full',
           stepId,

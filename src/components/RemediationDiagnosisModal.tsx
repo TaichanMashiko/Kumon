@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { CornerUpLeft, Loader2, Sparkles } from 'lucide-react';
+import { buildAuthJsonHeaders } from '../lib/apiClient';
 
 export interface RemediationCandidate {
   id: string;
@@ -47,9 +48,10 @@ export function RemediationDiagnosisModal({
     if (candidates.length === 0) return;
     setDiagnosing(true);
     try {
+      const headers = await buildAuthJsonHeaders();
       const res = await fetch('/api/diagnose-remediation', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           currentStep: {
             stage: currentStepStage,

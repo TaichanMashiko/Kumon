@@ -5,6 +5,7 @@
 // 2. 通常モード（高校・大学入試ステップの再挑戦）:
 //    同レベル・同問題数の「真の類題」を Gemini API で構造化JSON生成。
 
+import { requireAuthAndRateLimit } from './_authGuard.js';
 import {
   callGeminiRobust,
   extractGeminiText,
@@ -42,6 +43,15 @@ export default async function handler(req, res) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method Not Allowed' });
   }
+
+  const authUser = await requireAuthAndRateLimit(req, res, {
+    route: 'generate-variants',
+    maxPerUser: 12,
+    maxPerIp: 35,
+    windowMs: 5 * 60 * 1000,
+    maxBodyBytes: 250_000,
+  });
+  if (!authUser) return;
 
   const {
     mode = 'full',

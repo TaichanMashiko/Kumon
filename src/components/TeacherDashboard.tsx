@@ -58,7 +58,7 @@ import {
   getTestScopeStepIdSet,
   summarizeStepRange,
 } from '../lib/testScopeUtils';
-import { auth } from '../lib/firebase';
+import { buildAuthJsonHeaders } from '../lib/apiClient';
 import {
   subscribeAppFeedbacks,
   updateAppFeedbackImplementRequest,
@@ -525,10 +525,10 @@ export function TeacherDashboard({
     const teacherComment = (implementComments[fb.id] || '').trim();
     setImplementLoadingId(fb.id);
     try {
-      const idToken = (await auth?.currentUser?.getIdToken().catch(() => '')) || '';
+      const headers = await buildAuthJsonHeaders();
       const res = await fetch('/api/trigger-implement', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           feedbackId: fb.id,
           category: fb.category,
@@ -538,7 +538,6 @@ export function TeacherDashboard({
           visualSummary: fb.aiTriage?.visualSummary || '',
           teacherComment,
           teacherName: teacher.name,
-          idToken,
         }),
       });
       const data = await res.json().catch(() => ({}));

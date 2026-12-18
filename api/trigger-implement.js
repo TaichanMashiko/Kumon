@@ -3,10 +3,21 @@
 // Antigravity 実装キュー（GitHub Issue / label: antigravity-implement）へ登録する
 // ※ Gemini 3.5 Flash による自動コード改変は行わず、Antigravity が責任を持って実装・検証・デプロイする
 
+import { requireAuthAndRateLimit } from './_authGuard.js';
+
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method Not Allowed' });
   }
+
+  const authUser = await requireAuthAndRateLimit(req, res, {
+    route: 'trigger-implement',
+    maxPerUser: 15,
+    maxPerIp: 30,
+    windowMs: 10 * 60 * 1000,
+    maxBodyBytes: 80_000,
+  });
+  if (!authUser) return;
 
   const {
     feedbackId = '',
@@ -17,40 +28,10 @@ export default async function handler(req, res) {
     visualSummary = '',
     teacherComment = '',
     teacherName = '担当教員',
-    idToken = '',
   } = req.body || {};
 
   if (!String(message).trim() && !String(teacherComment).trim()) {
     return res.status(400).json({ error: '実装対象の要望内容が空です。' });
-  }
-
-  // Firebase Auth トークンが渡された場合は正当性を確認（デモモードではスキップ可）
-  const firebaseApiKey = (
-    process.env.VITE_FIREBASE_API_KEY ||
-    process.env.FIREBASE_WEB_API_KEY ||
-    ''
-  ).trim();
-  if (firebaseApiKey && idToken) {
-    try {
-      const verifyRes = await fetch(
-        `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(
-          firebaseApiKey
-        )}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ idToken }),
-          signal: AbortSignal.timeout(4000),
-        }
-      );
-      if (!verifyRes.ok) {
-        return res
-          .status(401)
-          .json({ error: '認証の確認に失敗しました。再ログインしてお試しください。' });
-      }
-    } catch {
-      // ネットワーク一時遅延時は後続処理を継続
-    }
   }
 
   const ghToken = (process.env.GITHUB_TOKEN || '').trim();

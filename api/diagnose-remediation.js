@@ -1,6 +1,7 @@
 // Vercel Serverless Function: POST /api/diagnose-remediation
 // 生徒の「どこがわからないか」の回答と前提単元候補をもとに、最適な戻り学習ステップを診断する
 
+import { requireAuthAndRateLimit } from './_authGuard.js';
 import {
   callGeminiRobust,
   extractGeminiText,
@@ -11,6 +12,15 @@ export default async function handler(req, res) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method Not Allowed' });
   }
+
+  const authUser = await requireAuthAndRateLimit(req, res, {
+    route: 'diagnose-remediation',
+    maxPerUser: 12,
+    maxPerIp: 35,
+    windowMs: 5 * 60 * 1000,
+    maxBodyBytes: 60_000,
+  });
+  if (!authUser) return;
 
   const { currentStep, studentReason, candidates = [] } = req.body || {};
   if (!currentStep || !Array.isArray(candidates) || candidates.length === 0) {

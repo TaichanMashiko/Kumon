@@ -100,6 +100,19 @@ rules_version = '2';
 //       - aiTriage: map (optional; decision, priority, reason, judgedBy, optional suggestedRuleUpdate, optional visualSummary <= 1000 chars)
 //       - screenshotDataUrl: string (optional, immutable, <= 350000 chars, data:image/(jpeg|png|webp);base64,... only)
 //       - implementRequest: map (optional, teacher-only on update, disallowed on create; requestedAt ISO 8601, requestedBy 1..100 chars, optional teacherComment <= 2000 chars, optional issueNumber <= 32 chars, optional issueUrl <= 300 chars http(s) URL or empty)
+//
+//   Collection: /kumon_leaderboard_entries/{studentId}
+//     Document ID: Student Firebase Auth UID (matches `studentId` field)
+//     Note: Strictly NO PII (no name, email, or studentNumber). Used for anonymous class & school standings.
+//     Fields:
+//       - studentId: string (required, immutable, == studentId, 1..128 chars, valid Kumon doc ID)
+//       - classGroup: string (required, 1..60 chars, e.g. "高校1年 5組")
+//       - completedCount: int (required, 0..1000)
+//       - currentStepNumber: int (required, 1..1000)
+//       - weeklyClearedCount: int (required, 0..1000)
+//       - weeklySolvedCount: int (required, 0..100000)
+//       - totalSolvedProblems: int (required, 0..10000000)
+//       - updatedAt: string (required, ISO 8601 date string, 10..64 chars)
 // =============================================================================
 
 service cloud.firestore {
@@ -439,6 +452,26 @@ service cloud.firestore {
         && (!('aiTriage' in data) || isValidKumonFeedbackAiTriage(data.aiTriage))
         && (!('screenshotDataUrl' in data) || isValidKumonScreenshotDataUrl(data.screenshotDataUrl))
         && (!('implementRequest' in data) || isValidKumonFeedbackImplementRequest(data.implementRequest));
+    }
+
+    function isValidKumonLeaderboardEntry(data, studentId) {
+      return data.keys().hasAll([
+          'studentId', 'classGroup', 'completedCount', 'currentStepNumber',
+          'weeklyClearedCount', 'weeklySolvedCount', 'totalSolvedProblems', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'studentId', 'classGroup', 'completedCount', 'currentStepNumber',
+          'weeklyClearedCount', 'weeklySolvedCount', 'totalSolvedProblems', 'updatedAt'
+        ])
+        && data.studentId == studentId
+        && isValidKumonDocId(studentId)
+        && data.classGroup is string && data.classGroup.size() >= 1 && data.classGroup.size() <= 60
+        && data.completedCount is int && data.completedCount >= 0 && data.completedCount <= 1000
+        && data.currentStepNumber is int && data.currentStepNumber >= 1 && data.currentStepNumber <= 1000
+        && data.weeklyClearedCount is int && data.weeklyClearedCount >= 0 && data.weeklyClearedCount <= 1000
+        && data.weeklySolvedCount is int && data.weeklySolvedCount >= 0 && data.weeklySolvedCount <= 100000
+        && data.totalSolvedProblems is int && data.totalSolvedProblems >= 0 && data.totalSolvedProblems <= 10000000
+        && isValidKumonIsoDate(data.updatedAt);
     }
 
     // =========================================================================
@@ -781,6 +814,20 @@ service cloud.firestore {
           (!('screenshotDataUrl' in incoming()) && !('screenshotDataUrl' in existing())) ||
           (('screenshotDataUrl' in incoming()) && ('screenshotDataUrl' in existing()) && incoming().screenshotDataUrl == existing().screenshotDataUrl)
         );
+
+      allow delete: if isKumonTeacher();
+    }
+
+    // Anonymous class & school standings (strictly zero PII; readable by all signed-in users)
+    match /kumon_leaderboard_entries/{studentId} {
+      allow read: if isSignedIn();
+
+      allow create: if isValidKumonLeaderboardEntry(incoming(), studentId)
+        && (isKumonOwner(studentId) || isKumonTeacher());
+
+      allow update: if isValidKumonLeaderboardEntry(incoming(), studentId)
+        && incoming().studentId == existing().studentId
+        && (isKumonOwner(studentId) || isKumonTeacher());
 
       allow delete: if isKumonTeacher();
     }

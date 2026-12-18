@@ -1,6 +1,7 @@
 // Vercel Serverless Function: POST /api/ask-gemini
 // 生徒が今開いているステップ・類題番号・全問題文・解説を正確に受け取り、Gemini でヒント回答を返す
 
+import { requireAuthAndRateLimit } from './_authGuard.js';
 import {
   callGeminiRobust,
   extractGeminiText,
@@ -11,6 +12,15 @@ export default async function handler(req, res) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method Not Allowed' });
   }
+
+  const authUser = await requireAuthAndRateLimit(req, res, {
+    route: 'ask-gemini',
+    maxPerUser: 20,
+    maxPerIp: 50,
+    windowMs: 5 * 60 * 1000,
+    maxBodyBytes: 200_000,
+  });
+  if (!authUser) return;
 
   const apiKey = getGeminiApiKey();
   if (!apiKey) {

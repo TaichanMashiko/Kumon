@@ -35,12 +35,14 @@ import {
   getTestScopeStepIdSet,
   isStepInTestScope,
 } from '../lib/testScopeUtils';
+import type { StudentStandingsSummary } from '../lib/standings';
 import type {
   StudentProgress,
   UserAccount,
   VariantProblemSet,
 } from '../types/curriculum';
 import { AiTutorPanel } from './AiTutorPanel';
+import { GeometryFigureSvg } from './GeometryFigureSvg';
 import { MarkdownMath } from './MarkdownMath';
 import { RemediationDiagnosisModal } from './RemediationDiagnosisModal';
 import {
@@ -53,6 +55,7 @@ import { computeStudentRank, StudentAvatarCard } from './StudentAvatarCard';
 interface StudentDashboardProps {
   user: UserAccount;
   progress: StudentProgress;
+  standings?: StudentStandingsSummary | null;
   selectedViewStepId?: string | null;
   onSelectViewStepId?: (stepId: string | null) => void;
   onRateClarity: (stepId: string, score: 1 | 2 | 3 | 4 | 5) => void;
@@ -98,6 +101,7 @@ function splitProblemTag(prompt: string): {
 export function StudentDashboard({
   user,
   progress,
+  standings,
   selectedViewStepId: controlledViewStepId,
   onSelectViewStepId,
   onRateClarity,
@@ -655,7 +659,11 @@ export function StudentDashboard({
       )}
 
       {/* Student Growth Avatar & Effort Rank Card (Collapsible with persisted preference) */}
-      <StudentAvatarCard studentName={user.name} progress={progress} />
+      <StudentAvatarCard
+        studentName={user.name}
+        progress={progress}
+        standings={standings}
+      />
 
       {/* First-Login Guidance Banner: Starts at STEP 1, with optional free step selection */}
       {isFreeSelectMode && progress.freeSelectReviewPending && progress.approvals.length === 0 && (
@@ -920,6 +928,15 @@ export function StudentDashboard({
                   </div>
                   <MarkdownMath content={worksheet.explanation} />
                 </div>
+
+                {/* 1.5. Auto-matched Geometry / Trig / Graph Figure */}
+                <GeometryFigureSvg
+                  stepId={activeStep.frontmatter.id}
+                  stage={activeStep.frontmatter.stage}
+                  category={activeStep.frontmatter.category}
+                  title={activeStep.frontmatter.title}
+                  explanation={worksheet.explanation}
+                />
 
                 {/* 2. Detailed Worked Example with Step-by-Step Intermediate Calculations */}
                 <div className="rounded-xl border border-teal-200/80 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">

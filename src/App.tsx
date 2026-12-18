@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FeedbackModal } from './components/FeedbackModal';
 import { LoginView } from './components/LoginView';
 import { Navbar } from './components/Navbar';
@@ -24,12 +24,19 @@ import {
   createDefaultStudentProgress,
   ensureUserInFirestore,
   fetchUserProfileFromFirestore,
+  saveAnonymousStandingToFirestore,
   saveRemediationOutcomeToFirestore,
   saveStudentProgressToFirestore,
+  subscribeAnonymousStandings,
   subscribeSharedVariantsFromFirestore,
   subscribeSingleStudentProgress,
   subscribeTeacherDashboardData,
 } from './lib/firestoreSync';
+import {
+  buildAnonymousStandingEntry,
+  computeStudentStandings,
+  type AnonymousStandingEntry,
+} from './lib/standings';
 import {
   assignStudentStep,
   loadProgressStore,
@@ -80,6 +87,8 @@ export default function App() {
   const [googleDisplayName, setGoogleDisplayName] = useState<string>('');
   const [teacherOpenFeedbackCount, setTeacherOpenFeedbackCount] = useState<number>(0);
   const [teacherNotificationsOpen, setTeacherNotificationsOpen] = useState<boolean>(false);
+  const [standingEntries, setStandingEntries] = useState<AnonymousStandingEntry[]>([]);
+  const syncedStandingHashRef = useRef<Map<string, string>>(new Map());
 
   // Subscribe to Firebase Auth state
   useEffect(() => {
@@ -146,9 +155,13 @@ export default function App() {
       const unsubProg = subscribeSingleStudentProgress(user.id, (prog) => {
         setProgressStore((prev) => ({ ...prev, [user.id]: prog }));
       });
+      const unsubStandings = subscribeAnonymousStandings((entries) => {
+        setStandingEntries(entries);
+      });
       return () => {
         unsubVariants();
         unsubProg();
+        unsubStandings();
       };
     }
 
@@ -161,6 +174,36 @@ export default function App() {
       unsubTeacher();
     };
   }, [user]);
+
+  // 生徒本人の匿名立ち位置（PIIゼロ）を自動同期
+  const activeStudentProgressForSync =
+    user?.role === 'student' ? progressStore[user.id] : undefined;
+  useEffect(() => {
+    if (!isFirebaseConfigured || !user || user.role !== 'student' || !activeStudentProgressForSync) {
+      return;
+    }
+    const entry = buildAnonymousStandingEntry(user, activeStudentProgressForSync);
+    const sig = `${entry.classGroup}|${entry.completedCount}|${entry.currentStepNumber}|${entry.weeklyClearedCount}|${entry.weeklySolvedCount}|${entry.totalSolvedProblems}`;
+    if (syncedStandingHashRef.current.get(user.id) === sig) return;
+    syncedStandingHashRef.current.set(user.id, sig);
+    void saveAnonymousStandingToFirestore(entry);
+  }, [user, activeStudentProgressForSync]);
+
+  // 教員がダッシュボードを開いた際、既存生徒全員の匿名立ち位置をバックフィル同期
+  useEffect(() => {
+    if (!isFirebaseConfigured || !user || user.role !== 'teacher' || students.length === 0) {
+      return;
+    }
+    for (const stu of students) {
+      const prog = progressStore[stu.id];
+      if (!prog) continue;
+      const entry = buildAnonymousStandingEntry(stu, prog);
+      const sig = `${entry.classGroup}|${entry.completedCount}|${entry.currentStepNumber}|${entry.weeklyClearedCount}|${entry.weeklySolvedCount}|${entry.totalSolvedProblems}`;
+      if (syncedStandingHashRef.current.get(stu.id) === sig) continue;
+      syncedStandingHashRef.current.set(stu.id, sig);
+      void saveAnonymousStandingToFirestore(entry);
+    }
+  }, [user, students, progressStore]);
 
   const refreshVariantPool = useCallback(() => {
     setVariantPool(loadSharedVariantPool());
@@ -206,6 +249,19 @@ export default function App() {
     setPendingIdentity(null);
     setUser(null);
   };
+
+  const currentStudentStandings = useMemo(() => {
+    if (!user || user.role !== 'student') return null;
+    const stuProg = progressStore[user.id] ?? createDefaultStudentProgress(user.id);
+    const myEntry = buildAnonymousStandingEntry(user, stuProg);
+    if (isFirebaseConfigured) {
+      return computeStudentStandings(myEntry, standingEntries);
+    }
+    const demoEntries = students
+      .filter((s) => progressStore[s.id])
+      .map((s) => buildAnonymousStandingEntry(s, progressStore[s.id]));
+    return computeStudentStandings(myEntry, demoEntries);
+  }, [user, standingEntries, students, progressStore]);
 
   if (!authReady) {
     return (
@@ -358,6 +414,7 @@ export default function App() {
         <StudentDashboard
           user={user}
           progress={currentStudentProgress}
+          standings={currentStudentStandings}
           selectedViewStepId={studentSelectedViewStepId}
           onSelectViewStepId={setStudentSelectedViewStepId}
           onRateClarity={(stepId, score) => {
