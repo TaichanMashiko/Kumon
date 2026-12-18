@@ -7,7 +7,6 @@ import {
   ChevronRight,
   CornerUpLeft,
   Download,
-  LayoutDashboard,
   MessageSquare,
   Minus,
   PanelLeft,
@@ -22,7 +21,6 @@ import {
   Settings,
   SlidersHorizontal,
   Trash2,
-  User,
   Users,
   X,
 } from 'lucide-react';
@@ -56,6 +54,9 @@ interface TeacherDashboardProps {
   students: UserAccount[];
   progressStore: ProgressMap;
   variantPool: VariantProblemSet[];
+  notificationsOpen?: boolean;
+  onNotificationsOpenChange?: (open: boolean) => void;
+  onOpenFeedbackCountChange?: (count: number) => void;
   onApproveStep: (
     studentId: string,
     stepId: string,
@@ -109,6 +110,9 @@ export function TeacherDashboard({
   students,
   progressStore,
   variantPool,
+  notificationsOpen,
+  onNotificationsOpenChange,
+  onOpenFeedbackCountChange,
   onApproveStep,
   onAssignStep,
   onToggleSelfStudy,
@@ -119,9 +123,9 @@ export function TeacherDashboard({
   onUpdateStudentProfile,
   onBatchPurgeDateRecords,
 }: TeacherDashboardProps) {
-  // Default landing screen = Dashboard Overview!
-  const [mainView, setMainView] = useState<MainView>('overview');
-  const [selectedStudentId, setSelectedStudentId] = useState<string>(students[0]?.id ?? '');
+  // Default landing screen = Dashboard Overview, with NO pre-selected student!
+  const [mainView, setMainViewState] = useState<MainView>('overview');
+  const [selectedStudentId, setSelectedStudentId] = useState<string>('');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedClassKey, setSelectedClassKey] = useState<string>('ALL');
   const [feedbackItems, setFeedbackItems] = useState<AppFeedbackRecord[]>([]);
@@ -137,8 +141,22 @@ export function TeacherDashboard({
   // Collapsible right sidebar for secondary tools, settings, and grading/step controls
   const [isToolsOpen, setIsToolsOpen] = useState<boolean>(false);
   const [isToolsPinned, setIsToolsPinned] = useState<boolean>(false);
-  const [openToolSection, setOpenToolSection] = useState<'student' | 'grading' | 'bulk' | 'system'>('student');
+  const [openToolSection, setOpenToolSection] = useState<'student' | 'grading' | 'bulk' | 'system'>('bulk');
   const [showDateCleanup, setShowDateCleanup] = useState<boolean>(false);
+
+  const setMainView = (next: MainView) => {
+    setMainViewState(next);
+    onNotificationsOpenChange?.(next === 'feedback');
+  };
+
+  useEffect(() => {
+    if (notificationsOpen === undefined) return;
+    if (notificationsOpen && mainView !== 'feedback') {
+      setMainViewState('feedback');
+    } else if (!notificationsOpen && mainView === 'feedback') {
+      setMainViewState('overview');
+    }
+  }, [notificationsOpen, mainView]);
 
   useEffect(() => {
     return subscribeAppFeedbacks((items) => {
@@ -263,13 +281,18 @@ export function TeacherDashboard({
     [feedbackItems]
   );
 
+  useEffect(() => {
+    onOpenFeedbackCountChange?.(openFeedbackCount);
+  }, [openFeedbackCount, onOpenFeedbackCountChange]);
+
   const studentNameById = useMemo(
     () => new Map(students.map((s) => [s.id, `${s.name}（${s.classLabel}）`])),
     [students]
   );
 
-  const selectedStudent =
-    students.find((s) => s.id === selectedStudentId) ?? students[0];
+  const selectedStudent = selectedStudentId
+    ? students.find((s) => s.id === selectedStudentId) ?? null
+    : null;
   const selectedProgress = selectedStudent ? progressStore[selectedStudent.id] : undefined;
   const currentSummary = selectedProgress
     ? getStepSummary(selectedProgress.currentStepId)
@@ -292,12 +315,6 @@ export function TeacherDashboard({
       Math.max(1, currentQuestionCount)) *
       100
   );
-
-  useEffect(() => {
-    if (!selectedStudentId && students[0]) {
-      setSelectedStudentId(students[0].id);
-    }
-  }, [selectedStudentId, students]);
 
   useEffect(() => {
     if (currentSummary) {
@@ -1288,150 +1305,17 @@ export function TeacherDashboard({
         </>
       )}
 
-      {/* Ultra-Clean Compact Top Header (Primary Tabs + Icon-Only Secondary Actions) */}
-      <header className="mb-5 rounded-2xl border border-neutral-200/90 bg-white px-4 py-2.5 shadow-2xs">
-        <div className="flex flex-wrap items-center justify-between gap-2.5">
-          {/* Primary Navigation (Only 2 core views!) */}
-          <nav className="flex items-center gap-1.5" aria-label="教員ダッシュボード切替">
-            <button
-              type="button"
-              onClick={() => setMainView('overview')}
-              className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
-                mainView === 'overview'
-                  ? 'bg-neutral-900 text-white shadow-2xs'
-                  : 'text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900'
-              }`}
-            >
-              <LayoutDashboard className="h-3.5 w-3.5" />
-              <span>ダッシュボード</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                if (selectedStudent) {
-                  setMainView('student');
-                } else {
-                  setIsRosterOpen(true);
-                }
-              }}
-              className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
-                mainView === 'student'
-                  ? 'bg-teal-700 text-white shadow-2xs'
-                  : 'text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900'
-              }`}
-            >
-              <User className="h-3.5 w-3.5" />
-              <span>{selectedStudent ? selectedStudent.name : '個別データ'}</span>
-            </button>
-          </nav>
-
-          {/* Compact Icon-Only Secondary Utilities */}
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setIsRosterOpen((prev) => !prev)}
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-2 text-xs font-bold transition ${
-                isRosterOpen
-                  ? 'border-teal-700 bg-teal-700 text-white'
-                  : 'border-neutral-200 bg-neutral-50 text-neutral-700 hover:border-teal-600 hover:bg-teal-50/50'
-              }`}
-              title={isRosterOpen ? '左・生徒名簿を閉じる' : '左・生徒名簿を開く'}
-              aria-label="生徒名簿"
-            >
-              {isRosterOpen ? (
-                <PanelLeftClose className="h-4 w-4" />
-              ) : (
-                <PanelLeft className="h-4 w-4" />
-              )}
-              <span className="hidden sm:inline">名簿</span>
-            </button>
-
-            <span className="mx-0.5 h-5 w-px bg-neutral-200" />
-
-            {/* Icon-Only: Feedback & Auto-Fix */}
-            <button
-              type="button"
-              onClick={() => setMainView('feedback')}
-              className={`relative rounded-xl border p-2 transition ${
-                mainView === 'feedback'
-                  ? 'border-teal-700 bg-teal-700 text-white'
-                  : openFeedbackCount > 0
-                  ? 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'
-                  : 'border-neutral-200 bg-white text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900'
-              }`}
-              title={`要望・自動修正履歴（未対応 ${openFeedbackCount}件 / 全${feedbackItems.length}件）`}
-              aria-label="要望・自動修正履歴"
-            >
-              <MessageSquare className="h-4 w-4" />
-              {openFeedbackCount > 0 && (
-                <span className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-1 font-mono text-[9px] font-black text-white">
-                  {openFeedbackCount}
-                </span>
-              )}
-            </button>
-
-            {/* Icon-Only: Shared Variant Bank */}
-            <button
-              type="button"
-              onClick={() => setMainView('variants')}
-              className={`relative rounded-xl border p-2 transition ${
-                mainView === 'variants'
-                  ? 'border-teal-700 bg-teal-700 text-white'
-                  : 'border-neutral-200 bg-white text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900'
-              }`}
-              title={`共有類題バンク（${variantPool.length}件）`}
-              aria-label="共有類題バンク"
-            >
-              <BookOpen className="h-4 w-4" />
-            </button>
-
-            {/* Icon-Only: Quick Export Logs */}
-            <button
-              type="button"
-              onClick={handleExportLogs}
-              className="rounded-xl border border-neutral-200 bg-white p-2 text-neutral-600 transition hover:bg-neutral-100 hover:text-neutral-900"
-              title="学習ログをJSON出力"
-              aria-label="学習ログ出力"
-            >
-              <Download className="h-4 w-4" />
-            </button>
-
-            <span className="mx-0.5 h-5 w-px bg-neutral-200" />
-
-            {/* Right Sidebar Toggle */}
-            <button
-              type="button"
-              onClick={() => setIsToolsOpen((prev) => !prev)}
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-2 text-xs font-bold transition ${
-                isToolsOpen
-                  ? 'border-neutral-900 bg-neutral-900 text-white'
-                  : 'border-neutral-200 bg-neutral-50 text-neutral-700 hover:border-neutral-800 hover:bg-neutral-100'
-              }`}
-              title={isToolsOpen ? '右・管理サイドバーを閉じる' : '右・管理サイドバーを開く'}
-              aria-label="管理・設定サイドバー"
-            >
-              {isToolsOpen ? (
-                <PanelRightClose className="h-4 w-4" />
-              ) : (
-                <PanelRight className="h-4 w-4" />
-              )}
-              <span className="hidden sm:inline">管理</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Compact Class Filter Pills */}
-        {classTabs.length > 0 && (mainView === 'overview' || mainView === 'student') && (
-          <div className="mt-2 flex items-center gap-1.5 overflow-x-auto border-t border-neutral-100 pt-2">
-            <span className="shrink-0 text-[10px] font-bold text-neutral-400">クラス：</span>
+      {/* Whisper-Thin Workspace Bar (No heavy duplicate header, no pre-selected student!) */}
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2.5">
+        {mainView === 'overview' ? (
+          <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto py-0.5">
             <button
               type="button"
               onClick={() => setSelectedClassKey('ALL')}
-              className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-bold transition ${
+              className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-bold transition ${
                 selectedClassKey === 'ALL'
-                  ? 'bg-neutral-900 text-white'
-                  : 'bg-neutral-100 text-neutral-600 hover:bg-neutral-200'
+                  ? 'bg-neutral-900 text-white shadow-2xs'
+                  : 'bg-white text-neutral-600 ring-1 ring-neutral-200 hover:bg-neutral-50'
               }`}
             >
               全クラス（{students.length}）
@@ -1441,18 +1325,81 @@ export function TeacherDashboard({
                 key={ct.label}
                 type="button"
                 onClick={() => setSelectedClassKey(ct.label)}
-                className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition ${
+                className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold transition ${
                   selectedClassKey === ct.label
-                    ? 'bg-teal-700 text-white'
-                    : 'bg-neutral-100 text-neutral-600 hover:bg-teal-50 hover:text-teal-900'
+                    ? 'bg-teal-700 text-white shadow-2xs'
+                    : 'bg-white text-neutral-600 ring-1 ring-neutral-200 hover:bg-teal-50 hover:text-teal-900'
                 }`}
               >
                 {ct.label}（{ct.count}）
               </button>
             ))}
           </div>
+        ) : (
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setMainView('overview');
+                setSelectedStudentId('');
+                setOpenToolSection('bulk');
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3 py-1.5 text-xs font-bold text-neutral-700 ring-1 ring-neutral-200 transition hover:bg-neutral-900 hover:text-white hover:ring-neutral-900"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span>全体ダッシュボードへ</span>
+            </button>
+            <span className="text-xs font-semibold text-neutral-400">
+              {mainView === 'student' && selectedStudent
+                ? `/ ${selectedStudent.name}`
+                : mainView === 'feedback'
+                ? '/ 要望・自動修正通知'
+                : '/ 共有類題バンク'}
+            </span>
+          </div>
         )}
-      </header>
+
+        {/* Compact Sidebar Toggle Icons Only (Bell is in the Top Navbar!) */}
+        <div className="flex shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setIsRosterOpen((prev) => !prev)}
+            className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-bold transition ${
+              isRosterOpen
+                ? 'bg-teal-700 text-white shadow-2xs'
+                : 'bg-white text-neutral-700 ring-1 ring-neutral-200 hover:bg-teal-50 hover:text-teal-900'
+            }`}
+            title={isRosterOpen ? '生徒名簿を閉じる' : '生徒名簿を開く'}
+            aria-label="生徒名簿"
+          >
+            {isRosterOpen ? (
+              <PanelLeftClose className="h-4 w-4" />
+            ) : (
+              <PanelLeft className="h-4 w-4" />
+            )}
+            <span className="hidden sm:inline">名簿</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setIsToolsOpen((prev) => !prev)}
+            className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-bold transition ${
+              isToolsOpen
+                ? 'bg-neutral-900 text-white shadow-2xs'
+                : 'bg-white text-neutral-700 ring-1 ring-neutral-200 hover:bg-neutral-100'
+            }`}
+            title={isToolsOpen ? '管理・設定パネルを閉じる' : '管理・設定パネルを開く'}
+            aria-label="管理・設定パネル"
+          >
+            {isToolsOpen ? (
+              <PanelRightClose className="h-4 w-4" />
+            ) : (
+              <PanelRight className="h-4 w-4" />
+            )}
+            <span className="hidden sm:inline">管理</span>
+          </button>
+        </div>
+      </div>
 
       {/* Main Layout: Optional Pinned Left Roster + Main Canvas + Optional Pinned Right Tools */}
       <div
@@ -1510,15 +1457,6 @@ export function TeacherDashboard({
                     {/* Sleek Minimal Student Identity Bar */}
                     <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-neutral-200/90 bg-white px-4 py-3.5 shadow-2xs">
                       <div className="flex flex-wrap items-center gap-2.5">
-                        <button
-                          type="button"
-                          onClick={() => setMainView('overview')}
-                          className="rounded-lg border border-neutral-200 bg-neutral-50 p-1.5 text-neutral-600 transition hover:bg-neutral-100 hover:text-neutral-900"
-                          title="ダッシュボード全体へ戻る"
-                          aria-label="全体へ戻る"
-                        >
-                          <ArrowLeft className="h-4 w-4" />
-                        </button>
                         <div>
                           <div className="flex flex-wrap items-center gap-1.5">
                             <h1 className="text-base font-bold text-neutral-950 sm:text-lg">

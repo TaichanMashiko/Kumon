@@ -328,92 +328,236 @@ export function TeacherOverviewDashboard({
 
   const hoveredDay = hoveredDayIdx !== null ? dayPoints[hoveredDayIdx] : null;
 
+  // Visual KPI Helpers: Donut Gauge, 7-Day Mini Bars, Class Health Breakdown
+  const last7Days = dailyTrend.slice(-7);
+  const max7d = Math.max(2, ...last7Days.map((d) => d.count));
+  const activeRatioPct =
+    students.length > 0 ? Math.round((overview.activeStudents7d / students.length) * 100) : 0;
+
+  const urgentCount = overview.atRiskList.filter((r) => r.severity >= 40).length;
+  const watchCount = overview.atRiskList.filter((r) => r.severity >= 20 && r.severity < 40).length;
+  const healthyCount = Math.max(0, students.length - urgentCount - watchCount);
+  const avgStepsPerStudent =
+    students.length > 0 ? Math.round((overview.totalCompletedSteps / students.length) * 10) / 10 : 0;
+  const avgCompletionPct = Math.min(
+    100,
+    Math.round((avgStepsPerStudent / Math.max(1, ALL_MICRO_STEPS.length)) * 1000) / 10
+  );
+
+  // Donut Ring Geometry (r=24, C ≈ 150.8)
+  const donutR = 24;
+  const donutC = 2 * Math.PI * donutR;
+  const accVal = overview.avgAccuracy ?? 0;
+  const accDash = (accVal / 100) * donutC;
+  const accColor =
+    accVal >= 90 ? '#10b981' : accVal >= 80 ? '#0d9488' : accVal >= 70 ? '#f59e0b' : '#f43f5e';
+
   return (
     <div className="space-y-5">
-      {/* Row 1: 4 Executive KPI Cards */}
-      <div className="grid grid-cols-2 gap-3.5 lg:grid-cols-4">
-        <div className="rounded-2xl border border-neutral-200/90 bg-white p-4 shadow-2xs">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-neutral-500">平均正答率</span>
-            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-teal-50 text-teal-700">
-              <Target className="h-4 w-4" />
-            </span>
-          </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="font-mono text-2xl font-extrabold tracking-tight text-neutral-950">
-              {overview.avgAccuracy !== null ? `${overview.avgAccuracy}%` : '—'}
-            </span>
-            {overview.passRate !== null && (
-              <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700">
-                合格率 {overview.passRate}%
+      {/* Row 1: 4 Visual-First Executive KPI Graph Cards */}
+      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
+        {/* Card 1: 平均正答率・合格率（SVG ドーナツゲージ） */}
+        <div className="flex items-center justify-between gap-3 rounded-2xl border border-neutral-200/90 bg-white p-4 shadow-2xs">
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1.5 text-xs font-bold text-neutral-500">
+              <Target className="h-3.5 w-3.5 text-teal-700" />
+              <span>平均正答率</span>
+            </div>
+            <div className="mt-2 flex items-baseline gap-1.5">
+              <span className="font-mono text-2xl font-black tracking-tight text-neutral-950">
+                {overview.avgAccuracy !== null ? `${overview.avgAccuracy}%` : '—'}
               </span>
+              {overview.passRate !== null && (
+                <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                  合格 {overview.passRate}%
+                </span>
+              )}
+            </div>
+            {/* Mini pass-rate progress bar */}
+            <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-neutral-100">
+              <div
+                className="h-full rounded-full bg-emerald-500 transition-all"
+                style={{ width: `${overview.passRate ?? 0}%` }}
+              />
+            </div>
+            <p className="mt-1.5 text-[10px] font-medium text-neutral-400">
+              提出 {overview.totalAttempts} 回（合格 {overview.totalPassed}）
+            </p>
+          </div>
+
+          <svg viewBox="0 0 64 64" className="h-16 w-16 shrink-0" aria-hidden="true">
+            <circle cx="32" cy="32" r={donutR} fill="none" stroke="#f1f5f9" strokeWidth="7" />
+            {overview.avgAccuracy !== null && (
+              <circle
+                cx="32"
+                cy="32"
+                r={donutR}
+                fill="none"
+                stroke={accColor}
+                strokeWidth="7"
+                strokeLinecap="round"
+                strokeDasharray={`${accDash} ${donutC}`}
+                transform="rotate(-90 32 32)"
+              />
             )}
-          </div>
-          <p className="mt-1 text-[11px] text-neutral-400">
-            累計提出 {overview.totalAttempts} 回（合格 {overview.totalPassed} 回）
-          </p>
-        </div>
-
-        <div className="rounded-2xl border border-neutral-200/90 bg-white p-4 shadow-2xs">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-neutral-500">直近7日の活動</span>
-            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-blue-50 text-blue-700">
-              <Flame className="h-4 w-4" />
-            </span>
-          </div>
-          <div className="mt-2 flex items-baseline gap-1.5">
-            <span className="font-mono text-2xl font-extrabold tracking-tight text-neutral-950">
-              {overview.activeStudents7d}
-            </span>
-            <span className="text-xs font-semibold text-neutral-400">
-              / {students.length} 名
-            </span>
-          </div>
-          <p className="mt-1 text-[11px] text-neutral-400">
-            今週の提出数 <strong className="text-neutral-700">{overview.attempts7d} 回</strong>
-          </p>
-        </div>
-
-        <div className="rounded-2xl border border-neutral-200/90 bg-white p-4 shadow-2xs">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-neutral-500">要フォロー生徒</span>
-            <span
-              className={`flex h-8 w-8 items-center justify-center rounded-xl ${
-                overview.atRiskList.some((r) => r.severity >= 30)
-                  ? 'bg-amber-50 text-amber-700'
-                  : 'bg-neutral-100 text-neutral-500'
-              }`}
+            <text
+              x="32"
+              y="35.5"
+              textAnchor="middle"
+              fontSize="12"
+              fontWeight="800"
+              fontFamily="ui-monospace, monospace"
+              fill="#0f172a"
             >
-              <AlertTriangle className="h-4 w-4" />
-            </span>
-          </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="font-mono text-2xl font-extrabold tracking-tight text-neutral-950">
-              {overview.atRiskList.filter((r) => r.severity >= 20).length}
-            </span>
-            <span className="text-xs font-semibold text-neutral-400">名（優先対応）</span>
-          </div>
-          <p className="mt-1 text-[11px] text-neutral-400">
-            連続不合格・低正答率を自動検知
-          </p>
+              {overview.avgAccuracy !== null ? `${overview.avgAccuracy}%` : '—'}
+            </text>
+          </svg>
         </div>
 
-        <div className="rounded-2xl border border-neutral-200/90 bg-white p-4 shadow-2xs">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-neutral-500">累計クリア・演習量</span>
-            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
-              <BookOpenCheck className="h-4 w-4" />
+        {/* Card 2: 直近7日の活動（7日間ミニ棒グラフ＋アクティブ率バー） */}
+        <div className="flex flex-col justify-between rounded-2xl border border-neutral-200/90 bg-white p-4 shadow-2xs">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <div className="flex items-center gap-1.5 text-xs font-bold text-neutral-500">
+                <Flame className="h-3.5 w-3.5 text-blue-600" />
+                <span>直近7日の活動</span>
+              </div>
+              <div className="mt-1.5 flex items-baseline gap-1.5">
+                <span className="font-mono text-2xl font-black tracking-tight text-neutral-950">
+                  {overview.activeStudents7d}
+                </span>
+                <span className="text-xs font-semibold text-neutral-400">
+                  / {students.length} 名（{activeRatioPct}%）
+                </span>
+              </div>
+            </div>
+            <span className="rounded-lg bg-blue-50 px-2 py-0.5 font-mono text-[10px] font-bold text-blue-700">
+              {overview.attempts7d}回
             </span>
           </div>
-          <div className="mt-2 flex items-baseline gap-1.5">
-            <span className="font-mono text-2xl font-extrabold tracking-tight text-neutral-950">
-              {overview.totalSolvedProblems.toLocaleString()}
-            </span>
-            <span className="text-xs font-semibold text-neutral-400">問</span>
+
+          {/* 7-Day Visual Sparkline Bars */}
+          <div className="mt-2.5 flex h-11 items-end gap-1.5">
+            {last7Days.map((d) => {
+              const hPct = d.count > 0 ? Math.max(18, Math.round((d.count / max7d) * 100)) : 8;
+              return (
+                <div
+                  key={d.dateKey}
+                  className="flex flex-1 flex-col items-center gap-0.5"
+                  title={`${d.label}: 提出 ${d.count}回（合格 ${d.passed}回）`}
+                >
+                  <div className="flex h-8 w-full items-end">
+                    <div
+                      className={`w-full rounded-t-sm transition-all ${
+                        d.count > 0 ? 'bg-blue-500' : 'bg-neutral-100'
+                      }`}
+                      style={{ height: `${hPct}%` }}
+                    />
+                  </div>
+                  <span className="font-mono text-[8.5px] text-neutral-400">
+                    {d.label.split('/')[1]}
+                  </span>
+                </div>
+              );
+            })}
           </div>
-          <p className="mt-1 text-[11px] text-neutral-400">
-            クリア済計 {overview.totalCompletedSteps} ステップ（全 {ALL_MICRO_STEPS.length}）
-          </p>
+        </div>
+
+        {/* Card 3: クラス学習コンディション（3色スタックバーグラフ） */}
+        <div className="flex flex-col justify-between rounded-2xl border border-neutral-200/90 bg-white p-4 shadow-2xs">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <div className="flex items-center gap-1.5 text-xs font-bold text-neutral-500">
+                <AlertTriangle className="h-3.5 w-3.5 text-amber-600" />
+                <span>要フォロー状況</span>
+              </div>
+              <div className="mt-1.5 flex items-baseline gap-1.5">
+                <span className="font-mono text-2xl font-black tracking-tight text-neutral-950">
+                  {urgentCount + watchCount}
+                </span>
+                <span className="text-xs font-semibold text-neutral-400">名（優先対応）</span>
+              </div>
+            </div>
+            <span className="rounded-lg bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+              順調 {healthyCount}名
+            </span>
+          </div>
+
+          <div className="mt-3 space-y-1.5">
+            {/* 3-segment stacked health bar */}
+            <div className="flex h-3 w-full overflow-hidden rounded-full bg-neutral-100">
+              {students.length > 0 && (
+                <>
+                  <div
+                    className="h-full bg-emerald-500 transition-all"
+                    style={{ width: `${(healthyCount / students.length) * 100}%` }}
+                    title={`順調: ${healthyCount}名`}
+                  />
+                  <div
+                    className="h-full bg-amber-400 transition-all"
+                    style={{ width: `${(watchCount / students.length) * 100}%` }}
+                    title={`再挑戦中: ${watchCount}名`}
+                  />
+                  <div
+                    className="h-full bg-rose-500 transition-all"
+                    style={{ width: `${(urgentCount / students.length) * 100}%` }}
+                    title={`連続不合格・要優先: ${urgentCount}名`}
+                  />
+                </>
+              )}
+            </div>
+            <div className="flex items-center justify-between text-[10px] font-semibold text-neutral-500">
+              <span className="inline-flex items-center gap-1">
+                <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                順調 {healthyCount}
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="h-2 w-2 rounded-full bg-amber-400" />
+                確認 {watchCount}
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="h-2 w-2 rounded-full bg-rose-500" />
+                優先 {urgentCount}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Card 4: 累計演習量＆平均進捗ゲージ */}
+        <div className="flex flex-col justify-between rounded-2xl border border-neutral-200/90 bg-white p-4 shadow-2xs">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <div className="flex items-center gap-1.5 text-xs font-bold text-neutral-500">
+                <BookOpenCheck className="h-3.5 w-3.5 text-emerald-700" />
+                <span>累計演習量</span>
+              </div>
+              <div className="mt-1.5 flex items-baseline gap-1">
+                <span className="font-mono text-2xl font-black tracking-tight text-neutral-950">
+                  {overview.totalSolvedProblems.toLocaleString()}
+                </span>
+                <span className="text-xs font-semibold text-neutral-400">問</span>
+              </div>
+            </div>
+            <span className="rounded-lg bg-teal-50 px-2 py-0.5 font-mono text-[10px] font-bold text-teal-800">
+              平均 {avgStepsPerStudent}S
+            </span>
+          </div>
+
+          <div className="mt-3 space-y-1.5">
+            <div className="flex items-center justify-between text-[10px] font-semibold text-neutral-500">
+              <span>クラス平均到達率</span>
+              <span className="font-mono font-bold text-teal-800">{avgCompletionPct}%</span>
+            </div>
+            <div className="h-2.5 w-full overflow-hidden rounded-full bg-neutral-100">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-teal-500 to-emerald-400 transition-all"
+                style={{ width: `${Math.max(3, avgCompletionPct)}%` }}
+              />
+            </div>
+            <p className="text-[10px] text-neutral-400">
+              累計クリア {overview.totalCompletedSteps} STEP（全 {ALL_MICRO_STEPS.length}）
+            </p>
+          </div>
         </div>
       </div>
 

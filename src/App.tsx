@@ -71,6 +71,8 @@ export default function App() {
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [profileEditOpen, setProfileEditOpen] = useState(false);
   const [googleDisplayName, setGoogleDisplayName] = useState<string>('');
+  const [teacherOpenFeedbackCount, setTeacherOpenFeedbackCount] = useState<number>(0);
+  const [teacherNotificationsOpen, setTeacherNotificationsOpen] = useState<boolean>(false);
 
   // Subscribe to Firebase Auth state
   useEffect(() => {
@@ -260,6 +262,13 @@ export default function App() {
         onOpenProfileEdit={
           user.role === 'student' ? () => setProfileEditOpen(true) : undefined
         }
+        teacherNotificationCount={teacherOpenFeedbackCount}
+        teacherNotificationActive={teacherNotificationsOpen}
+        onToggleTeacherNotifications={
+          user.role === 'teacher'
+            ? () => setTeacherNotificationsOpen((prev) => !prev)
+            : undefined
+        }
         onLogout={handleLogout}
       />
 
@@ -368,6 +377,9 @@ export default function App() {
           students={students}
           progressStore={progressStore}
           variantPool={variantPool}
+          notificationsOpen={teacherNotificationsOpen}
+          onNotificationsOpenChange={setTeacherNotificationsOpen}
+          onOpenFeedbackCountChange={setTeacherOpenFeedbackCount}
           onApproveStep={(studentId, stepId, accuracyPercent, comment, correctCount) => {
             const totalCount = getStepSummary(stepId).questionCount;
             const resolvedCorrect =

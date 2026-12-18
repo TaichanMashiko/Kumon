@@ -1,4 +1,4 @@
-import { BookOpen, LogOut, MessageSquarePlus, Pencil } from 'lucide-react';
+import { Bell, BookOpen, LogOut, MessageSquarePlus, Pencil } from 'lucide-react';
 import type { UserAccount } from '../types/curriculum';
 
 interface NavbarProps {
@@ -6,6 +6,10 @@ interface NavbarProps {
   stepSubtitle?: string;
   onOpenFeedback?: () => void;
   onOpenProfileEdit?: () => void;
+  /** 教員用：一番上のバーに配置するベル通知（要望・自動修正一覧） */
+  teacherNotificationCount?: number;
+  teacherNotificationActive?: boolean;
+  onToggleTeacherNotifications?: () => void;
   onLogout: () => void;
 }
 
@@ -14,11 +18,20 @@ export function Navbar({
   stepSubtitle,
   onOpenFeedback,
   onOpenProfileEdit,
+  teacherNotificationCount = 0,
+  teacherNotificationActive = false,
+  onToggleTeacherNotifications,
   onLogout,
 }: NavbarProps) {
+  const isTeacher = user.role === 'teacher';
+
   return (
     <header className="sticky top-0 z-30 border-b border-teal-900/10 bg-white/95 backdrop-blur-md">
-      <div className="mx-auto flex h-14 max-w-5xl items-center justify-between px-4 sm:px-6">
+      <div
+        className={`mx-auto flex h-14 items-center justify-between px-4 sm:px-6 ${
+          isTeacher ? 'max-w-[1440px] lg:px-10' : 'max-w-5xl'
+        }`}
+      >
         <div className="flex min-w-0 items-center gap-2.5">
           <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-teal-700 text-white shadow-xs">
             <BookOpen className="h-4 w-4" />
@@ -36,8 +49,33 @@ export function Navbar({
           )}
         </div>
 
-        <div className="flex shrink-0 items-center gap-2 sm:gap-3">
-          {onOpenFeedback && (
+        <div className="flex shrink-0 items-center gap-2 sm:gap-2.5">
+          {/* 教員用：要望・自動修正のベル通知アイコン（一番上のバーに常駐） */}
+          {isTeacher && onToggleTeacherNotifications && (
+            <button
+              type="button"
+              onClick={onToggleTeacherNotifications}
+              className={`relative inline-flex h-9 w-9 items-center justify-center rounded-xl border transition ${
+                teacherNotificationActive
+                  ? 'border-teal-700 bg-teal-700 text-white shadow-xs'
+                  : teacherNotificationCount > 0
+                  ? 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                  : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+              }`}
+              title={`要望・自動修正通知（未対応 ${teacherNotificationCount}件）`}
+              aria-label={`要望・自動修正通知（未対応 ${teacherNotificationCount}件）`}
+            >
+              <Bell className="h-4 w-4" />
+              {teacherNotificationCount > 0 && (
+                <span className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 font-mono text-[9px] font-black text-white ring-2 ring-white">
+                  {teacherNotificationCount}
+                </span>
+              )}
+            </button>
+          )}
+
+          {/* 生徒用：ご意見・報告ボタン */}
+          {!isTeacher && onOpenFeedback && (
             <button
               type="button"
               onClick={onOpenFeedback}
@@ -47,6 +85,7 @@ export function Navbar({
               <span className="hidden sm:inline">ご意見・報告</span>
             </button>
           )}
+
           {user.role === 'student' && onOpenProfileEdit ? (
             <button
               type="button"
@@ -64,7 +103,7 @@ export function Navbar({
             <div className="hidden items-center gap-2 sm:flex">
               <span className="text-xs font-semibold text-slate-700">{user.name}</span>
               <span className="rounded-full bg-teal-50 px-2.5 py-0.5 text-[11px] font-semibold text-teal-800">
-                {user.role === 'teacher' ? '教員' : user.classLabel}
+                {isTeacher ? '教員' : user.classLabel}
               </span>
             </div>
           )}
@@ -72,9 +111,10 @@ export function Navbar({
             type="button"
             onClick={onLogout}
             className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"
+            title="ログアウト"
           >
             <LogOut className="h-3.5 w-3.5" />
-            <span>ログアウト</span>
+            <span className="hidden sm:inline">ログアウト</span>
           </button>
         </div>
       </div>
