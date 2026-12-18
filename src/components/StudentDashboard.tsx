@@ -55,10 +55,10 @@ interface StudentDashboardProps {
   onVariantPoolChanged?: () => void;
 }
 
-/** 問題文先頭の **【PRIME ...】** / **【AI類題...】** タグを視認性の高いバッジへ分離 */
+/** 問題文先頭の **【PRIME ...】** / **【サクシード ...】** / **【AI類題...】** タグを視認性の高いバッジへ分離 */
 function splitProblemTag(prompt: string): {
   tag: string | null;
-  kind: 'prime' | 'ai' | null;
+  kind: 'prime' | 'succeed' | 'ai' | null;
   body: string;
 } {
   const m = prompt.match(/^\*\*【([^】]+)】\*\*\s*([\s\S]*)$/);
@@ -67,6 +67,9 @@ function splitProblemTag(prompt: string): {
   const body = m[2];
   if (tag.startsWith('PRIME ')) {
     return { tag, kind: 'prime', body };
+  }
+  if (tag.startsWith('サクシード')) {
+    return { tag, kind: 'succeed', body };
   }
   if (tag.startsWith('AI類題') || tag.startsWith('類題')) {
     return { tag, kind: 'ai', body };
@@ -154,8 +157,9 @@ export function StudentDashboard({
   const activeSpec = MICRO_STEPS_BY_ID[activeStepId];
   const isPrimeStep = activeSpec?.template === 'prime_workbook';
   const primeOrigCount = Number(activeSpec?.params?.primeOriginalCount ?? 0);
+  const primeSucceedCount = Number(activeSpec?.params?.succeedSupplementCount ?? 0);
   const primeAiCount = Number(activeSpec?.params?.aiSupplementCount ?? 0);
-  const shouldLoadSharedVariant = isPrimeStep || activeVariantNum > 0;
+  const shouldLoadSharedVariant = (isPrimeStep && primeAiCount > 0) || activeVariantNum > 0;
   const expectedStorageVariantNum = isPrimeStep ? activeVariantNum + 1 : activeVariantNum;
 
   // Base worksheet (v0) + async loaded variant set (PRIME: v0〜, その他: v1〜 で Firestore共有キャッシュ or Gemini AI)
@@ -319,7 +323,12 @@ export function StudentDashboard({
       setTransitionBanner({
         kind: 'retry',
         message: isPrimeStep
-          ? `正答率 ${accuracy}%（合格基準 ${passThreshold}%）でした。PRIME原題 ${primeOrigCount}問 はそのまま出題し、補充の ${primeAiCount}問 を新しいAI類題に入れ替えました。`
+          ? `正答率 ${accuracy}%（合格基準 ${passThreshold}%）でした。PRIME原題 ${primeOrigCount}問 はそのまま出題し、補充の ${primeSucceedCount + primeAiCount}問（${[
+              primeSucceedCount > 0 ? `サクシード${primeSucceedCount}問` : '',
+              primeAiCount > 0 ? `AI類題${primeAiCount}問` : '',
+            ]
+              .filter(Boolean)
+              .join('＋')}）を新しい問題に入れ替えました。`
           : `正答率 ${accuracy}%（合格基準 ${passThreshold}%）でした。同じステップの類題（全${questionCount}問）に切り替わりました。`,
       });
       // 同じステップで2回以上90%未満だった場合、つまずき診断＆戻り学習モーダルを自動表示！
@@ -477,7 +486,15 @@ export function StudentDashboard({
               </span>
               {isPrimeStep && (
                 <span className="rounded-full bg-teal-100 px-2.5 py-0.5 text-[11px] font-bold text-teal-900">
-                  PRIME原題 {primeOrigCount}問 ＋ {loadedVariant?.createdBy === 'gemini' ? 'AI生成類題' : '類題'} {primeAiCount}問
+                  {[
+                    `PRIME原題 ${primeOrigCount}問`,
+                    primeSucceedCount > 0 ? `サクシード ${primeSucceedCount}問` : '',
+                    primeAiCount > 0
+                      ? `${loadedVariant?.createdBy === 'gemini' ? 'AI生成類題' : '類題'} ${primeAiCount}問`
+                      : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' ＋ ')}
                 </span>
               )}
               {activeVariantNum > 0 && (
@@ -681,7 +698,9 @@ export function StudentDashboard({
                               className={`inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-bold ${
                                 parsed.kind === 'prime'
                                   ? 'border border-teal-200 bg-teal-50 text-teal-900'
-                                  : 'border border-amber-200 bg-amber-50 text-amber-900'
+                                  : parsed.kind === 'succeed'
+                                    ? 'border border-indigo-200 bg-indigo-50 text-indigo-900'
+                                    : 'border border-amber-200 bg-amber-50 text-amber-900'
                               }`}
                             >
                               {parsed.tag}

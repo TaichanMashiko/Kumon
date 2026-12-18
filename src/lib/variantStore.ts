@@ -1,6 +1,9 @@
 import { MICRO_STEPS_BY_ID } from '../curriculum';
 import { generateWorksheetData, renderStepMarkdown } from '../curriculum/mathEngine';
-import { getPrimeOriginalProblems } from '../curriculum/primeEngine';
+import {
+  getPrimeOriginalProblems,
+  getPrimeSucceedSupplements,
+} from '../curriculum/primeEngine';
 import type { StepDocument, VariantProblemSet } from '../types/curriculum';
 import { isFirebaseConfigured } from './firebase';
 import {
@@ -8,7 +11,7 @@ import {
   saveSharedVariantToFirestore,
 } from './firestoreSync';
 
-const VARIANT_POOL_KEY = 'mathstep_shared_variant_pool_v5';
+const VARIANT_POOL_KEY = 'mathstep_shared_variant_pool_v6';
 
 export const PRESET_VARIANTS: VariantProblemSet[] = [];
 
@@ -51,7 +54,8 @@ function shouldUseGeminiForVariants(stage: string): boolean {
 function isValidCachedVariantForStep(
   v: VariantProblemSet | null | undefined,
   expectedCount: number,
-  primeOriginals: Array<{ prompt: string; answer: string }> | null
+  primeOriginals: Array<{ prompt: string; answer: string }> | null,
+  expectedSucceedCount = 0
 ): boolean {
   if (!v || !Array.isArray(v.problems) || v.problems.length !== expectedCount) {
     return false;
@@ -60,6 +64,13 @@ function isValidCachedVariantForStep(
     // PRIME 統合ステップでは先頭に必ず PRIME 原題がそのまま含まれていることを検証
     for (let i = 0; i < primeOriginals.length; i += 1) {
       if (v.problems[i]?.prompt !== primeOriginals[i].prompt) {
+        return false;
+      }
+    }
+    // サクシード補充層がある単元では、その直後にサクシード問題が配置されていることを検証
+    for (let j = 0; j < expectedSucceedCount; j += 1) {
+      const p = v.problems[primeOriginals.length + j]?.prompt ?? '';
+      if (!p.startsWith('**【サクシード')) {
         return false;
       }
     }
@@ -79,13 +90,15 @@ export async function getOrGenerateVariantSet(
   const questionCount = spec?.questionCount ?? step.frontmatter.question_count ?? 10;
   const isPrimeWorkbook = spec?.template === 'prime_workbook';
   const primeOriginals = isPrimeWorkbook && spec ? getPrimeOriginalProblems(spec) : null;
+  const succeedCount = isPrimeWorkbook ? Number(spec?.params?.succeedSupplementCount ?? 0) : 0;
+  const aiCount = isPrimeWorkbook ? Number(spec?.params?.aiSupplementCount ?? 0) : 0;
   // Firestoreルール (variantNumber >= 1) に適合させるため、PRIMEの初回(0)はv1、再挑戦1はv2…として共有保存
   const storageVariantNum = isPrimeWorkbook ? variantNumber + 1 : Math.max(1, variantNumber);
 
   // 1. Check Firestore shared pool first (shared across ALL students & devices -> APIコスト最小化)
-  if (isFirebaseConfigured) {
+  if (isFirebaseConfigured && (!isPrimeWorkbook || aiCount > 0)) {
     const remoteHit = await fetchSharedVariantFromFirestore(stepId, storageVariantNum);
-    if (isValidCachedVariantForStep(remoteHit, questionCount, primeOriginals)) {
+    if (isValidCachedVariantForStep(remoteHit, questionCount, primeOriginals, succeedCount)) {
       upsertSharedVariant(remoteHit!);
       return { variant: remoteHit!, source: 'firestore-cache' };
     }
@@ -97,7 +110,7 @@ export async function getOrGenerateVariantSet(
     (v) =>
       v.stepId === stepId &&
       v.variantNumber === storageVariantNum &&
-      isValidCachedVariantForStep(v, questionCount, primeOriginals)
+      isValidCachedVariantForStep(v, questionCount, primeOriginals, succeedCount)
   );
   if (localHit) {
     if (isFirebaseConfigured && localHit.createdBy === 'gemini') {
@@ -106,21 +119,30 @@ export async function getOrGenerateVariantSet(
     return { variant: localHit, source: 'local-cache' };
   }
 
-  // 3A. PRIME 統合ドリル（初回も再挑戦も）：
-  //     先頭に必ず PRIME 原題そのままを置き、10問/20問に足りない分を Gemini API で新規AI類題生成！
+  // 3A. PRIME 3層統合ドリル（PRIME原題 ＋ サクシード同範囲問題 ＋ Gemini AI類題）：
   if (isPrimeWorkbook && spec && primeOriginals) {
-    const supplementCount = Math.max(0, questionCount - primeOriginals.length);
-    if (supplementCount > 0) {
-      // 過去のバリエーション（v1..v(storageVariantNum-1)）のAI類題部分を集めて重複生成を防ぐ
-      const previousSupplementPrompts: string[] = [];
-      for (const prev of localPool) {
-        if (prev.stepId === stepId && prev.variantNumber < storageVariantNum && Array.isArray(prev.problems)) {
-          for (const pr of prev.problems.slice(primeOriginals.length)) {
-            if (pr?.prompt) previousSupplementPrompts.push(pr.prompt);
+    // 過去のバリエーション（v1..v(storageVariantNum-1)）の補充問題を集めて重複生成を防ぐ
+    const prevSucceedPrompts = new Set<string>();
+    const previousSupplementPrompts: string[] = [];
+    for (const prev of localPool) {
+      if (prev.stepId === stepId && prev.variantNumber < storageVariantNum && Array.isArray(prev.problems)) {
+        for (const pr of prev.problems.slice(primeOriginals.length)) {
+          if (!pr?.prompt) continue;
+          if (pr.prompt.startsWith('**【サクシード')) {
+            prevSucceedPrompts.add(pr.prompt);
+          } else {
+            previousSupplementPrompts.push(pr.prompt);
           }
         }
       }
+    }
 
+    // 2層目: 同範囲サクシード問題（使える単元ではAIより優先して組み込む）
+    const succeedSupplements = getPrimeSucceedSupplements(spec, variantNumber, prevSucceedPrompts);
+
+    // 3層目: まだ10問/20問に足りない分（aiCount > 0）だけ Gemini API で新規AI類題生成！
+    const needAiCount = Math.max(0, questionCount - primeOriginals.length - succeedSupplements.length);
+    if (needAiCount > 0) {
       try {
         const res = await fetch('/api/generate-variants', {
           method: 'POST',
@@ -134,7 +156,8 @@ export async function getOrGenerateVariantSet(
             questionCount,
             variantNumber: storageVariantNum,
             primeOriginals,
-            supplementCount,
+            succeedSupplements,
+            supplementCount: needAiCount,
             previousSupplementPrompts,
           }),
         });
@@ -144,7 +167,7 @@ export async function getOrGenerateVariantSet(
             variant: VariantProblemSet;
             reused: boolean;
           };
-          if (isValidCachedVariantForStep(data.variant, questionCount, primeOriginals)) {
+          if (isValidCachedVariantForStep(data.variant, questionCount, primeOriginals, succeedSupplements.length)) {
             upsertSharedVariant(data.variant);
             if (isFirebaseConfigured) {
               await saveSharedVariantToFirestore(data.variant);
@@ -157,7 +180,7 @@ export async function getOrGenerateVariantSet(
       }
     }
 
-    // PRIME フォールバック（PRIME原題は必ず先頭に保持＋コード類題で補充。Firestoreには上書きしない）
+    // PRIME＋サクシードのみで完結（needAiCount === 0）またはAPIフォールバック
     const generated = generateWorksheetData(spec, variantNumber);
     const fallbackVariant: VariantProblemSet = {
       id: `${stepId}-v${storageVariantNum}`,
@@ -169,6 +192,9 @@ export async function getOrGenerateVariantSet(
       createdAt: new Date().toISOString(),
       createdBy: 'preset',
     };
+    if (needAiCount === 0) {
+      upsertSharedVariant(fallbackVariant);
+    }
     return { variant: fallbackVariant, source: 'generator' };
   }
 
@@ -217,7 +243,7 @@ export async function getOrGenerateVariantSet(
       stepId,
       variantNumber,
       questionCount: generated.questionCount,
-      markdown: renderStepMarkdown(spec, variantNumber),
+      markdown: renderStepMarkdown(spec, variantNumber).slice(0, 48000),
       problems: generated.problems,
       createdAt: new Date().toISOString(),
       createdBy: 'preset',

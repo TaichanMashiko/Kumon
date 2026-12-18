@@ -4,6 +4,7 @@ import { PRIME_MATH1_PART1 } from './primeMath1Part1';
 import { PRIME_MATH1_PART2 } from './primeMath1Part2';
 import { PRIME_MATHA_PART1 } from './primeMathAPart1';
 import { PRIME_MATHA_PART2 } from './primeMathAPart2';
+import { generateSucceedSupplementsForPrime } from './primeSucceedBridge';
 
 export const PRIME_MATH1_UNITS: PrimeUnitDef[] = [...PRIME_MATH1_PART1, ...PRIME_MATH1_PART2];
 export const PRIME_MATHA_UNITS: PrimeUnitDef[] = [...PRIME_MATHA_PART1, ...PRIME_MATHA_PART2];
@@ -12,6 +13,21 @@ export const ALL_PRIME_UNITS: PrimeUnitDef[] = [...PRIME_MATH1_UNITS, ...PRIME_M
 export const PRIME_UNITS_BY_ID: Map<string, PrimeUnitDef> = new Map(
   ALL_PRIME_UNITS.map((u) => [u.unitId, u])
 );
+
+function createLocalRng(seedStr: string): () => number {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < seedStr.length; i += 1) {
+    h ^= seedStr.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  let state = h >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
 
 /**
  * PRIME の問題番号・小問番号を明確な日本語ラベルへ整形する
@@ -81,9 +97,34 @@ export function getPrimeOriginalProblems(spec: MicroStepSpec): GeneratedProblem[
 }
 
 /**
- * PRIME統合ドリル生成（フォールバック＆監査用）：
- * 先頭に必ずPRIME原題すべてを配置し、10問または20問に足りない分を同型類題で補充する。
- * variantNumber が増えるたびに類題部分のみ新しい問題に入れ替わる。
+ * 指定されたPRIMEステップの「サクシード補充問題」を variantNumber に応じて重複なく生成する。
+ */
+export function getPrimeSucceedSupplements(
+  spec: MicroStepSpec,
+  variantNumber: number,
+  excludePrompts: Set<string> = new Set()
+): GeneratedProblem[] {
+  const unitId = String(spec.params?.unitId ?? '');
+  const succeedCount = Math.max(0, Number(spec.params?.succeedSupplementCount ?? 0));
+  if (!unitId || succeedCount === 0) return [];
+  const originals = getPrimeOriginalProblems(spec);
+  const usedPrompts = new Set<string>(originals.map((o) => o.prompt));
+  const rng = createLocalRng(`${spec.id}::succeed::v${variantNumber}`);
+  return generateSucceedSupplementsForPrime(
+    unitId,
+    succeedCount,
+    rng,
+    usedPrompts,
+    excludePrompts,
+    variantNumber
+  );
+}
+
+/**
+ * PRIME 3層統合ドリル生成（フォールバック＆監査用）：
+ * 1. 先頭: PRIME原題すべて（毎回固定）
+ * 2. 中間: 同範囲サクシード問題（variantNumber ごとに新規問題へ更新）
+ * 3. 末尾: AI類題のフォールバック同型類題（通常時は Gemini API が生成）
  */
 export function generatePrimeWorksheet(
   spec: MicroStepSpec,
@@ -97,17 +138,24 @@ export function generatePrimeWorksheet(
   const { unit, slots } = slice;
   const originals = getPrimeOriginalProblems(spec);
   const targetCount = spec.questionCount;
-  const supplementCount = Math.max(0, targetCount - originals.length);
-
-  if (supplementCount === 0) {
-    return originals.slice(0, targetCount);
-  }
-
   const usedPrompts = new Set<string>(originals.map((o) => o.prompt));
-  const supplements: GeneratedProblem[] = [];
 
-  for (let k = 0; k < supplementCount; k += 1) {
-    // 各再挑戦 (variantNumber) でどのPRIME番号から類題を作るかもローテーションしつつ均等に網羅
+  // 2層目: サクシード同範囲問題（使える単元ではAIより優先して組み込む）
+  const succeedCount = Math.max(0, Number(spec.params?.succeedSupplementCount ?? 0));
+  const succeedSupplements = generateSucceedSupplementsForPrime(
+    unit.unitId,
+    succeedCount,
+    createLocalRng(`${spec.id}::succeed::v${variantNumber}`),
+    usedPrompts,
+    excludePrompts,
+    variantNumber
+  );
+
+  // 3層目: さらに10問/20問に足りない分を類題補充（本番では Gemini API が生成、ここはフォールバック＆監査用）
+  const remainingCount = Math.max(0, targetCount - originals.length - succeedSupplements.length);
+  const aiFallbacks: GeneratedProblem[] = [];
+
+  for (let k = 0; k < remainingCount; k += 1) {
     const slotIdx = (k + variantNumber * 3) % slots.length;
     const slot = slots[slotIdx];
     const ref = formatPrimeProblemRef(unit.subject, slot.code, slot.original.prompt);
@@ -137,10 +185,10 @@ export function generatePrimeWorksheet(
       answer: slot.original.answer,
     };
     usedPrompts.add(chosen.prompt);
-    supplements.push(chosen);
+    aiFallbacks.push(chosen);
   }
 
-  return [...originals, ...supplements];
+  return [...originals, ...succeedSupplements, ...aiFallbacks];
 }
 
 export function getPrimeWorkedExample(spec: MicroStepSpec): WorkedExample {

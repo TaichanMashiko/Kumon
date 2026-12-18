@@ -53,6 +53,7 @@ export default async function handler(req, res) {
     variantNumber = 1,
     originalProblems = [],
     primeOriginals = [],
+    succeedSupplements = [],
     supplementCount = 0,
     previousSupplementPrompts = [],
   } = req.body || {};
@@ -74,6 +75,9 @@ export default async function handler(req, res) {
       const validOriginals = Array.isArray(primeOriginals)
         ? primeOriginals.filter(isValidProblem)
         : [];
+      const validSucceeds = Array.isArray(succeedSupplements)
+        ? succeedSupplements.filter(isValidProblem)
+        : [];
       const needCount = Math.max(1, Math.min(15, Number(supplementCount) || 0));
 
       if (validOriginals.length === 0) {
@@ -86,6 +90,13 @@ export default async function handler(req, res) {
             `${i + 1}. 問題: ${stripSvgForPrompt(p.prompt)} / 解答: ${stripSvgForPrompt(p.answer)}`
         )
         .join('\n');
+
+      const succeedSummary =
+        validSucceeds.length > 0
+          ? `\n【このドリルに同時収録されるサクシード類題（${validSucceeds.length}問・これらとも重複させないこと）】\n${validSucceeds
+              .map((p, i) => `- ${i + 1}. ${stripSvgForPrompt(p.prompt)}`)
+              .join('\n')}`
+          : '';
 
       const prevSummary =
         Array.isArray(previousSupplementPrompts) && previousSupplementPrompts.length > 0
@@ -100,13 +111,14 @@ export default async function handler(req, res) {
           ? '初回演習用の補充類題'
           : `再挑戦（やり直し #${variantNumber - 1}）用の新しい補充類題`;
 
+      const totalDrillCount = validOriginals.length + validSucceeds.length + needCount;
       const prompt = `あなたは日本の高校数学専門教材作成AIです。
 生徒が学校問題集『改訂版 PRIME 数学Ⅰ+A』の単元ドリルに取り組んでいます。
-ドリルの前半には以下の「PRIME原題（${validOriginals.length}問）」がそのまま出題されます。
-その後半を埋めて全 ${validOriginals.length + needCount} 問のドリルを完成させるため、**${attemptLabel}を厳密に ${needCount} 問**だけ作成してください。
+ドリルの前半には「PRIME原題（${validOriginals.length}問）」${validSucceeds.length > 0 ? `と「同範囲のサクシード問題（${validSucceeds.length}問）」` : ''}が収録されています。
+残り枠を埋めて全 ${totalDrillCount} 問のドリルを完成させるため、**${attemptLabel}を厳密に ${needCount} 問**だけ作成してください。
 
 【厳守ルール】
-1. 生成する問題数は厳密に **${needCount} 問** とすること（PRIME原題はアプリ側で先頭に結合するため、あなたは類題 ${needCount} 問のみを出力すること）。
+1. 生成する問題数は厳密に **${needCount} 問** とすること（PRIME原題・サクシード問題はアプリ側で先頭に結合するため、あなたはAI類題 ${needCount} 問のみを出力すること）。
 2. 下に挙げた PRIME 原題の中からバランスよく別々の問題を選び、それぞれと同じ単元・同じ難易度・同じ解法パターンの**新しい同型類題**を作成すること。
 3. 元の問題の数値や式を単に並び替えただけは禁止。数値・係数・条件・関数などをしっかり変え、かつ**計算が破綻しないきれいな答え**になるよう設計し、必ず検算してから出力すること。
 4. 図形や表が必要な場合でも <svg> タグは使わず、問題文の言葉・数式（KaTeX）・必要なら簡潔なMarkdown表だけで自己完結して解けるように記述すること。
@@ -126,7 +138,7 @@ export default async function handler(req, res) {
 - バリアント番号: v${variantNumber}
 
 【このステップの PRIME 原題（${validOriginals.length}問・これらと重複しない類題を作ること）】
-${originalsSummary}${prevSummary}`;
+${originalsSummary}${succeedSummary}${prevSummary}`;
 
       const result = await callGeminiRobust(apiKey, {
         contents: [{ role: 'user', parts: [{ text: prompt }] }],
@@ -179,7 +191,7 @@ ${originalsSummary}${prevSummary}`;
         });
       }
 
-      const combinedProblems = [...validOriginals, ...aiSupplements];
+      const combinedProblems = [...validOriginals, ...validSucceeds, ...aiSupplements];
       const markdown = combinedProblems
         .map((item, idx) => `${idx + 1}. ${stripSvgForPrompt(item.prompt)}`)
         .join('\n')
