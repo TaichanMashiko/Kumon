@@ -466,11 +466,12 @@ export default function App() {
               return next;
             });
           }}
-          onBulkToggleSelfStudy={(enabled) => {
+          onBulkToggleSelfStudy={(enabled, targetStudentIds) => {
             let next = progressStore;
-            for (const stu of students) {
-              next = toggleStudentSelfStudy(next, stu.id, enabled);
-              persistIfFirebase(next[stu.id]);
+            const ids = targetStudentIds ?? students.map((s) => s.id);
+            for (const sid of ids) {
+              next = toggleStudentSelfStudy(next, sid, enabled);
+              persistIfFirebase(next[sid]);
             }
             setProgressStore(next);
           }}
@@ -481,11 +482,12 @@ export default function App() {
               return next;
             });
           }}
-          onBulkToggleFreeSelect={(enabled) => {
+          onBulkToggleFreeSelect={(enabled, targetStudentIds) => {
             let next = progressStore;
-            for (const stu of students) {
-              next = toggleStudentFreeSelect(next, stu.id, enabled);
-              persistIfFirebase(next[stu.id]);
+            const ids = targetStudentIds ?? students.map((s) => s.id);
+            for (const sid of ids) {
+              next = toggleStudentFreeSelect(next, sid, enabled);
+              persistIfFirebase(next[sid]);
             }
             setProgressStore(next);
           }}

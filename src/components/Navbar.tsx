@@ -102,7 +102,7 @@ export function Navbar({
     <header className="sticky top-0 z-30 border-b border-teal-900/10 bg-white/95 backdrop-blur-md">
       <div
         className={`mx-auto flex h-14 items-center justify-between gap-2 px-4 sm:px-6 ${
-          isTeacher ? 'max-w-[1440px] lg:px-10' : 'max-w-5xl'
+          isTeacher ? 'max-w-[1440px] lg:px-10' : 'max-w-6xl'
         }`}
       >
         {/* Left: App Brand */}
@@ -125,12 +125,12 @@ export function Navbar({
 
         {/* Right: Context Controls */}
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-          {/* 生徒用：目標設定＆「今日は○○まで！」ピル（上のバナーに常駐） */}
+          {/* 生徒用：目標設定＆「今日は残り〇STEP」横長見やすいゴールピル（上のバナーに常駐） */}
           {isStudent && onOpenStudentGoalModal && (
             <button
               type="button"
               onClick={onOpenStudentGoalModal}
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-bold transition ${
+              className={`inline-flex items-center gap-2 rounded-xl border px-3 py-1.5 text-xs font-bold transition ${
                 !goalPace
                   ? 'border-teal-200 bg-teal-50/80 text-teal-800 hover:bg-teal-100'
                   : goalPace.isGoalAchieved
@@ -143,37 +143,65 @@ export function Navbar({
               }`}
               title={
                 goalPace
-                  ? `目標：${formatGoalDateJa(goalPace.goal.targetDate)} までに STEP ${goalPace.targetStepNumber}「${goalPace.targetTitle}」（1日 ${goalPace.dailyQuota} STEPペース）`
+                  ? `最終目標：${formatGoalDateJa(goalPace.goal.targetDate)} までに STEP ${goalPace.targetStepNumber}「${goalPace.targetTitle}」（1日 ${goalPace.dailyQuota} STEPペース）`
                   : '「いつまでに・どこまで」の学習目標を設定する'
               }
             >
               {!goalPace ? (
                 <>
                   <Target className="h-3.5 w-3.5 shrink-0" />
-                  <span>目標設定</span>
+                  <span>目標を設定する</span>
                 </>
               ) : goalPace.isGoalAchieved ? (
                 <>
                   <Trophy className="h-3.5 w-3.5 shrink-0 text-amber-600" />
-                  <span>目標達成!</span>
+                  <span className="whitespace-nowrap">
+                    目標達成！
+                    <span className="ml-1.5 hidden text-[11px] font-semibold text-amber-800 sm:inline">
+                      STEP {goalPace.targetStepNumber} 完了・次の目標を設定
+                    </span>
+                  </span>
                 </>
               ) : goalPace.isTodayGoalMet ? (
                 <>
                   <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
-                  <span>今日クリア!</span>
+                  <span className="whitespace-nowrap">
+                    今日は{' '}
+                    <strong className="rounded-md bg-emerald-600 px-1.5 py-0.5 font-mono text-[11px] font-black text-white">
+                      残り 0 STEP
+                    </strong>
+                    <span className="ml-1.5 hidden text-[11px] font-bold text-emerald-800 sm:inline">
+                      今日の目標クリア！（今日 {goalPace.todayClearedCount} STEP 達成）
+                    </span>
+                  </span>
                 </>
               ) : goalPace.isOverdue ? (
                 <>
                   <AlertCircle className="h-3.5 w-3.5 shrink-0 text-rose-600" />
-                  <span>目標期限超過</span>
+                  <span className="whitespace-nowrap">
+                    目標期限超過・
+                    <strong className="rounded-md bg-rose-600 px-1.5 py-0.5 font-mono text-[11px] font-black text-white">
+                      残り {goalPace.remainingSteps} STEP
+                    </strong>
+                    <span className="ml-1.5 hidden text-[11px] font-semibold sm:inline">
+                      目標を再設定
+                    </span>
+                  </span>
                 </>
               ) : (
                 <>
-                  <Target className="h-3.5 w-3.5 shrink-0" />
-                  <span className="whitespace-nowrap">
-                    今日 <strong className="font-mono">STEP {goalPace.todayTargetStepNumber}</strong> まで
-                    <span className="ml-1 hidden rounded bg-white/20 px-1 font-mono text-[10px] md:inline">
-                      あと{goalPace.todayRemainingSteps}S
+                  <Target className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+                  <span className="flex items-center gap-1.5 whitespace-nowrap">
+                    <span>今日は</span>
+                    <strong className="rounded-md bg-amber-300 px-1.5 py-0.5 font-mono text-[11px] font-black text-slate-950">
+                      残り {goalPace.todayRemainingSteps} STEP
+                    </strong>
+                    <span className="hidden text-[11px] font-semibold text-teal-100 sm:inline">
+                      （STEP {goalPace.todayTargetStepNumber} まで
+                      {goalPace.todayClearedCount > 0
+                        ? `・今日 ${goalPace.todayClearedCount}/${goalPace.dailyQuota} 完了`
+                        : ''}
+                      ）
                     </span>
                   </span>
                 </>

@@ -75,9 +75,9 @@ interface TeacherDashboardProps {
     remediationMeta?: { fromTargetStepId: string; lastAccuracy: number }
   ) => void;
   onToggleSelfStudy: (studentId: string, enabled: boolean) => void;
-  onBulkToggleSelfStudy: (enabled: boolean) => void;
+  onBulkToggleSelfStudy: (enabled: boolean, targetStudentIds?: string[]) => void;
   onToggleFreeSelect: (studentId: string, enabled: boolean) => void;
-  onBulkToggleFreeSelect: (enabled: boolean) => void;
+  onBulkToggleFreeSelect: (enabled: boolean, targetStudentIds?: string[]) => void;
   onResolveFirstLoginFreeSelect: (decisions: Record<string, boolean>) => void;
   onUpdatePassThreshold: (studentId: string, threshold: number) => void;
   onUpdateStudyGoal: (studentId: string, goal: StudyGoal | null) => void;
@@ -164,6 +164,7 @@ export function TeacherDashboard({
   const [isRosterOpen, setIsRosterOpen] = useState<boolean>(false);
   const [isRosterPinned, setIsRosterPinned] = useState<boolean>(false);
   const [expandedClasses, setExpandedClasses] = useState<Record<string, boolean>>({});
+  const [selectedRosterIds, setSelectedRosterIds] = useState<string[]>([]);
 
   // Collapsible right sidebar for secondary tools, settings, and grading/step controls
   const [isToolsOpen, setIsToolsOpen] = useState<boolean>(false);
@@ -491,228 +492,434 @@ export function TeacherDashboard({
     URL.revokeObjectURL(url);
   };
 
-  // Reusable Roster Sidebar Content
-  const renderRosterContent = () => (
-    <div className="flex h-full flex-col">
-      <div className="flex items-center justify-between gap-2 border-b border-neutral-200 px-4 py-3.5">
-        <div className="flex items-center gap-2">
-          <Users className="h-4 w-4 text-teal-700" />
-          <h2 className="text-sm font-bold text-neutral-900">
-            生徒名簿
-            <span className="ml-1.5 font-mono text-xs font-semibold text-neutral-500">
-              ({filteredRosterStudents.length}/{students.length})
-            </span>
-          </h2>
-        </div>
+  const selectedRosterSet = useMemo(() => new Set(selectedRosterIds), [selectedRosterIds]);
 
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={() => {
-              const nextPin = !isRosterPinned;
-              setIsRosterPinned(nextPin);
-              if (nextPin) setIsRosterOpen(true);
-            }}
-            className={`hidden items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold transition lg:inline-flex ${
-              isRosterPinned
-                ? 'bg-teal-100 text-teal-800'
-                : 'text-neutral-500 hover:bg-neutral-100 hover:text-neutral-800'
-            }`}
-            title={isRosterPinned ? 'サイドバー固定を解除' : '左に固定表示する'}
-          >
-            {isRosterPinned ? <PinOff className="h-3.5 w-3.5" /> : <Pin className="h-3.5 w-3.5" />}
-            <span>{isRosterPinned ? '固定中' : '固定'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setIsRosterPinned(false);
-              setIsRosterOpen(false);
-            }}
-            className="rounded-lg p-1.5 text-neutral-500 transition hover:bg-neutral-100 hover:text-neutral-900"
-            aria-label="名簿サイドバーを閉じる"
-          >
-            <PanelLeftClose className="h-4 w-4" />
-          </button>
-        </div>
-      </div>
+  const toggleRosterStudentCheck = (studentId: string) => {
+    setSelectedRosterIds((prev) =>
+      prev.includes(studentId)
+        ? prev.filter((id) => id !== studentId)
+        : [...prev, studentId]
+    );
+  };
 
-      {/* Search + Accordion Controls */}
-      <div className="space-y-2.5 border-b border-neutral-100 bg-neutral-50/70 p-3.5">
-        <div className="relative">
-          <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-neutral-400" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="生徒名・クラス・番号で検索..."
-            className="w-full rounded-xl border border-neutral-200 bg-white py-2 pr-8 pl-8 text-xs font-medium text-neutral-900 placeholder:text-neutral-400 focus:border-teal-700 focus:outline-none"
-          />
-          {searchQuery && (
+  const toggleRosterClassCheck = (memberIds: string[]) => {
+    setSelectedRosterIds((prev) => {
+      const set = new Set(prev);
+      const allChecked = memberIds.length > 0 && memberIds.every((id) => set.has(id));
+      if (allChecked) {
+        for (const id of memberIds) set.delete(id);
+      } else {
+        for (const id of memberIds) set.add(id);
+      }
+      return Array.from(set);
+    });
+  };
+
+  // Reusable Roster Sidebar Content (Wider layout with direct mode toggles & class/multi-select checkboxes)
+  const renderRosterContent = () => {
+    const validSelectedIds = selectedRosterIds.filter((id) =>
+      students.some((s) => s.id === id)
+    );
+    const filteredIds = filteredRosterStudents.map((s) => s.id);
+    const allFilteredChecked =
+      filteredIds.length > 0 && filteredIds.every((id) => selectedRosterSet.has(id));
+
+    return (
+      <div className="flex h-full flex-col">
+        <div className="flex items-center justify-between gap-2 border-b border-neutral-200 px-4 py-3.5">
+          <div className="flex items-center gap-2">
+            <Users className="h-4 w-4 text-teal-700" />
+            <h2 className="text-sm font-bold text-neutral-900">
+              生徒名簿・モード管理
+              <span className="ml-1.5 font-mono text-xs font-semibold text-neutral-500">
+                ({filteredRosterStudents.length}/{students.length})
+              </span>
+            </h2>
+          </div>
+
+          <div className="flex items-center gap-1">
             <button
               type="button"
-              onClick={() => setSearchQuery('')}
-              className="absolute top-1/2 right-2.5 -translate-y-1/2 text-neutral-400 hover:text-neutral-700"
-              aria-label="検索をクリア"
+              onClick={() => {
+                const nextPin = !isRosterPinned;
+                setIsRosterPinned(nextPin);
+                if (nextPin) setIsRosterOpen(true);
+              }}
+              className={`hidden items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold transition lg:inline-flex ${
+                isRosterPinned
+                  ? 'bg-teal-100 text-teal-800'
+                  : 'text-neutral-500 hover:bg-neutral-100 hover:text-neutral-800'
+              }`}
+              title={isRosterPinned ? 'サイドバー固定を解除' : '左に固定表示する'}
             >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          )}
-        </div>
-
-        <div className="flex items-center justify-between gap-2 text-[11px]">
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setAllClassAccordions(true)}
-              className="rounded-md border border-neutral-200 bg-white px-2 py-1 font-semibold text-neutral-600 hover:bg-neutral-100"
-            >
-              すべて開く
+              {isRosterPinned ? <PinOff className="h-3.5 w-3.5" /> : <Pin className="h-3.5 w-3.5" />}
+              <span>{isRosterPinned ? '固定中' : '固定'}</span>
             </button>
             <button
               type="button"
-              onClick={() => setAllClassAccordions(false)}
-              className="rounded-md border border-neutral-200 bg-white px-2 py-1 font-semibold text-neutral-600 hover:bg-neutral-100"
+              onClick={() => {
+                setIsRosterPinned(false);
+                setIsRosterOpen(false);
+              }}
+              className="rounded-lg p-1.5 text-neutral-500 transition hover:bg-neutral-100 hover:text-neutral-900"
+              aria-label="名簿サイドバーを閉じる"
             >
-              すべて格納
+              <PanelLeftClose className="h-4 w-4" />
             </button>
           </div>
-          {selectedClassKey !== 'ALL' && (
-            <button
-              type="button"
-              onClick={() => setSelectedClassKey('ALL')}
-              className="font-semibold text-teal-700 hover:underline"
-            >
-              全クラス表示
-            </button>
-          )}
         </div>
-      </div>
 
-      {/* Class-Grouped Accordion List */}
-      <div className="flex-1 overflow-y-auto p-3">
-        {filteredRosterStudents.length === 0 ? (
-          <p className="px-2 py-10 text-center text-xs text-neutral-400">
-            {students.length === 0
-              ? '生徒がログインするとここに表示されます。'
-              : '条件に一致する生徒が見つかりません。'}
-          </p>
-        ) : (
-          <div className="space-y-2">
-            {groupedStudents.map((group) => {
-              const expanded = isClassExpanded(group.label);
-              const containsSelected =
-                mainView === 'student' &&
-                group.members.some((m) => m.id === selectedStudent?.id);
-              return (
-                <div
-                  key={group.label}
-                  className="overflow-hidden rounded-xl border border-neutral-200/90 bg-white"
+        {/* Search + Accordion & Multi-Select Controls */}
+        <div className="space-y-2.5 border-b border-neutral-100 bg-neutral-50/70 p-3.5">
+          <div className="relative">
+            <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-neutral-400" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="生徒名・クラス・番号で検索..."
+              className="w-full rounded-xl border border-neutral-200 bg-white py-2 pr-8 pl-8 text-xs font-medium text-neutral-900 placeholder:text-neutral-400 focus:border-teal-700 focus:outline-none"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="absolute top-1/2 right-2.5 -translate-y-1/2 text-neutral-400 hover:text-neutral-700"
+                aria-label="検索をクリア"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setAllClassAccordions(true)}
+                className="rounded-md border border-neutral-200 bg-white px-2 py-1 font-semibold text-neutral-600 hover:bg-neutral-100"
+              >
+                すべて開く
+              </button>
+              <button
+                type="button"
+                onClick={() => setAllClassAccordions(false)}
+                className="rounded-md border border-neutral-200 bg-white px-2 py-1 font-semibold text-neutral-600 hover:bg-neutral-100"
+              >
+                すべて格納
+              </button>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() =>
+                  allFilteredChecked
+                    ? setSelectedRosterIds([])
+                    : setSelectedRosterIds(filteredIds)
+                }
+                className="rounded-md border border-teal-200 bg-teal-50/70 px-2 py-1 font-bold text-teal-800 hover:bg-teal-100"
+              >
+                {allFilteredChecked ? '選択解除' : '表示中を全選択'}
+              </button>
+              {selectedClassKey !== 'ALL' && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedClassKey('ALL')}
+                  className="font-semibold text-teal-700 hover:underline"
                 >
-                  <button
-                    type="button"
-                    onClick={() => toggleClassAccordion(group.label)}
-                    className={`flex w-full items-center justify-between px-3 py-2.5 text-left transition ${
-                      containsSelected
-                        ? 'bg-teal-50/70 text-teal-950 hover:bg-teal-50'
-                        : 'bg-slate-50/90 text-slate-800 hover:bg-slate-100'
-                    }`}
-                  >
-                    <div className="flex items-center gap-1.5">
-                      {expanded ? (
-                        <ChevronDown className="h-4 w-4 text-slate-500" />
-                      ) : (
-                        <ChevronRight className="h-4 w-4 text-slate-500" />
-                      )}
-                      <span className="text-xs font-bold">{group.label}</span>
-                      {containsSelected && (
-                        <span className="h-1.5 w-1.5 rounded-full bg-teal-600" />
-                      )}
-                    </div>
-                    <span className="rounded-full bg-white px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-600 ring-1 ring-slate-200/80">
-                      {group.members.length}名
-                    </span>
-                  </button>
-
-                  {expanded && (
-                    <div className="divide-y divide-neutral-100 border-t border-neutral-100 p-1.5">
-                      {group.members.map((stu) => {
-                        const prog = progressStore[stu.id];
-                        const isSelected =
-                          mainView === 'student' && stu.id === selectedStudent?.id;
-                        const sum = prog ? getStepSummary(prog.currentStepId) : null;
-                        const apps = prog?.approvals ?? [];
-                        const avgAcc =
-                          apps.length > 0
-                            ? Math.round(
-                                apps.reduce((acc, a) => acc + a.accuracyPercent, 0) / apps.length
-                              )
-                            : null;
-
-                        return (
-                          <button
-                            key={stu.id}
-                            type="button"
-                            onClick={() => handleSelectStudent(stu.id)}
-                            className={`w-full rounded-lg px-2.5 py-2 text-left transition ${
-                              isSelected
-                                ? 'bg-teal-50/90 ring-1 ring-teal-600/50'
-                                : 'hover:bg-neutral-50'
-                            }`}
-                          >
-                            <div className="flex items-center justify-between gap-2">
-                              <div className="flex min-w-0 items-center gap-1.5">
-                                {typeof stu.studentNumber === 'number' && (
-                                  <span
-                                    className={`shrink-0 rounded px-1.5 py-0.5 font-mono text-[10px] font-bold ${
-                                      isSelected
-                                        ? 'bg-teal-700 text-white'
-                                        : 'bg-neutral-100 text-neutral-600'
-                                    }`}
-                                  >
-                                    {String(stu.studentNumber).padStart(2, '0')}
-                                  </span>
-                                )}
-                                <span className="truncate text-xs font-bold text-neutral-900">
-                                  {stu.name}
-                                </span>
-                              </div>
-                              <div className="flex shrink-0 items-center gap-1.5">
-                                {avgAcc !== null && (
-                                  <span
-                                    className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-bold ${
-                                      avgAcc >= 90
-                                        ? 'bg-emerald-50 text-emerald-700'
-                                        : avgAcc >= 75
-                                        ? 'bg-amber-50 text-amber-800'
-                                        : 'bg-rose-50 text-rose-700'
-                                    }`}
-                                  >
-                                    {avgAcc}%
-                                  </span>
-                                )}
-                                <span className="font-mono text-[10px] font-bold text-teal-800">
-                                  S{sum ? sum.index + 1 : 1}
-                                </span>
-                              </div>
-                            </div>
-
-                            <div className="mt-1 truncate text-[10px] text-neutral-500">
-                              {sum ? `${sum.stage}・${sum.title}` : ''}
-                            </div>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
+                  全クラス
+                </button>
+              )}
+            </div>
           </div>
-        )}
+
+          {/* Sticky Multi-Select Bulk Action Bar (appears when 1+ students or classes are checked) */}
+          {validSelectedIds.length > 0 && (
+            <div className="space-y-2 rounded-xl border border-teal-300 bg-teal-50/95 p-2.5 shadow-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-black text-teal-950">
+                  選択中の <span className="font-mono">{validSelectedIds.length}</span> 名を一括変更
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedRosterIds([])}
+                  className="text-[11px] font-bold text-teal-700 hover:underline"
+                >
+                  選択クリア
+                </button>
+              </div>
+              <div className="grid grid-cols-2 gap-2 text-[11px]">
+                <div className="flex items-center justify-between gap-1 rounded-lg bg-white px-2 py-1.5 ring-1 ring-teal-200/80">
+                  <span className="font-bold text-slate-700">自習</span>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onBulkToggleSelfStudy(true, validSelectedIds);
+                        showToast(`選択中 ${validSelectedIds.length}名の自習モードをONにしました`);
+                      }}
+                      className="rounded bg-blue-600 px-2 py-0.5 font-bold text-white hover:bg-blue-700"
+                    >
+                      ON
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onBulkToggleSelfStudy(false, validSelectedIds);
+                        showToast(`選択中 ${validSelectedIds.length}名の自習モードをOFFにしました`);
+                      }}
+                      className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 font-semibold text-slate-600 hover:bg-slate-100"
+                    >
+                      OFF
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-1 rounded-lg bg-white px-2 py-1.5 ring-1 ring-teal-200/80">
+                  <span className="font-bold text-slate-700">レベル自由</span>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onBulkToggleFreeSelect(true, validSelectedIds);
+                        showToast(`選択中 ${validSelectedIds.length}名のレベル自由選択をONにしました`);
+                      }}
+                      className="rounded bg-teal-700 px-2 py-0.5 font-bold text-white hover:bg-teal-800"
+                    >
+                      ON
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onBulkToggleFreeSelect(false, validSelectedIds);
+                        showToast(`選択中 ${validSelectedIds.length}名のレベル自由選択をOFFにしました`);
+                      }}
+                      className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 font-semibold text-slate-600 hover:bg-slate-100"
+                    >
+                      OFF
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Column Legend */}
+        <div className="flex items-center justify-between border-b border-neutral-100 bg-white px-4 py-1.5 text-[10px] font-bold text-neutral-400">
+          <span>チェックでクラス/複数選択・名前クリックで詳細</span>
+          <span className="pr-1">自習 ／ レベル自由</span>
+        </div>
+
+        {/* Class-Grouped Accordion List with Class Checkboxes & Direct Mode Toggles */}
+        <div className="flex-1 overflow-y-auto p-3">
+          {filteredRosterStudents.length === 0 ? (
+            <p className="px-2 py-10 text-center text-xs text-neutral-400">
+              {students.length === 0
+                ? '生徒がログインするとここに表示されます。'
+                : '条件に一致する生徒が見つかりません。'}
+            </p>
+          ) : (
+            <div className="space-y-2">
+              {groupedStudents.map((group) => {
+                const expanded = isClassExpanded(group.label);
+                const memberIds = group.members.map((m) => m.id);
+                const checkedInClass = memberIds.filter((id) => selectedRosterSet.has(id)).length;
+                const allInClassChecked =
+                  memberIds.length > 0 && checkedInClass === memberIds.length;
+                const someInClassChecked = checkedInClass > 0 && !allInClassChecked;
+                const containsSelected =
+                  mainView === 'student' &&
+                  group.members.some((m) => m.id === selectedStudent?.id);
+
+                return (
+                  <div
+                    key={group.label}
+                    className="overflow-hidden rounded-xl border border-neutral-200/90 bg-white"
+                  >
+                    <div
+                      className={`flex items-center gap-2 px-3 py-2 transition ${
+                        containsSelected
+                          ? 'bg-teal-50/70 text-teal-950'
+                          : 'bg-slate-50/90 text-slate-800'
+                      }`}
+                    >
+                      {/* Class-Level Select All Checkbox */}
+                      <input
+                        type="checkbox"
+                        checked={allInClassChecked}
+                        ref={(el) => {
+                          if (el) el.indeterminate = someInClassChecked;
+                        }}
+                        onChange={() => toggleRosterClassCheck(memberIds)}
+                        className="h-4 w-4 shrink-0 cursor-pointer rounded border-slate-300 accent-teal-700"
+                        title={`${group.label} の全員を選択／解除`}
+                        aria-label={`${group.label} 全員を選択`}
+                      />
+
+                      <button
+                        type="button"
+                        onClick={() => toggleClassAccordion(group.label)}
+                        className="flex min-w-0 flex-1 items-center justify-between py-0.5 text-left"
+                      >
+                        <div className="flex min-w-0 items-center gap-1.5">
+                          {expanded ? (
+                            <ChevronDown className="h-4 w-4 shrink-0 text-slate-500" />
+                          ) : (
+                            <ChevronRight className="h-4 w-4 shrink-0 text-slate-500" />
+                          )}
+                          <span className="truncate text-xs font-bold">{group.label}</span>
+                          {checkedInClass > 0 && (
+                            <span className="rounded-full bg-teal-700 px-1.5 py-0.5 font-mono text-[9px] font-black text-white">
+                              {checkedInClass}選択
+                            </span>
+                          )}
+                        </div>
+                        <span className="shrink-0 rounded-full bg-white px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-600 ring-1 ring-slate-200/80">
+                          {group.members.length}名
+                        </span>
+                      </button>
+                    </div>
+
+                    {expanded && (
+                      <div className="divide-y divide-neutral-100 border-t border-neutral-100 p-1.5">
+                        {group.members.map((stu) => {
+                          const prog = progressStore[stu.id];
+                          const isSelected =
+                            mainView === 'student' && stu.id === selectedStudent?.id;
+                          const isChecked = selectedRosterSet.has(stu.id);
+                          const sum = prog ? getStepSummary(prog.currentStepId) : null;
+                          const apps = prog?.approvals ?? [];
+                          const avgAcc =
+                            apps.length > 0
+                              ? Math.round(
+                                  apps.reduce((acc, a) => acc + a.accuracyPercent, 0) / apps.length
+                                )
+                              : null;
+                          const selfOn = Boolean(prog?.selfStudyEnabled);
+                          const freeOn = Boolean(prog?.freeSelectEnabled);
+
+                          return (
+                            <div
+                              key={stu.id}
+                              className={`flex items-center gap-2 rounded-lg px-2 py-2 transition ${
+                                isSelected
+                                  ? 'bg-teal-50/90 ring-1 ring-teal-600/50'
+                                  : isChecked
+                                  ? 'bg-sky-50/60'
+                                  : 'hover:bg-neutral-50'
+                              }`}
+                            >
+                              {/* Per-Student Checkbox */}
+                              <input
+                                type="checkbox"
+                                checked={isChecked}
+                                onChange={() => toggleRosterStudentCheck(stu.id)}
+                                className="h-3.5 w-3.5 shrink-0 cursor-pointer rounded border-slate-300 accent-teal-700"
+                                aria-label={`${stu.name} を選択`}
+                              />
+
+                              {/* Student Info Button (opens detail view) */}
+                              <button
+                                type="button"
+                                onClick={() => handleSelectStudent(stu.id)}
+                                className="min-w-0 flex-1 text-left"
+                              >
+                                <div className="flex items-center justify-between gap-1.5">
+                                  <div className="flex min-w-0 items-center gap-1.5">
+                                    {typeof stu.studentNumber === 'number' && (
+                                      <span
+                                        className={`shrink-0 rounded px-1.5 py-0.5 font-mono text-[10px] font-bold ${
+                                          isSelected
+                                            ? 'bg-teal-700 text-white'
+                                            : 'bg-neutral-100 text-neutral-600'
+                                        }`}
+                                      >
+                                        {String(stu.studentNumber).padStart(2, '0')}
+                                      </span>
+                                    )}
+                                    <span className="truncate text-xs font-bold text-neutral-900">
+                                      {stu.name}
+                                    </span>
+                                  </div>
+                                  <div className="flex shrink-0 items-center gap-1">
+                                    {avgAcc !== null && (
+                                      <span
+                                        className={`rounded px-1 py-0.5 font-mono text-[10px] font-bold ${
+                                          avgAcc >= 90
+                                            ? 'bg-emerald-50 text-emerald-700'
+                                            : avgAcc >= 75
+                                            ? 'bg-amber-50 text-amber-800'
+                                            : 'bg-rose-50 text-rose-700'
+                                        }`}
+                                      >
+                                        {avgAcc}%
+                                      </span>
+                                    )}
+                                    <span className="font-mono text-[10px] font-bold text-teal-800">
+                                      S{sum ? sum.index + 1 : 1}
+                                    </span>
+                                  </div>
+                                </div>
+                                <div className="mt-0.5 truncate text-[10px] text-neutral-500">
+                                  {sum ? `${sum.stage}・${sum.title}` : ''}
+                                </div>
+                              </button>
+
+                              {/* Direct Inline Mode Toggles: 自習 / 自由 */}
+                              <div
+                                className="flex shrink-0 items-center gap-1"
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    onToggleSelfStudy(stu.id, !selfOn);
+                                    showToast(
+                                      `${stu.name} の自習モードを${!selfOn ? 'ON' : 'OFF'}にしました`
+                                    );
+                                  }}
+                                  className={`rounded-md px-2 py-1 text-[10px] font-extrabold transition ${
+                                    selfOn
+                                      ? 'bg-blue-600 text-white shadow-2xs hover:bg-blue-700'
+                                      : 'border border-neutral-200 bg-white text-neutral-400 hover:border-blue-300 hover:text-blue-700'
+                                  }`}
+                                  title={`自習モード：現在${selfOn ? 'ON' : 'OFF'}（クリックで切替）`}
+                                >
+                                  自習
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    onToggleFreeSelect(stu.id, !freeOn);
+                                    showToast(
+                                      `${stu.name} のレベル自由選択を${!freeOn ? 'ON' : 'OFF'}にしました`
+                                    );
+                                  }}
+                                  className={`rounded-md px-2 py-1 text-[10px] font-extrabold transition ${
+                                    freeOn
+                                      ? 'bg-teal-700 text-white shadow-2xs hover:bg-teal-800'
+                                      : 'border border-neutral-200 bg-white text-neutral-400 hover:border-teal-400 hover:text-teal-800'
+                                  }`}
+                                  title={`レベル自由選択：現在${freeOn ? 'ON' : 'OFF'}（クリックで切替）`}
+                                >
+                                  自由
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
       </div>
-    </div>
-  );
+    );
+  };
 
   // Reusable Right Tools & Settings Sidebar Content
   const renderRightToolsContent = () => {
@@ -1452,13 +1659,13 @@ export function TeacherDashboard({
         </div>
       </div>
 
-      {/* Main Layout: Optional Pinned Left Roster + Main Canvas + Optional Pinned Right Tools */}
+      {/* Main Layout: Optional Pinned Left Roster (wider for inline toggles) + Main Canvas + Optional Pinned Right Tools */}
       <div
         className={`grid items-start gap-5 ${
           leftPinnedActive && rightPinnedActive
-            ? 'lg:grid-cols-[290px_1fr] xl:grid-cols-[290px_1fr_310px]'
+            ? 'lg:grid-cols-[400px_1fr] xl:grid-cols-[390px_1fr_300px]'
             : leftPinnedActive
-            ? 'lg:grid-cols-[300px_1fr]'
+            ? 'lg:grid-cols-[420px_1fr]'
             : rightPinnedActive
             ? 'xl:grid-cols-[1fr_320px]'
             : 'grid-cols-1'
@@ -1867,7 +2074,7 @@ export function TeacherDashboard({
         )}
       </div>
 
-      {/* Left Slide-Over Drawer for Student Roster */}
+      {/* Left Slide-Over Drawer for Student Roster (wider for checkboxes + direct mode toggles) */}
       {isRosterOpen && !isRosterPinned && (
         <div
           className="fixed inset-0 z-40 flex bg-neutral-950/35 backdrop-blur-[1px]"
@@ -1877,7 +2084,7 @@ export function TeacherDashboard({
           onClick={() => setIsRosterOpen(false)}
         >
           <aside
-            className="flex h-full w-full max-w-[340px] flex-col border-r border-neutral-200 bg-white shadow-2xl"
+            className="flex h-full w-full max-w-[480px] flex-col border-r border-neutral-200 bg-white shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             {renderRosterContent()}
@@ -1894,7 +2101,7 @@ export function TeacherDashboard({
           onClick={() => setIsRosterOpen(false)}
         >
           <aside
-            className="flex h-full w-full max-w-[340px] flex-col border-r border-neutral-200 bg-white shadow-2xl"
+            className="flex h-full w-full max-w-[480px] flex-col border-r border-neutral-200 bg-white shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             {renderRosterContent()}
