@@ -13,6 +13,41 @@ export const PRIME_UNITS_BY_ID: Map<string, PrimeUnitDef> = new Map(
   ALL_PRIME_UNITS.map((u) => [u.unitId, u])
 );
 
+/**
+ * PRIME の問題番号・小問番号を明確な日本語ラベルへ整形する
+ * 例: "182(4)" -> "PRIME 数学Ⅰ 182番 小問(4)"
+ *     "290" (本文に (1)〜(3) を含む) -> "PRIME 数学Ⅰ 290番 小問(1)〜(3)"
+ *     "184" (単問) -> "PRIME 数学Ⅰ 184番"
+ */
+export function formatPrimeProblemRef(
+  subject: '数学Ⅰ' | '数学A',
+  code: string,
+  originalPrompt = ''
+): string {
+  const subMatch = code.match(/^(\d+)\((\d+)\)$/);
+  if (subMatch) {
+    return `PRIME ${subject} ${subMatch[1]}番 小問(${subMatch[2]})`;
+  }
+  const numOnly = code.match(/^(\d+)$/);
+  if (numOnly) {
+    // 進数表記 _{(2)}, _{(3)} 等を除外し、本文に連番小問 (1), (2), ... があるか検査
+    const cleaned = originalPrompt.replace(/_\{\(\d+\)\}/g, '');
+    let maxSeq = 0;
+    for (let k = 1; k <= 8; k += 1) {
+      if (cleaned.includes(`(${k})`)) {
+        maxSeq = k;
+      } else {
+        break;
+      }
+    }
+    if (maxSeq >= 2) {
+      return `PRIME ${subject} ${numOnly[1]}番 小問(1)〜(${maxSeq})`;
+    }
+    return `PRIME ${subject} ${numOnly[1]}番`;
+  }
+  return `PRIME ${subject} ${code}`;
+}
+
 function getPrimeSlice(spec: MicroStepSpec): {
   unit: PrimeUnitDef;
   slots: PrimeProblemSlot[];
@@ -36,10 +71,13 @@ export function getPrimeOriginalProblems(spec: MicroStepSpec): GeneratedProblem[
   const slice = getPrimeSlice(spec);
   if (!slice) return [];
   const { unit, slots } = slice;
-  return slots.map((slot) => ({
-    prompt: `**【PRIME ${unit.subject} No.${slot.code}】** ${slot.original.prompt}`,
-    answer: slot.original.answer,
-  }));
+  return slots.map((slot) => {
+    const ref = formatPrimeProblemRef(unit.subject, slot.code, slot.original.prompt);
+    return {
+      prompt: `**【${ref}】** ${slot.original.prompt}`,
+      answer: slot.original.answer,
+    };
+  });
 }
 
 /**
@@ -72,7 +110,8 @@ export function generatePrimeWorksheet(
     // 各再挑戦 (variantNumber) でどのPRIME番号から類題を作るかもローテーションしつつ均等に網羅
     const slotIdx = (k + variantNumber * 3) % slots.length;
     const slot = slots[slotIdx];
-    const origTagged = `**【PRIME ${unit.subject} No.${slot.code}】** ${slot.original.prompt}`;
+    const ref = formatPrimeProblemRef(unit.subject, slot.code, slot.original.prompt);
+    const origTagged = `**【${ref}】** ${slot.original.prompt}`;
 
     let best: GeneratedProblem | null = null;
     let bestScore = Infinity;
@@ -80,7 +119,7 @@ export function generatePrimeWorksheet(
     for (let attempt = 0; attempt < 32; attempt += 1) {
       const seedOffset = variantNumber * 11 + k * 3 + attempt + 1;
       const raw = slot.makeSimilar(rng, seedOffset);
-      const taggedPrompt = `**【類題（PRIME ${unit.subject} No.${slot.code} 型）】** ${raw.prompt}`;
+      const taggedPrompt = `**【類題｜${ref} 型】** ${raw.prompt}`;
       const isSameAsOriginal = raw.prompt === slot.original.prompt || taggedPrompt === origTagged ? 1 : 0;
       const inExclude = excludePrompts.has(taggedPrompt) ? 1 : 0;
       const dupInSheet = usedPrompts.has(taggedPrompt) ? 1 : 0;
@@ -94,7 +133,7 @@ export function generatePrimeWorksheet(
     }
 
     const chosen = best ?? {
-      prompt: `**【類題（PRIME ${unit.subject} No.${slot.code} 型）】** ${slot.original.prompt}`,
+      prompt: `**【類題｜${ref} 型】** ${slot.original.prompt}`,
       answer: slot.original.answer,
     };
     usedPrompts.add(chosen.prompt);

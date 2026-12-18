@@ -111,11 +111,11 @@ export default async function handler(req, res) {
 3. 元の問題の数値や式を単に並び替えただけは禁止。数値・係数・条件・関数などをしっかり変え、かつ**計算が破綻しないきれいな答え**になるよう設計し、必ず検算してから出力すること。
 4. 図形や表が必要な場合でも <svg> タグは使わず、問題文の言葉・数式（KaTeX）・必要なら簡潔なMarkdown表だけで自己完結して解けるように記述すること。
 5. 数式は必ず KaTeX 記法（$...$）で記述し、$ の開閉漏れ（奇数個）を絶対に起こさないこと。
-6. 各問題の "sourceNo" に参考にした元のPRIME番号（例: "No.182(1)"）を入れ、"prompt" には問題文本文のみ（"【AI類題】" などの見出しは付けない）を入れること。
+6. 各問題の "sourceNo" に参考にした元のPRIME番号・小問番号（例: "182番 小問(4)" や単問なら "184番"）を正確に入れ、"prompt" には問題文本文のみ（"【AI類題】" などの見出しは付けない）を入れること。
 7. 出力は必ず以下の JSON 形式のみ（前置きやコードブロック記号なし）：
 {
   "problems": [
-    { "sourceNo": "No.XX", "prompt": "問題文（KaTeX可）", "answer": "正確な解答（KaTeX可）" }
+    { "sourceNo": "182番 小問(4)", "prompt": "問題文（KaTeX可）", "answer": "正確な解答（KaTeX可）" }
   ]
 }
 
@@ -151,6 +151,7 @@ ${originalsSummary}${prevSummary}`;
       const parsed = JSON.parse(cleaned);
       const rawItems = Array.isArray(parsed?.problems) ? parsed.problems : [];
 
+      const subjectLabel = String(stage || '').includes('数学A') ? '数学A' : '数学Ⅰ';
       const aiSupplements = rawItems
         .filter(isValidProblem)
         .slice(0, needCount)
@@ -158,11 +159,14 @@ ${originalsSummary}${prevSummary}`;
           const cleanPrompt = item.prompt
             .trim()
             .replace(/^\*\*【AI類題[^】]*】\*\*\s*/, '');
-          const src =
+          const rawSrc =
             typeof item.sourceNo === 'string' && item.sourceNo.trim()
-              ? item.sourceNo.trim().replace(/^PRIME\s*/i, '')
+              ? item.sourceNo.trim().replace(/^PRIME\s*(?:数学[ⅠA]\s*)?/i, '').replace(/^No\.?\s*/i, '')
               : '';
-          const tag = src ? `**【AI類題（PRIME ${src} 型）】** ` : '**【AI類題】** ';
+          const normalizedSrc = rawSrc.replace(/^(\d+)\((\d+)\)$/, '$1番 小問($2)').replace(/^(\d+)$/, '$1番');
+          const tag = normalizedSrc
+            ? `**【AI類題｜PRIME ${subjectLabel} ${normalizedSrc} 型】** `
+            : '**【AI類題】** ';
           return {
             prompt: `${tag}${cleanPrompt}`,
             answer: item.answer.trim(),

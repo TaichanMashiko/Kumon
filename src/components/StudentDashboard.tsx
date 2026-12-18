@@ -55,6 +55,25 @@ interface StudentDashboardProps {
   onVariantPoolChanged?: () => void;
 }
 
+/** 問題文先頭の **【PRIME ...】** / **【AI類題...】** タグを視認性の高いバッジへ分離 */
+function splitProblemTag(prompt: string): {
+  tag: string | null;
+  kind: 'prime' | 'ai' | null;
+  body: string;
+} {
+  const m = prompt.match(/^\*\*【([^】]+)】\*\*\s*([\s\S]*)$/);
+  if (!m) return { tag: null, kind: null, body: prompt };
+  const tag = m[1].trim();
+  const body = m[2];
+  if (tag.startsWith('PRIME ')) {
+    return { tag, kind: 'prime', body };
+  }
+  if (tag.startsWith('AI類題') || tag.startsWith('類題')) {
+    return { tag, kind: 'ai', body };
+  }
+  return { tag: null, kind: null, body: prompt };
+}
+
 export function StudentDashboard({
   user,
   progress,
@@ -645,19 +664,37 @@ export function StudentDashboard({
               </div>
             ) : (
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                {worksheet.problems.map((prob, idx) => (
-                  <div
-                    key={`${activeStepId}-${activeVariantNum}-${idx}`}
-                    className="flex items-baseline gap-3 rounded-xl border border-slate-200/80 bg-[#FAFBFA] px-4 py-3.5 transition hover:border-teal-300/70"
-                  >
-                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-teal-100 text-xs font-bold text-teal-900">
-                      {idx + 1}
-                    </span>
-                    <div className="math-inline min-w-0 flex-1 overflow-x-auto text-[15px] text-slate-900">
-                      <MarkdownMath content={prob.prompt} />
+                {worksheet.problems.map((prob, idx) => {
+                  const parsed = splitProblemTag(prob.prompt);
+                  return (
+                    <div
+                      key={`${activeStepId}-${activeVariantNum}-${idx}`}
+                      className="flex items-start gap-3 rounded-xl border border-slate-200/80 bg-[#FAFBFA] px-4 py-3.5 transition hover:border-teal-300/70"
+                    >
+                      <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-teal-100 text-xs font-bold text-teal-900">
+                        {idx + 1}
+                      </span>
+                      <div className="min-w-0 flex-1 overflow-x-auto">
+                        {parsed.tag && (
+                          <div className="mb-1.5">
+                            <span
+                              className={`inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-bold ${
+                                parsed.kind === 'prime'
+                                  ? 'border border-teal-200 bg-teal-50 text-teal-900'
+                                  : 'border border-amber-200 bg-amber-50 text-amber-900'
+                              }`}
+                            >
+                              {parsed.tag}
+                            </span>
+                          </div>
+                        )}
+                        <div className="math-inline text-[15px] text-slate-900">
+                          <MarkdownMath content={parsed.body} />
+                        </div>
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </section>
@@ -685,19 +722,29 @@ export function StudentDashboard({
                   解答（自己採点用）
                 </div>
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  {worksheet.problems.map((prob, idx) => (
-                    <div
-                      key={`ans-${idx}`}
-                      className="flex items-baseline gap-2.5 rounded-lg bg-white px-3 py-2 text-sm text-slate-800 shadow-[0_1px_2px_rgba(0,0,0,0.03)]"
-                    >
-                      <span className="shrink-0 font-mono text-xs font-bold text-teal-700">
-                        ({idx + 1})
-                      </span>
-                      <div className="math-inline min-w-0 flex-1 overflow-x-auto">
-                        <MarkdownMath content={prob.answer} />
+                  {worksheet.problems.map((prob, idx) => {
+                    const parsed = splitProblemTag(prob.prompt);
+                    return (
+                      <div
+                        key={`ans-${idx}`}
+                        className="flex items-start gap-2.5 rounded-lg bg-white px-3 py-2 text-sm text-slate-800 shadow-[0_1px_2px_rgba(0,0,0,0.03)]"
+                      >
+                        <span className="mt-0.5 shrink-0 font-mono text-xs font-bold text-teal-700">
+                          ({idx + 1})
+                        </span>
+                        <div className="min-w-0 flex-1 overflow-x-auto">
+                          {parsed.tag && (
+                            <div className="mb-0.5 text-[10px] font-bold text-slate-500">
+                              {parsed.tag}
+                            </div>
+                          )}
+                          <div className="math-inline">
+                            <MarkdownMath content={prob.answer} />
+                          </div>
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             )}

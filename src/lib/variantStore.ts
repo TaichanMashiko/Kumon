@@ -8,7 +8,7 @@ import {
   saveSharedVariantToFirestore,
 } from './firestoreSync';
 
-const VARIANT_POOL_KEY = 'mathstep_shared_variant_pool_v4';
+const VARIANT_POOL_KEY = 'mathstep_shared_variant_pool_v5';
 
 export const PRESET_VARIANTS: VariantProblemSet[] = [];
 
