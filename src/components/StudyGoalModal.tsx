@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react';
 import {
+  ArrowLeft,
+  ArrowRight,
   Calendar,
-  Flag,
+  Check,
   FlaskConical,
-  Layers,
   Plus,
   Sparkles,
   Target,
@@ -11,11 +12,8 @@ import {
   X,
 } from 'lucide-react';
 import {
-  ALL_MICRO_STEPS,
   getStepSummary,
-  MICRO_STEPS_BY_STAGE,
   resolveStepId,
-  STAGE_GROUPS,
   type StageGroup,
 } from '../lib/contentLoader';
 import {
@@ -25,8 +23,16 @@ import {
   getEndOfMonthDateStr,
   getTodayDateStr,
 } from '../lib/goalCalculator';
-import { getTestScopeStepIdSet, summarizeStepRange } from '../lib/testScopeUtils';
+import {
+  getTestScopeStepIdSet,
+  summarizeStepRange,
+} from '../lib/testScopeUtils';
 import type { StepRange, StudentProgress, StudyGoal } from '../types/curriculum';
+import {
+  getShortStageLabel,
+  WizardRangePicker,
+  WizardSubjectPicker,
+} from './StepRangeWizardSteps';
 
 interface StudyGoalModalProps {
   studentName: string;
@@ -36,59 +42,30 @@ interface StudyGoalModalProps {
   onClose: () => void;
 }
 
-interface DraftRangeRow {
-  uid: string;
-  stage: StageGroup;
-  startStepId: string;
-  endStepId: string;
-  label: string;
-}
+type GoalWizardStep = 'date' | 'subject' | 'range' | 'more';
 
-function makeRangeRow(
-  stage: StageGroup,
-  startStepId?: string,
-  endStepId?: string,
-  label = ''
-): DraftRangeRow {
-  const list = MICRO_STEPS_BY_STAGE[stage] ?? [];
-  const first = startStepId || list[0]?.id || ALL_MICRO_STEPS[0].id;
-  const last = endStepId || list[Math.min(list.length - 1, 9)]?.id || first;
-  return {
-    uid: `rng-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-    stage,
-    startStepId: first,
-    endStepId: last,
-    label,
-  };
-}
-
-function buildInitialRows(progress: StudentProgress): DraftRangeRow[] {
+function getInitialRangesFromGoal(progress: StudentProgress): StepRange[] {
   const existing = progress.studyGoal;
-  if (existing?.ranges && existing.ranges.length > 0) {
-    return existing.ranges.map((r) => {
-      const sSum = getStepSummary(resolveStepId(r.startStepId));
-      const eSum = getStepSummary(resolveStepId(r.endStepId));
-      return makeRangeRow(
-        sSum.stage as StageGroup,
-        sSum.id,
-        eSum.id,
-        r.label || ''
-      );
-    });
+  if (!existing) return [];
+  if (existing.ranges && existing.ranges.length > 0) {
+    return existing.ranges;
   }
-
-  // デフォルトの複数範囲：高校 数学Ⅰ ＋ 高校 数学A（生徒がすぐ並行設定しやすい）
-  const math1Stage = STAGE_GROUPS.find((s) => s.includes('数学Ⅰ'));
-  const mathAStage = STAGE_GROUPS.find((s) => s.includes('数学A'));
-  const curStage = getStepSummary(resolveStepId(progress.currentStepId)).stage as StageGroup;
-
-  if (math1Stage && mathAStage && (curStage === math1Stage || curStage === mathAStage)) {
-    return [
-      makeRangeRow(math1Stage, undefined, undefined, '数学Ⅰ'),
-      makeRangeRow(mathAStage, undefined, undefined, '数学A'),
-    ];
+  if (existing.targetStepId) {
+    const curId = resolveStepId(progress.currentStepId);
+    const tgtId = resolveStepId(existing.targetStepId);
+    const curIdx = getStepSummary(curId).index;
+    const tgtIdx = getStepSummary(tgtId).index;
+    if (tgtIdx >= curIdx) {
+      return [
+        {
+          startStepId: curId,
+          endStepId: tgtId,
+          label: getShortStageLabel(getStepSummary(tgtId).stage as StageGroup),
+        },
+      ];
+    }
   }
-  return [makeRangeRow(curStage, resolveStepId(progress.currentStepId), undefined, '')];
+  return [];
 }
 
 export function StudyGoalModal({
@@ -109,168 +86,96 @@ export function StudyGoalModal({
     [progress.testScope]
   );
 
-  const [goalMode, setGoalMode] = useState<'single' | 'multi'>(
-    existing?.ranges && existing.ranges.length > 0 ? 'multi' : 'single'
-  );
-
-  // 単一目標用
-  const defaultTargetSummary = useMemo(() => {
-    if (existing?.targetStepId) {
-      return getStepSummary(resolveStepId(existing.targetStepId));
-    }
-    const targetIdx = Math.min(ALL_MICRO_STEPS.length - 1, currentSummary.index + 10);
-    return getStepSummary(ALL_MICRO_STEPS[targetIdx].id);
-  }, [existing?.targetStepId, currentSummary.index]);
-
-  const [selectedStage, setSelectedStage] = useState<StageGroup>(
-    defaultTargetSummary.stage as StageGroup
-  );
-  const [targetStepId, setTargetStepId] = useState<string>(defaultTargetSummary.id);
-
-  // 複数範囲用（数Ⅰ＋数Aなど単元を跨ぐ目標）
-  const [rangeRows, setRangeRows] = useState<DraftRangeRow[]>(() =>
-    buildInitialRows(progress)
-  );
-
+  // 一問一答ウィザードの状態：date(Q1) → subject(Q2) → range(Q3) → more(Q4)
+  const [step, setStep] = useState<GoalWizardStep>('date');
   const [targetDate, setTargetDate] = useState<string>(
     existing?.targetDate || progress.testScope?.examDate || addDaysToDateStr(14)
   );
+  const [ranges, setRanges] = useState<StepRange[]>(() =>
+    getInitialRangesFromGoal(progress)
+  );
+  const [selectedSubject, setSelectedSubject] = useState<StageGroup>(
+    (currentSummary.stage as StageGroup) || '高校 数学Ⅰ'
+  );
   const [label, setLabel] = useState<string>(existing?.label || '');
 
-  const stageSteps = useMemo(
-    () => MICRO_STEPS_BY_STAGE[selectedStage] ?? [],
-    [selectedStage]
-  );
+  const todayStr = getTodayDateStr();
 
-  const handleStageChange = (nextStage: StageGroup) => {
-    setSelectedStage(nextStage);
-    const list = MICRO_STEPS_BY_STAGE[nextStage] ?? [];
-    if (list.length > 0) {
-      setTargetStepId(list[list.length - 1].id);
+  const addedStageSet = useMemo(() => {
+    const s = new Set<StageGroup>();
+    for (const r of ranges) {
+      const sum = summarizeStepRange(r);
+      s.add(sum.startStage as StageGroup);
     }
-  };
+    return s;
+  }, [ranges]);
 
-  const handleImportTestScope = () => {
-    const scope = progress.testScope;
-    if (!scope || scope.ranges.length === 0) return;
-    setGoalMode('multi');
-    setRangeRows(
-      scope.ranges.map((r) => {
-        const sSum = getStepSummary(resolveStepId(r.startStepId));
-        const eSum = getStepSummary(resolveStepId(r.endStepId));
-        return makeRangeRow(
-          sSum.stage as StageGroup,
-          sSum.id,
-          eSum.id,
-          r.label || sSum.stage
-        );
-      })
-    );
-    if (scope.examDate) setTargetDate(scope.examDate);
-    if (scope.title) setLabel(scope.title);
-  };
-
-  const updateRangeRow = (uid: string, patch: Partial<DraftRangeRow>) => {
-    setRangeRows((prev) =>
-      prev.map((row) => (row.uid === uid ? { ...row, ...patch } : row))
-    );
-  };
-
-  const handleRowStageChange = (uid: string, nextStage: StageGroup) => {
-    const list = MICRO_STEPS_BY_STAGE[nextStage] ?? [];
-    const firstId = list[0]?.id || ALL_MICRO_STEPS[0].id;
-    const endId = list[Math.min(list.length - 1, 9)]?.id || firstId;
-    updateRangeRow(uid, {
-      stage: nextStage,
-      startStepId: firstId,
-      endStepId: endId,
-    });
-  };
-
-  const handleAddRangeRow = () => {
-    if (rangeRows.length >= 10) return;
-    const usedStages = new Set(rangeRows.map((r) => r.stage));
-    const mathAStage = STAGE_GROUPS.find((s) => s.includes('数学A'));
-    const math1Stage = STAGE_GROUPS.find((s) => s.includes('数学Ⅰ'));
-    const nextStage =
-      (mathAStage && !usedStages.has(mathAStage) ? mathAStage : null) ||
-      (math1Stage && !usedStages.has(math1Stage) ? math1Stage : null) ||
-      STAGE_GROUPS.find((s) => !usedStages.has(s)) ||
-      rangeRows[rangeRows.length - 1]?.stage ||
-      STAGE_GROUPS[0];
-    setRangeRows((prev) => [...prev, makeRangeRow(nextStage)]);
-  };
-
-  const handleRemoveRangeRow = (uid: string) => {
-    setRangeRows((prev) => (prev.length > 1 ? prev.filter((r) => r.uid !== uid) : prev));
-  };
-
-  const buildDraftGoal = (): StudyGoal | null => {
-    if (!targetDate) return null;
+  const draftGoal: StudyGoal | null = useMemo(() => {
+    if (!targetDate || ranges.length === 0) return null;
     const trimmed = label.trim().slice(0, 80);
-    if (goalMode === 'multi') {
-      const normalizedRanges: StepRange[] = rangeRows
-        .filter((r) => r.startStepId && r.endStepId)
-        .map((r) => {
-          const sum = summarizeStepRange({
-            startStepId: r.startStepId,
-            endStepId: r.endStepId,
-            label: r.label.trim().slice(0, 40) || undefined,
-          });
-          return {
-            startStepId: sum.startStepId,
-            endStepId: sum.endStepId,
-            ...(r.label.trim() ? { label: r.label.trim().slice(0, 40) } : {}),
-          };
-        });
-      if (normalizedRanges.length === 0) return null;
-      const lastEndId = normalizedRanges[normalizedRanges.length - 1].endStepId;
-      return {
-        targetStepId: lastEndId,
-        targetDate,
-        ranges: normalizedRanges,
-        ...(trimmed ? { label: trimmed } : {}),
-        setBy: editorRole,
-        updatedAt: new Date().toISOString(),
-      };
-    }
-
-    if (!targetStepId) return null;
+    const lastEndId = ranges[ranges.length - 1].endStepId;
     return {
-      targetStepId,
+      targetStepId: lastEndId,
       targetDate,
+      ranges,
       ...(trimmed ? { label: trimmed } : {}),
       setBy: editorRole,
       updatedAt: new Date().toISOString(),
     };
+  }, [targetDate, ranges, label, editorRole]);
+
+  const previewPace = useMemo(
+    () => (draftGoal ? computeGoalPace(progress, draftGoal) : null),
+    [progress, draftGoal]
+  );
+
+  const handleImportTestScope = () => {
+    const scope = progress.testScope;
+    if (!scope || scope.ranges.length === 0) return;
+    setRanges(scope.ranges);
+    if (scope.examDate) setTargetDate(scope.examDate);
+    if (scope.title) setLabel(scope.title);
+    setStep('more');
   };
 
-  // ライブシミュレーション：選んだ目標で「今日どこまでやればいいか」を即座にプレビュー
-  const previewPace = useMemo(() => {
-    const draft = buildDraftGoal();
-    if (!draft) return null;
-    return computeGoalPace(progress, draft);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [progress, goalMode, targetStepId, rangeRows, targetDate, label, editorRole]);
-
-  const todayStr = getTodayDateStr();
-
-  const formatStepOption = (stepId: string, title: string) => {
-    const idx = ALL_MICRO_STEPS.findIndex((s) => s.id === stepId);
-    const flags: string[] = [];
-    if (testScopeIdSet.has(stepId)) flags.push('[TEST]');
-    if (completedSet.has(stepId)) flags.push('✓済');
-    const prefix = flags.length > 0 ? `${flags.join(' ')} ` : '';
-    return `${prefix}STEP ${idx + 1}：${title}`;
+  const handleAddConfirmedRange = (
+    startStepId: string,
+    endStepId: string,
+    autoLabel: string
+  ) => {
+    const sum = summarizeStepRange({ startStepId, endStepId, label: autoLabel });
+    setRanges((prev) => [
+      ...prev.slice(0, 9),
+      {
+        startStepId: sum.startStepId,
+        endStepId: sum.endStepId,
+        label: autoLabel.slice(0, 40),
+      },
+    ]);
+    setStep('more');
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const goal = buildDraftGoal();
-    if (!goal) return;
-    onSave(goal);
+  const handleRemoveRange = (idx: number) => {
+    setRanges((prev) => prev.filter((_, i) => i !== idx));
+  };
+
+  const handleSave = () => {
+    if (!draftGoal) return;
+    onSave(draftGoal);
     onClose();
   };
+
+  const stepNumber =
+    step === 'date' ? 1 : step === 'subject' ? 2 : step === 'range' ? 3 : 4;
+
+  const questionHeadline =
+    step === 'date'
+      ? 'いつまでに行いますか？'
+      : step === 'subject'
+      ? 'どの教科を行いますか？'
+      : step === 'range'
+      ? `「${getShortStageLabel(selectedSubject)}」の STEP いくつからいくつまで行いますか？`
+      : '次の範囲も追加しますか？';
 
   return (
     <div
@@ -281,402 +186,443 @@ export function StudyGoalModal({
       onClick={onClose}
     >
       <div
-        className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
+        className="flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between border-b border-slate-200 bg-gradient-to-r from-teal-700 to-emerald-600 px-5 py-3.5 text-white">
-          <div className="flex items-center gap-2">
-            <Target className="h-5 w-5" />
-            <div>
-              <h2 className="text-sm font-black tracking-tight">
-                学習目標を設定する
-                {editorRole === 'teacher' ? `（${studentName}）` : ''}
-              </h2>
-              <p className="text-[11px] text-teal-100">
-                1つの目標ステップまで、または数学Ⅰ＋数学Aなど複数単元を跨ぐ目標を設定できます
-              </p>
+        {/* Top Progress Header */}
+        <div className="border-b border-teal-800/15 bg-gradient-to-r from-teal-700 to-emerald-600 px-6 py-4 text-white">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="inline-flex items-center gap-1 rounded-full bg-white/20 px-2.5 py-0.5 font-mono text-[11px] font-black">
+                <Target className="h-3.5 w-3.5" />
+                Q{stepNumber} / 4
+              </span>
+              <span className="text-xs font-bold text-teal-100">
+                学習目標の設定{editorRole === 'teacher' ? `（${studentName}）` : ''}
+              </span>
             </div>
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-lg p-1 text-white/80 transition hover:bg-white/15 hover:text-white"
+              aria-label="閉じる"
+            >
+              <X className="h-5 w-5" />
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg p-1 text-white/80 transition hover:bg-white/15 hover:text-white"
-            aria-label="閉じる"
-          >
-            <X className="h-5 w-5" />
-          </button>
+
+          <h2 className="mt-2 text-lg font-black tracking-tight sm:text-xl">
+            {questionHeadline}
+          </h2>
+
+          {/* 4-dot Step Progress Bar */}
+          <div className="mt-3 grid grid-cols-4 gap-1.5">
+            {[
+              { num: 1, label: '期限日' },
+              { num: 2, label: '教科選択' },
+              { num: 3, label: 'STEP範囲' },
+              { num: 4, label: '追加・決定' },
+            ].map((item) => (
+              <div key={item.num} className="space-y-1">
+                <div
+                  className={`h-1.5 rounded-full transition-all ${
+                    item.num <= stepNumber ? 'bg-amber-300' : 'bg-white/25'
+                  }`}
+                />
+                <div
+                  className={`text-[10px] font-bold ${
+                    item.num === stepNumber ? 'text-white' : 'text-teal-100/75'
+                  }`}
+                >
+                  {item.num}. {item.label}
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
 
-        <form onSubmit={handleSubmit} className="flex-1 space-y-4 overflow-y-auto p-5">
-          {/* 教員が設定したテスト範囲があれば1クリックで取り込み可能 */}
-          {progress.testScope && progress.testScope.ranges.length > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-200 bg-indigo-50/80 px-3.5 py-2.5">
-              <div className="min-w-0">
-                <div className="flex items-center gap-1.5 text-xs font-black text-indigo-950">
-                  <FlaskConical className="h-3.5 w-3.5 text-indigo-600" />
-                  <span>先生のテスト範囲「{progress.testScope.title}」が設定されています</span>
-                </div>
-                <p className="mt-0.5 text-[11px] text-indigo-800/80">
-                  {progress.testScope.ranges
-                    .map((r) => {
-                      const s = summarizeStepRange(r);
-                      return `${s.label}（STEP ${s.startStepNumber}〜${s.endStepNumber}）`;
-                    })
-                    .join(' ＋ ')}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={handleImportTestScope}
-                className="shrink-0 rounded-lg bg-indigo-600 px-3 py-1.5 text-[11px] font-black text-white shadow-2xs transition hover:bg-indigo-700"
-              >
-                テスト範囲を目標に読み込む
-              </button>
-            </div>
-          )}
-
-          {/* 目標タイプ切り替えタブ */}
-          <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-slate-100 p-1">
-            <button
-              type="button"
-              onClick={() => setGoalMode('single')}
-              className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold transition ${
-                goalMode === 'single'
-                  ? 'bg-white text-teal-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <Flag className="h-3.5 w-3.5" />
-              <span>1つのステップまで進める</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setGoalMode('multi')}
-              className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold transition ${
-                goalMode === 'multi'
-                  ? 'bg-white text-teal-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <Layers className="h-3.5 w-3.5" />
-              <span>複数単元を並行（数Ⅰ＋数Aなど）</span>
-            </button>
-          </div>
-
-          {/* 1. いつまでに（目標日） */}
-          <div className="space-y-2">
-            <label className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
-              <Calendar className="h-3.5 w-3.5 text-teal-700" />
-              <span>いつまでに達成したい？</span>
-            </label>
-            <div className="flex flex-wrap items-center gap-2">
-              <input
-                type="date"
-                required
-                min={todayStr}
-                value={targetDate}
-                onChange={(e) => setTargetDate(e.target.value)}
-                className="rounded-xl border border-slate-300 bg-white px-3 py-2 font-mono text-sm font-bold text-slate-900 focus:border-teal-600 focus:outline-none"
-              />
-              <div className="flex flex-wrap gap-1.5">
-                {[
-                  { label: '1週間後', value: addDaysToDateStr(7) },
-                  { label: '2週間後', value: addDaysToDateStr(14) },
-                  { label: '今月末', value: getEndOfMonthDateStr() },
-                  { label: '1ヶ月後', value: addDaysToDateStr(30) },
-                ].map((preset) => (
-                  <button
-                    key={preset.label}
-                    type="button"
-                    onClick={() => setTargetDate(preset.value)}
-                    className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-bold transition ${
-                      targetDate === preset.value
-                        ? 'border-teal-700 bg-teal-700 text-white'
-                        : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
-                    }`}
-                  >
-                    {preset.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          {/* 2. 目標範囲の選択 */}
-          {goalMode === 'single' ? (
-            <div className="space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <label className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
-                  <Flag className="h-3.5 w-3.5 text-teal-700" />
-                  <span>どこまで進めたい？（目標ステップ）</span>
-                </label>
-                <span className="font-mono text-[11px] text-slate-500">
-                  現在：STEP {currentSummary.index + 1}
-                </span>
-              </div>
-
-              <div className="grid gap-2 sm:grid-cols-[175px_1fr]">
-                <select
-                  value={selectedStage}
-                  onChange={(e) => handleStageChange(e.target.value as StageGroup)}
-                  className="rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-900 focus:border-teal-600 focus:bg-white focus:outline-none"
-                >
-                  {STAGE_GROUPS.map((st) => (
-                    <option key={st} value={st}>
-                      {st}
-                    </option>
-                  ))}
-                </select>
-
-                <select
-                  value={targetStepId}
-                  onChange={(e) => setTargetStepId(e.target.value)}
-                  className="min-w-0 rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-900 focus:border-teal-600 focus:bg-white focus:outline-none"
-                >
-                  {stageSteps.map((step) => (
-                    <option key={step.id} value={step.id}>
-                      {formatStepOption(step.id, step.title)}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-          ) : (
-            <div className="space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <label className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
-                  <Layers className="h-3.5 w-3.5 text-teal-700" />
-                  <span>目標に含める範囲（最大10区間・単元跨ぎOK）</span>
-                </label>
-                {rangeRows.length < 10 && (
-                  <button
-                    type="button"
-                    onClick={handleAddRangeRow}
-                    className="inline-flex items-center gap-1 rounded-lg border border-teal-300 bg-teal-50 px-2.5 py-1 text-[11px] font-bold text-teal-800 transition hover:bg-teal-100"
-                  >
-                    <Plus className="h-3 w-3" />
-                    <span>範囲を追加</span>
-                  </button>
-                )}
-              </div>
-
-              <div className="space-y-2.5">
-                {rangeRows.map((row, rIdx) => {
-                  const rowSteps = MICRO_STEPS_BY_STAGE[row.stage] ?? [];
-                  const sum = summarizeStepRange({
-                    startStepId: row.startStepId,
-                    endStepId: row.endStepId,
-                    label: row.label,
-                  });
-                  return (
-                    <div
-                      key={row.uid}
-                      className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3"
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <span className="rounded-md bg-teal-700 px-2 py-0.5 text-[10px] font-black text-white">
-                            範囲 {rIdx + 1}
-                          </span>
-                          <input
-                            type="text"
-                            maxLength={40}
-                            value={row.label}
-                            onChange={(e) =>
-                              updateRangeRow(row.uid, { label: e.target.value })
-                            }
-                            placeholder={`ラベル（例：${row.stage}）`}
-                            className="w-40 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-800 placeholder:text-slate-400 focus:border-teal-600 focus:outline-none"
-                          />
-                          <span className="font-mono text-[11px] font-bold text-teal-800">
-                            {sum.stepCount} STEP
-                          </span>
-                        </div>
-                        {rangeRows.length > 1 && (
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveRangeRow(row.uid)}
-                            className="rounded-md p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                            title="この範囲を削除"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        )}
-                      </div>
-
-                      <div className="grid gap-2 sm:grid-cols-3">
-                        <div>
-                          <span className="mb-1 block text-[10px] font-bold text-slate-500">
-                            学年・科目
-                          </span>
-                          <select
-                            value={row.stage}
-                            onChange={(e) =>
-                              handleRowStageChange(row.uid, e.target.value as StageGroup)
-                            }
-                            className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-900 focus:border-teal-600 focus:outline-none"
-                          >
-                            {STAGE_GROUPS.map((st) => (
-                              <option key={st} value={st}>
-                                {st}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-
-                        <div>
-                          <span className="mb-1 block text-[10px] font-bold text-slate-500">
-                            開始ステップ
-                          </span>
-                          <select
-                            value={row.startStepId}
-                            onChange={(e) =>
-                              updateRangeRow(row.uid, { startStepId: e.target.value })
-                            }
-                            className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-medium text-slate-900 focus:border-teal-600 focus:outline-none"
-                          >
-                            {rowSteps.map((s) => (
-                              <option key={s.id} value={s.id}>
-                                {formatStepOption(s.id, s.title)}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-
-                        <div>
-                          <span className="mb-1 block text-[10px] font-bold text-slate-500">
-                            終了ステップ
-                          </span>
-                          <select
-                            value={row.endStepId}
-                            onChange={(e) =>
-                              updateRangeRow(row.uid, { endStepId: e.target.value })
-                            }
-                            className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-medium text-slate-900 focus:border-teal-600 focus:outline-none"
-                          >
-                            {rowSteps.map((s) => (
-                              <option key={s.id} value={s.id}>
-                                {formatStepOption(s.id, s.title)}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                      </div>
+        {/* Body (1 Question at a time!) */}
+        <div className="flex-1 overflow-y-auto p-6">
+          {/* =============================================================== */}
+          {/* Q1: いつまでに行いますか？ */}
+          {/* =============================================================== */}
+          {step === 'date' && (
+            <div className="space-y-5">
+              {/* 先生のテスト範囲があれば1タップ取り込み */}
+              {progress.testScope && progress.testScope.ranges.length > 0 && (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-indigo-200 bg-indigo-50/80 p-4">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5 text-xs font-black text-indigo-950">
+                      <FlaskConical className="h-4 w-4 text-indigo-600" />
+                      <span>先生のテスト範囲「{progress.testScope.title}」が届いています</span>
                     </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
+                    <p className="mt-1 text-[11px] font-semibold text-indigo-800/85">
+                      {progress.testScope.ranges
+                        .map((r) => {
+                          const s = summarizeStepRange(r);
+                          return `${s.label}（STEP ${s.startStepNumber}〜${s.endStepNumber}）`;
+                        })
+                        .join(' ＋ ')}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleImportTestScope}
+                    className="shrink-0 rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-black text-white shadow-xs transition hover:bg-indigo-700"
+                  >
+                    テスト範囲をそのまま目標にする →
+                  </button>
+                </div>
+              )}
 
-          {/* 3. 目標タイトル（任意） */}
-          <div className="space-y-1.5">
-            <label className="block text-xs font-bold text-slate-700">
-              目標メモ（任意）
-            </label>
-            <input
-              type="text"
-              maxLength={80}
-              value={label}
-              onChange={(e) => setLabel(e.target.value)}
-              placeholder="例：2学期期末テスト範囲（数Ⅰ＋数A）"
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-900 placeholder:text-slate-400 focus:border-teal-600 focus:bg-white focus:outline-none"
-            />
-          </div>
-
-          {/* リアルタイム・ペース計算プレビュー */}
-          {previewPace && (
-            <div className="rounded-xl border border-teal-200 bg-teal-50/80 p-3.5">
-              <div className="flex items-center gap-1.5 text-[11px] font-extrabold text-teal-800">
-                <Sparkles className="h-3.5 w-3.5" />
-                <span>目標ペースの自動計算結果</span>
-              </div>
-              {previewPace.isGoalAchieved ? (
-                <p className="mt-1.5 text-xs font-bold text-emerald-800">
-                  指定した範囲はすべてクリア済みです！もう少し先のステップや別範囲を追加してみよう。
+              {/* プリセットカード */}
+              <div className="space-y-2">
+                <p className="text-xs font-bold text-slate-600">
+                  よくある期限から選ぶ（タップして選択）
                 </p>
-              ) : (
-                <div className="mt-1.5 space-y-1.5 text-xs text-slate-800">
-                  <p>
-                    <strong className="font-mono text-teal-900">
-                      {formatGoalDateJa(previewPace.goal.targetDate)}
-                    </strong>
-                    （あと <strong>{previewPace.daysRemaining}日</strong>）までに合計残り{' '}
-                    <strong className="font-mono text-teal-900">
-                      {previewPace.remainingSteps} STEP
-                    </strong>{' '}
-                    →{' '}
-                    <span className="rounded-md bg-teal-700 px-1.5 py-0.5 font-mono text-[11px] font-black text-white">
-                      1日 {previewPace.dailyQuota} STEPペース
-                    </span>
-                  </p>
-                  {previewPace.isMultiRange && previewPace.rangeBreakdown.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5">
-                      {previewPace.rangeBreakdown.map((rb, idx) => (
+                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                  {[
+                    { label: '1週間後', value: addDaysToDateStr(7) },
+                    { label: '2週間後', value: addDaysToDateStr(14) },
+                    { label: '今月末', value: getEndOfMonthDateStr() },
+                    { label: '1ヶ月後', value: addDaysToDateStr(30) },
+                  ].map((preset) => {
+                    const active = targetDate === preset.value;
+                    return (
+                      <button
+                        key={preset.label}
+                        type="button"
+                        onClick={() => setTargetDate(preset.value)}
+                        className={`flex flex-col items-center justify-center rounded-2xl border-2 px-3 py-3.5 transition ${
+                          active
+                            ? 'border-teal-700 bg-teal-700 text-white shadow-sm'
+                            : 'border-slate-200 bg-white text-slate-800 hover:border-teal-400 hover:bg-teal-50/50'
+                        }`}
+                      >
+                        <span className="text-sm font-black">{preset.label}</span>
                         <span
-                          key={idx}
-                          className={`rounded-md px-2 py-0.5 text-[11px] font-bold ${
-                            rb.remaining === 0
-                              ? 'bg-emerald-100 text-emerald-800'
-                              : 'bg-white text-slate-700 ring-1 ring-teal-200'
+                          className={`mt-1 font-mono text-[11px] font-bold ${
+                            active ? 'text-teal-100' : 'text-slate-500'
                           }`}
                         >
-                          {rb.label}：
-                          {rb.remaining === 0
-                            ? '✓ 完了'
-                            : `残り ${rb.remaining}/${rb.total} STEP`}
+                          {formatGoalDateJa(preset.value)}
                         </span>
-                      ))}
-                    </div>
-                  )}
-                  <p className="font-bold text-teal-950">
-                    🎯 今日は{' '}
-                    <span className="underline decoration-teal-500 decoration-2 underline-offset-2">
-                      残り {previewPace.todayRemainingSteps} STEP
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* カレンダー直接入力 */}
+              <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4">
+                <label className="mb-2 flex items-center gap-1.5 text-xs font-bold text-slate-700">
+                  <Calendar className="h-4 w-4 text-teal-700" />
+                  <span>カレンダーから日付を指定する</span>
+                </label>
+                <div className="flex flex-wrap items-center gap-3">
+                  <input
+                    type="date"
+                    min={todayStr}
+                    value={targetDate}
+                    onChange={(e) => setTargetDate(e.target.value)}
+                    className="rounded-xl border-2 border-slate-300 bg-white px-4 py-2.5 font-mono text-base font-black text-slate-900 focus:border-teal-700 focus:outline-none"
+                  />
+                  {targetDate && (
+                    <span className="rounded-full bg-teal-100 px-3 py-1 text-xs font-black text-teal-900">
+                      選択中：{formatGoalDateJa(targetDate)} まで
                     </span>
-                    （目安：STEP {previewPace.todayTargetStepNumber}「{previewPace.todayTargetTitle}」）
-                  </p>
+                  )}
+                </div>
+              </div>
+
+              {/* すでに登録済みの範囲がある場合、確認画面へ直行もできる */}
+              {ranges.length > 0 && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 text-xs">
+                  <span className="font-bold text-emerald-950">
+                    現在 {ranges.length}つの範囲が設定されています（期限だけ変えることもできます）
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setStep('more')}
+                    className="font-black text-emerald-800 underline hover:text-emerald-950"
+                  >
+                    範囲の確認画面へ進む →
+                  </button>
                 </div>
               )}
             </div>
           )}
 
-          {/* Actions */}
-          <div className="flex items-center justify-between gap-2 border-t border-slate-100 pt-3">
-            {existing ? (
+          {/* =============================================================== */}
+          {/* Q2: どの教科を行いますか？ */}
+          {/* =============================================================== */}
+          {step === 'subject' && (
+            <div className="space-y-4">
+              {ranges.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-teal-200 bg-teal-50/70 px-3.5 py-2 text-xs">
+                  <span className="font-black text-teal-900">追加済み：</span>
+                  {ranges.map((r, i) => {
+                    const s = summarizeStepRange(r);
+                    return (
+                      <span
+                        key={i}
+                        className="rounded-md bg-white px-2 py-0.5 font-bold text-slate-800 ring-1 ring-teal-200"
+                      >
+                        {s.label}（S{s.startStepNumber}〜{s.endStepNumber}）
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
+
+              <WizardSubjectPicker
+                accent="teal"
+                addedStages={addedStageSet}
+                highlightStage={currentSummary.stage as StageGroup}
+                onSelectSubject={(stage) => {
+                  setSelectedSubject(stage);
+                  setStep('range');
+                }}
+              />
+            </div>
+          )}
+
+          {/* =============================================================== */}
+          {/* Q3: STEPいくつからいくつまで行いますか？ */}
+          {/* =============================================================== */}
+          {step === 'range' && (
+            <WizardRangePicker
+              stage={selectedSubject}
+              accent="teal"
+              completedSet={completedSet}
+              testScopeIdSet={testScopeIdSet}
+              onConfirmRange={handleAddConfirmedRange}
+            />
+          )}
+
+          {/* =============================================================== */}
+          {/* Q4: 次の範囲を選択しますか？（確認＆追加 or 保存） */}
+          {/* =============================================================== */}
+          {step === 'more' && (
+            <div className="space-y-4">
+              {/* 設定済み範囲リスト */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-black text-slate-700">
+                    選択した目標範囲（期限：{formatGoalDateJa(targetDate)}）
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setStep('date')}
+                    className="text-[11px] font-bold text-teal-700 hover:underline"
+                  >
+                    期限日を変更
+                  </button>
+                </div>
+
+                {ranges.length === 0 ? (
+                  <div className="rounded-2xl border border-dashed border-slate-300 px-4 py-8 text-center text-xs font-semibold text-slate-500">
+                    範囲がまだ選ばれていません。下の「範囲を追加する」を押してください。
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {ranges.map((r, idx) => {
+                      const s = summarizeStepRange(r);
+                      const rb = previewPace?.rangeBreakdown[idx];
+                      return (
+                        <div
+                          key={`${r.startStepId}-${r.endStepId}-${idx}`}
+                          className="flex items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50/70 px-4 py-3"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="rounded-md bg-teal-700 px-2 py-0.5 text-[10px] font-black text-white">
+                                範囲 {idx + 1}
+                              </span>
+                              <span className="text-sm font-black text-slate-900">
+                                {s.label}
+                              </span>
+                              <span className="font-mono text-xs font-bold text-teal-800">
+                                STEP {s.startStepNumber} 〜 STEP {s.endStepNumber}
+                              </span>
+                              {rb && (
+                                <span
+                                  className={`rounded-full px-2 py-0.5 text-[10px] font-black ${
+                                    rb.remaining === 0
+                                      ? 'bg-emerald-100 text-emerald-800'
+                                      : 'bg-white text-slate-700 ring-1 ring-slate-200'
+                                  }`}
+                                >
+                                  {rb.remaining === 0
+                                    ? '✓ 完了済'
+                                    : `残り ${rb.remaining} / ${rb.total} STEP`}
+                                </span>
+                              )}
+                            </div>
+                            <p className="mt-1 truncate text-[11px] text-slate-500">
+                              {s.startTitle}
+                              {s.endStepNumber !== s.startStepNumber ? ` 〜 ${s.endTitle}` : ''}
+                            </p>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveRange(idx)}
+                            className="rounded-lg p-1.5 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
+                            title="この範囲を削除"
+                            aria-label="この範囲を削除"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* ペース自動計算プレビュー */}
+              {previewPace && (
+                <div className="rounded-2xl border-2 border-teal-200 bg-teal-50/80 p-4">
+                  <div className="flex items-center gap-1.5 text-xs font-black text-teal-800">
+                    <Sparkles className="h-4 w-4" />
+                    <span>この目標の1日ペース</span>
+                  </div>
+                  {previewPace.isGoalAchieved ? (
+                    <p className="mt-1.5 text-xs font-bold text-emerald-800">
+                      選んだ範囲はすべてクリア済みです！別の範囲を追加してみてください。
+                    </p>
+                  ) : (
+                    <div className="mt-2 space-y-1 text-xs text-slate-800">
+                      <p>
+                        <strong className="font-mono text-teal-950">
+                          {formatGoalDateJa(previewPace.goal.targetDate)}
+                        </strong>
+                        （今日含めあと <strong>{previewPace.daysRemaining}日</strong>）までに合計残り{' '}
+                        <strong className="font-mono text-teal-950">
+                          {previewPace.remainingSteps} STEP
+                        </strong>{' '}
+                        →{' '}
+                        <span className="rounded-md bg-teal-700 px-2 py-0.5 font-mono text-xs font-black text-white">
+                          1日 {previewPace.dailyQuota} STEP
+                        </span>
+                      </p>
+                      <p className="text-sm font-black text-teal-950">
+                        🎯 今日は 残り {previewPace.todayRemainingSteps} STEP で目標達成！
+                      </p>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* 目標メモ（任意） */}
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-600">
+                  目標タイトル（任意・空欄でもOK）
+                </label>
+                <input
+                  type="text"
+                  maxLength={80}
+                  value={label}
+                  onChange={(e) => setLabel(e.target.value)}
+                  placeholder="例：2学期期末テスト（数Ⅰ＋数A）"
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-semibold text-slate-900 placeholder:text-slate-400 focus:border-teal-600 focus:bg-white focus:outline-none"
+                />
+              </div>
+
+              {/* 大きな2択アクション：次の範囲を追加 vs 完了 */}
+              <div className="grid gap-3 pt-1 sm:grid-cols-2">
+                <button
+                  type="button"
+                  disabled={ranges.length >= 10}
+                  onClick={() => setStep('subject')}
+                  className="flex items-center justify-center gap-2 rounded-2xl border-2 border-teal-600 bg-white px-4 py-3.5 text-sm font-black text-teal-800 transition hover:bg-teal-50 disabled:opacity-40"
+                >
+                  <Plus className="h-4 w-4" />
+                  <span>はい、次の範囲を追加する</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={!draftGoal}
+                  onClick={handleSave}
+                  className="flex items-center justify-center gap-2 rounded-2xl bg-teal-700 px-4 py-3.5 text-sm font-black text-white shadow-sm transition hover:bg-teal-800 disabled:opacity-40"
+                >
+                  <Check className="h-4 w-4" />
+                  <span>いいえ、この目標で決定する</span>
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Bottom Navigation Bar */}
+        <div className="flex items-center justify-between gap-2 border-t border-slate-100 bg-slate-50/80 px-6 py-3.5">
+          <div className="flex items-center gap-2">
+            {step === 'date' ? (
+              existing ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onSave(null);
+                    onClose();
+                  }}
+                  className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700 transition hover:bg-rose-100"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>現在の目標を解除</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-100"
+                >
+                  キャンセル
+                </button>
+              )
+            ) : (
               <button
                 type="button"
                 onClick={() => {
-                  onSave(null);
-                  onClose();
+                  if (step === 'subject') setStep(ranges.length > 0 ? 'more' : 'date');
+                  else if (step === 'range') setStep('subject');
+                  else if (step === 'more') setStep('date');
                 }}
-                className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700 transition hover:bg-rose-100"
+                className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100"
               >
-                <Trash2 className="h-3.5 w-3.5" />
-                <span>目標を解除</span>
+                <ArrowLeft className="h-3.5 w-3.5" />
+                <span>前の質問に戻る</span>
               </button>
-            ) : (
-              <span />
             )}
-
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={onClose}
-                className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-600 transition hover:bg-slate-50"
-              >
-                キャンセル
-              </button>
-              <button
-                type="submit"
-                className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-5 py-2 text-xs font-black text-white shadow-xs transition hover:bg-teal-800"
-              >
-                <Target className="h-3.5 w-3.5" />
-                <span>この目標を保存する</span>
-              </button>
-            </div>
           </div>
-        </form>
+
+          {step === 'date' && (
+            <button
+              type="button"
+              disabled={!targetDate}
+              onClick={() => setStep('subject')}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-6 py-2.5 text-xs font-black text-white shadow-xs transition hover:bg-teal-800 disabled:opacity-40"
+            >
+              <span>次へ（教科を選ぶ）</span>
+              <ArrowRight className="h-4 w-4" />
+            </button>
+          )}
+
+          {step === 'more' && existing && (
+            <button
+              type="button"
+              onClick={() => {
+                onSave(null);
+                onClose();
+              }}
+              className="inline-flex items-center gap-1 text-xs font-bold text-rose-600 hover:underline"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              <span>目標を解除</span>
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );
