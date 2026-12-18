@@ -22,12 +22,14 @@ import {
   SlidersHorizontal,
   Target,
   Trash2,
+  UserCheck,
   Users,
   X,
 } from 'lucide-react';
 import { computeGoalPace, formatGoalDateJa } from '../lib/goalCalculator';
 import { computeStepPortrait, computeStudentRank } from '../lib/rankSystem';
 import { DateDataCleanupModal } from './DateDataCleanupModal';
+import { FirstLoginReviewModal } from './FirstLoginReviewModal';
 import { StudentAnalyticsPanel } from './StudentAnalyticsPanel';
 import { StudentProfileModal } from './StudentProfileModal';
 import { StudyGoalModal } from './StudyGoalModal';
@@ -76,6 +78,7 @@ interface TeacherDashboardProps {
   onBulkToggleSelfStudy: (enabled: boolean) => void;
   onToggleFreeSelect: (studentId: string, enabled: boolean) => void;
   onBulkToggleFreeSelect: (enabled: boolean) => void;
+  onResolveFirstLoginFreeSelect: (decisions: Record<string, boolean>) => void;
   onUpdatePassThreshold: (studentId: string, threshold: number) => void;
   onUpdateStudyGoal: (studentId: string, goal: StudyGoal | null) => void;
   onUpdateStudentProfile: (updated: UserAccount) => Promise<void>;
@@ -123,6 +126,7 @@ export function TeacherDashboard({
   onBulkToggleSelfStudy,
   onToggleFreeSelect,
   onBulkToggleFreeSelect,
+  onResolveFirstLoginFreeSelect,
   onUpdatePassThreshold,
   onUpdateStudyGoal,
   onUpdateStudentProfile,
@@ -138,6 +142,23 @@ export function TeacherDashboard({
   const [zoomedScreenshot, setZoomedScreenshot] = useState<string | null>(null);
   const [editingProfile, setEditingProfile] = useState(false);
   const [editingGoal, setEditingGoal] = useState(false);
+  // 初回ログイン生徒の権限確認ポップアップ（未確認生徒がいれば自動で開く、保留時は再表示バッジを出して待機）
+  const [firstLoginModalDismissed, setFirstLoginModalDismissed] = useState(false);
+
+  const pendingFirstLoginStudents = useMemo(
+    () => students.filter((s) => Boolean(progressStore[s.id]?.freeSelectReviewPending)),
+    [students, progressStore]
+  );
+
+  // 未確認リストが0人になったら次回新しい初回生徒が来たとき自動表示できるようリセット
+  useEffect(() => {
+    if (pendingFirstLoginStudents.length === 0 && firstLoginModalDismissed) {
+      setFirstLoginModalDismissed(false);
+    }
+  }, [pendingFirstLoginStudents.length, firstLoginModalDismissed]);
+
+  const showFirstLoginModal =
+    pendingFirstLoginStudents.length > 0 && !firstLoginModalDismissed;
 
   // Collapsible left sidebar roster (hidden by default; always reachable via fixed left handle)
   const [isRosterOpen, setIsRosterOpen] = useState<boolean>(false);
@@ -1378,8 +1399,19 @@ export function TeacherDashboard({
           </div>
         )}
 
-        {/* Compact Sidebar Toggle Icons Only (Bell is in the Top Navbar!) */}
+        {/* Compact Sidebar Toggle Icons + Pending First-Login Review Reopen Badge */}
         <div className="flex shrink-0 items-center gap-1.5">
+          {pendingFirstLoginStudents.length > 0 && firstLoginModalDismissed && (
+            <button
+              type="button"
+              onClick={() => setFirstLoginModalDismissed(false)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-xs font-black text-amber-900 shadow-2xs transition hover:bg-amber-100"
+              title="初回ログインした生徒の自由選択権限を確認する"
+            >
+              <UserCheck className="h-3.5 w-3.5 text-amber-700" />
+              <span>初回確認 ({pendingFirstLoginStudents.length})</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setIsRosterOpen((prev) => !prev)}
@@ -1903,6 +1935,23 @@ export function TeacherDashboard({
             {renderRightToolsContent()}
           </aside>
         </div>
+      )}
+
+      {showFirstLoginModal && (
+        <FirstLoginReviewModal
+          pendingStudents={pendingFirstLoginStudents}
+          progressStore={progressStore}
+          onApplyDecisions={(decisions) => {
+            onResolveFirstLoginFreeSelect(decisions);
+            const total = Object.keys(decisions).length;
+            const keptOn = Object.values(decisions).filter(Boolean).length;
+            const lockedOff = total - keptOn;
+            showToast(
+              `初回ログイン ${total}名の権限を確定しました（固定 ${lockedOff}名 ／ 自由選択許可 ${keptOn}名）`
+            );
+          }}
+          onDismissForNow={() => setFirstLoginModalDismissed(true)}
+        />
       )}
 
       {showDateCleanup && (

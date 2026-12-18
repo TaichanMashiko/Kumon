@@ -599,6 +599,15 @@ export function StudentDashboard({
       {/* Student Growth Avatar & Effort Rank Card (Collapsible with persisted preference) */}
       <StudentAvatarCard studentName={user.name} progress={progress} />
 
+      {/* First-Login Guidance Banner: Tell brand-new students they can pick their starting level */}
+      {isFreeSelectMode && progress.freeSelectReviewPending && progress.approvals.length === 0 && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-teal-200 bg-teal-50/90 px-4 py-2.5 text-xs font-bold text-teal-900">
+          <span>
+            初回ログインありがとうございます！画面右上の「ステップ選択」から、自分に合った学年・単元を選んでスタートできます。
+          </span>
+        </div>
+      )}
+
       {/* Notice when freely viewing another step from Top Banner */}
       {isFreeSelectMode && isReviewingOtherStep && (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-teal-200 bg-teal-50/80 px-3.5 py-2 text-xs font-semibold text-teal-900">

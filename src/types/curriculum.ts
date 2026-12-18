@@ -150,8 +150,10 @@ export interface StudyGoal {
 export interface StudentProgress {
   studentId: string;
   selfStudyEnabled: boolean;
-  /** レベル自由選択モード（デフォルトOFF：教員がONにした生徒のみ全レベルを自由に選択可） */
+  /** レベル自由選択モード（初回ログイン時はONで開始し、教員がポップアップで権限を確定） */
   freeSelectEnabled?: boolean;
+  /** 初回ログイン直後で、教員によるレベル自由選択権限の確認待ちフラグ */
+  freeSelectReviewPending?: boolean;
   passThresholdPercent: number; // default 90 (self-study enforces >= 90)
   completedStepIds: string[];
   currentStepId: string;

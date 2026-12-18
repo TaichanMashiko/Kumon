@@ -118,7 +118,8 @@ export function createDefaultStudentProgress(studentId: string): StudentProgress
   return {
     studentId,
     selfStudyEnabled: true,
-    freeSelectEnabled: false,
+    freeSelectEnabled: true,
+    freeSelectReviewPending: true,
     passThresholdPercent: DEFAULT_PASS_THRESHOLD,
     completedStepIds: [],
     currentStepId: 'E1-ADD1-001',

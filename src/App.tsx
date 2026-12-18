@@ -268,7 +268,25 @@ export default function App() {
         }
         studentProgress={currentStudentProgress}
         studentSelectedViewStepId={studentSelectedViewStepId}
-        onStudentSelectViewStepId={setStudentSelectedViewStepId}
+        onStudentSelectViewStepId={(stepId) => {
+          if (
+            stepId &&
+            user.role === 'student' &&
+            currentStudentProgress?.freeSelectEnabled
+          ) {
+            setProgressStore((prev) => {
+              const base = prev[user.id]
+                ? prev
+                : { ...prev, [user.id]: currentStudentProgress };
+              const next = assignStudentStep(base, user.id, stepId);
+              persistIfFirebase(next[user.id]);
+              return next;
+            });
+            setStudentSelectedViewStepId(null);
+          } else {
+            setStudentSelectedViewStepId(stepId);
+          }
+        }}
         onOpenStudentGoalModal={
           user.role === 'student' ? () => setStudentGoalModalOpen(true) : undefined
         }
@@ -468,6 +486,14 @@ export default function App() {
             for (const stu of students) {
               next = toggleStudentFreeSelect(next, stu.id, enabled);
               persistIfFirebase(next[stu.id]);
+            }
+            setProgressStore(next);
+          }}
+          onResolveFirstLoginFreeSelect={(decisions) => {
+            let next = progressStore;
+            for (const [stuId, allowFree] of Object.entries(decisions)) {
+              next = toggleStudentFreeSelect(next, stuId, allowFree);
+              persistIfFirebase(next[stuId]);
             }
             setProgressStore(next);
           }}

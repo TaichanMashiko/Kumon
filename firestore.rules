@@ -43,7 +43,8 @@ rules_version = '2';
 //     Fields:
 //       - studentId: string (required, immutable, == studentId, 1..128 chars)
 //       - selfStudyEnabled: bool (required; true on student create, teacher-only to change)
-//       - freeSelectEnabled: bool (optional; omitted or false on student create, teacher-only to change)
+//       - freeSelectEnabled: bool (optional; omitted/false on student create, or true only when freeSelectReviewPending is true; teacher-only to change afterward)
+//       - freeSelectReviewPending: bool (optional; true on student first-login create when freeSelectEnabled is true, teacher-only to change afterward)
 //       - passThresholdPercent: int (required, 50..100; 90 on student create, teacher-only to change)
 //       - completedStepIds: list (required, <= 1000 items)
 //       - currentStepId: string (required, 1..64 chars)
@@ -284,7 +285,8 @@ service cloud.firestore {
           'reviewQueueStepIds', 'clarityRatings', 'confusionNotes', 'approvals'
         ])
         && data.keys().hasOnly([
-          'studentId', 'selfStudyEnabled', 'freeSelectEnabled', 'passThresholdPercent', 'completedStepIds',
+          'studentId', 'selfStudyEnabled', 'freeSelectEnabled', 'freeSelectReviewPending',
+          'passThresholdPercent', 'completedStepIds',
           'currentStepId', 'streakCount', 'totalSolvedProblems', 'activeVariantByStep',
           'reviewQueueStepIds', 'clarityRatings', 'confusionNotes', 'approvals',
           'activeRemediation', 'remediationOutcomes', 'studyGoal'
@@ -293,6 +295,7 @@ service cloud.firestore {
         && isValidKumonDocId(studentId)
         && data.selfStudyEnabled is bool
         && (!('freeSelectEnabled' in data) || data.freeSelectEnabled is bool)
+        && (!('freeSelectReviewPending' in data) || data.freeSelectReviewPending is bool)
         && data.passThresholdPercent is int && data.passThresholdPercent >= 50 && data.passThresholdPercent <= 100
         && data.completedStepIds is list && data.completedStepIds.size() <= 1000
         && data.currentStepId is string && data.currentStepId.size() >= 1 && data.currentStepId.size() <= 64
@@ -617,7 +620,9 @@ service cloud.firestore {
     }
 
     // Student learning progress
-    // Owner can read/write their own progress (initialized with selfStudyEnabled == true, passThresholdPercent == 90, and freeSelectEnabled omitted/false; cannot modify selfStudyEnabled, passThresholdPercent, or freeSelectEnabled after create);
+    // Owner can read/write their own progress (initialized with selfStudyEnabled == true, passThresholdPercent == 90,
+    // and either freeSelectEnabled/freeSelectReviewPending both omitted/false OR both true for first-login teacher review;
+    // cannot modify selfStudyEnabled, passThresholdPercent, freeSelectEnabled, or freeSelectReviewPending after create);
     // verified teachers have full read/write access to manage student progress.
     match /kumon_student_progress/{studentId} {
       allow read: if isKumonOwner(studentId) || isKumonTeacher();
@@ -629,7 +634,17 @@ service cloud.firestore {
             isKumonOwner(studentId)
             && incoming().selfStudyEnabled == true
             && incoming().passThresholdPercent == 90
-            && (!('freeSelectEnabled' in incoming()) || incoming().freeSelectEnabled == false)
+            && (
+              (
+                (!('freeSelectEnabled' in incoming()) || incoming().freeSelectEnabled == false)
+                && (!('freeSelectReviewPending' in incoming()) || incoming().freeSelectReviewPending == false)
+              ) || (
+                'freeSelectEnabled' in incoming()
+                && incoming().freeSelectEnabled == true
+                && 'freeSelectReviewPending' in incoming()
+                && incoming().freeSelectReviewPending == true
+              )
+            )
           )
         );
 
@@ -644,6 +659,10 @@ service cloud.firestore {
             && (
               (!('freeSelectEnabled' in incoming()) && !('freeSelectEnabled' in existing())) ||
               (('freeSelectEnabled' in incoming()) && ('freeSelectEnabled' in existing()) && incoming().freeSelectEnabled == existing().freeSelectEnabled)
+            )
+            && (
+              (!('freeSelectReviewPending' in incoming()) && !('freeSelectReviewPending' in existing())) ||
+              (('freeSelectReviewPending' in incoming()) && ('freeSelectReviewPending' in existing()) && incoming().freeSelectReviewPending == existing().freeSelectReviewPending)
             )
           )
         );

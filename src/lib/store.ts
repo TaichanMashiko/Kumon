@@ -198,6 +198,7 @@ export function toggleStudentFreeSelect(
     [studentId]: {
       ...current,
       freeSelectEnabled: enabled,
+      freeSelectReviewPending: false,
     },
   };
   saveProgressStore(updated);
