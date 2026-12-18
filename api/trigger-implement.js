@@ -1,9 +1,7 @@
 // Vercel Serverless Function: POST /api/trigger-implement
-// 教員画面の「これを実装する」ボタンから、生徒の要望＋先生の追加コメントをもとに
-// GitHub Issue 起票 + GitHub Actions (auto-fix-and-deploy.yml) を即時起動する
-
-const DEFAULT_MODEL_LABEL =
-  'gemini-3.5-flash（自動フォールバック: gemini-3.7-flash / 3.5-flash-lite / 3.8-flash 等）';
+// 教員画面の「これを実装する」ボタンから、生徒の要望＋先生の追加コメントを
+// Antigravity 実装キュー（GitHub Issue / label: antigravity-implement）へ登録する
+// ※ Gemini 3.5 Flash による自動コード改変は行わず、Antigravity が責任を持って実装・検証・デプロイする
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
@@ -26,7 +24,7 @@ export default async function handler(req, res) {
     return res.status(400).json({ error: '実装対象の要望内容が空です。' });
   }
 
-  // Firebase Auth トークンが渡された場合は正当性を確認（未設定デモモードではスキップ可）
+  // Firebase Auth トークンが渡された場合は正当性を確認（デモモードではスキップ可）
   const firebaseApiKey = (
     process.env.VITE_FIREBASE_API_KEY ||
     process.env.FIREBASE_WEB_API_KEY ||
@@ -46,7 +44,9 @@ export default async function handler(req, res) {
         }
       );
       if (!verifyRes.ok) {
-        return res.status(401).json({ error: '認証の確認に失敗しました。再ログインしてお試しください。' });
+        return res
+          .status(401)
+          .json({ error: '認証の確認に失敗しました。再ログインしてお試しください。' });
       }
     } catch {
       // ネットワーク一時遅延時は後続処理を継続
@@ -59,7 +59,7 @@ export default async function handler(req, res) {
   if (!ghToken) {
     return res.status(503).json({
       error:
-        'サーバー側に GITHUB_TOKEN が設定されていないため、AI自動実装ワークフローを起動できません。',
+        'サーバー側に GITHUB_TOKEN が設定されていないため、実装キューへ登録できません。',
     });
   }
 
@@ -78,89 +78,63 @@ export default async function handler(req, res) {
   };
 
   const summaryTitle = (cleanTeacherComment || cleanMessage).replace(/\s+/g, ' ').slice(0, 48);
-  const issueTitle = `[教員実装指示] ${cleanStepId ? `${cleanStepId}: ` : ''}${summaryTitle}`;
+  const issueTitle = `[Antigravity実装依頼] ${cleanStepId ? `${cleanStepId}: ` : ''}${summaryTitle}`;
 
   const issueBody = [
-    '### 教員画面から「これを実装する」で起動された改善・実装リクエスト',
+    '### 教員画面から登録された Antigravity 実装キュー',
     `- **指示した教員**: ${cleanTeacherName}`,
     `- **元カテゴリ**: ${cleanCategory}`,
     `- **対象ステップ**: ${cleanStepId ? `${cleanStepId}（${cleanStepTitle}）` : 'アプリ全体'}`,
     feedbackId ? `- **フィードバックID**: \`${feedbackId}\`` : null,
-    `- **使用予定Geminiモデル**: ${process.env.GEMINI_MODEL || DEFAULT_MODEL_LABEL}`,
+    `- **実装担当**: Antigravity（定期オートメーション巡回 または チャット指示）`,
     '',
     '### 生徒からの元の要望',
     `> ${cleanMessage.replace(/\n/g, '\n> ') || '（記載なし）'}`,
     cleanVisualSummary ? `\n- **添付スクショAI解析**: ${cleanVisualSummary}` : null,
     '',
-    '### 先生からの追加要望・実装指示',
+    '### 先生からの追加要望・実装指示（最優先）',
     cleanTeacherComment
       ? `> ${cleanTeacherComment.replace(/\n/g, '\n> ')}`
       : '_（追加コメントなし・生徒の要望どおりに実装）_',
     '',
-    '_※ GitHub Actions（Auto-Fix Student Bug Report & Deploy）が自動でコード生成・全880ステップ監査・ビルド検証・main本番デプロイを実行します。_',
+    '_※ Antigravity がこの Issue（label: `antigravity-implement`）を確認し、設計・実装・全880ステップ監査・ビルド検証・本番デプロイ後にクローズします。_',
   ]
     .filter((l) => l !== null)
     .join('\n');
 
   try {
-    let issueNumber = '';
-    let issueUrl = '';
-
     const issueRes = await fetch(`https://api.github.com/repos/${ghRepo}/issues`, {
       method: 'POST',
       headers: ghHeaders,
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(6000),
       body: JSON.stringify({
         title: issueTitle,
         body: issueBody,
+        labels: ['antigravity-implement', 'teacher-approved'],
       }),
     });
 
-    if (issueRes.ok) {
-      const issueData = await issueRes.json().catch(() => ({}));
-      if (issueData?.number) issueNumber = String(issueData.number);
-      if (issueData?.html_url) issueUrl = String(issueData.html_url);
-    }
-
-    const dispatchRes = await fetch(`https://api.github.com/repos/${ghRepo}/dispatches`, {
-      method: 'POST',
-      headers: ghHeaders,
-      signal: AbortSignal.timeout(5000),
-      body: JSON.stringify({
-        event_type: 'student-bug-report',
-        client_payload: {
-          category: cleanCategory,
-          stepId: cleanStepId,
-          stepTitle: cleanStepTitle,
-          message: cleanMessage,
-          visualSummary: cleanVisualSummary,
-          teacherComment: cleanTeacherComment,
-          triggeredBy: 'teacher',
-          teacherName: cleanTeacherName,
-          feedbackId: String(feedbackId || ''),
-          issueNumber,
-          priority: 'HIGH',
-        },
-      }),
-    });
-
-    if (!dispatchRes.ok) {
-      const errText = await dispatchRes.text().catch(() => '');
+    if (!issueRes.ok) {
+      const errText = await issueRes.text().catch(() => '');
       return res.status(502).json({
-        error: `GitHub Actions の起動に失敗しました (${dispatchRes.status}): ${errText.slice(0, 200)}`,
+        error: `GitHub 実装キューへの登録に失敗しました (${issueRes.status}): ${errText.slice(0, 200)}`,
       });
     }
 
+    const issueData = await issueRes.json().catch(() => ({}));
+    const issueNumber = issueData?.number ? String(issueData.number) : '';
+    const issueUrl = issueData?.html_url ? String(issueData.html_url) : '';
+
     return res.status(200).json({
       ok: true,
+      mode: 'antigravity-queue',
       issueNumber,
       issueUrl,
-      actionsUrl: `https://github.com/${ghRepo}/actions`,
-      modelInfo: process.env.GEMINI_MODEL || DEFAULT_MODEL_LABEL,
+      queueUrl: `https://github.com/${ghRepo}/issues?q=is%3Aopen+label%3Aantigravity-implement`,
     });
   } catch (err) {
     return res.status(500).json({
-      error: `実装リクエストの送信中にエラーが発生しました: ${
+      error: `実装キュー登録中にエラーが発生しました: ${
         err instanceof Error ? err.message : String(err)
       }`,
     });

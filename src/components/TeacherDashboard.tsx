@@ -563,8 +563,8 @@ export function TeacherDashboard({
       });
       showToast(
         data.issueNumber
-          ? `AI自動実装を開始しました（Issue #${data.issueNumber}・完了後に自動デプロイされます）`
-          : 'AI自動実装ワークフローを開始しました（完了後に自動デプロイされます）'
+          ? `Antigravity 実装キューに登録しました（Issue #${data.issueNumber}・定期巡回またはチャット指示で実装します）`
+          : 'Antigravity 実装キューに登録しました（定期巡回またはチャット指示で実装します）'
       );
     } catch (err) {
       showToast(
@@ -2009,14 +2009,14 @@ export function TeacherDashboard({
                     生徒からのご意見・要望一覧（{feedbackItems.length}件）
                   </h1>
                   <p className="mt-0.5 text-xs text-neutral-500">
-                    未対応 {openFeedbackCount}件 ・ 気になる要望は「これを実装する」から先生の追加指示付きでAI自動実装・本番デプロイできます
+                    未対応 {openFeedbackCount}件 ・ 良い要望は「これを実装する」から先生の追加コメント付きで Antigravity 実装キューへ送れます
                   </p>
                   <p className="mt-1 inline-flex items-center gap-1.5 rounded-lg bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-900">
                     <Sparkles className="h-3.5 w-3.5 text-indigo-600" />
                     <span>
-                      自動実装エンジン使用モデル：
-                      <strong className="font-mono">gemini-3.5-flash</strong>
-                      （混雑時は gemini-3.7-flash / 3.5-flash-lite / 3.8-flash 等へ自動フォールバック）
+                      実装方式：
+                      <strong>Antigravity 実装キュー連携</strong>
+                      （定期オートメーション巡回 ＋ チャット即実行 ／ Flash による自動書き換えは停止済み）
                     </span>
                   </p>
                 </div>
@@ -2204,8 +2204,8 @@ export function TeacherDashboard({
                               <label className="text-xs font-black text-indigo-950">
                                 先生からの追加要望・実装指示（任意）
                               </label>
-                              <span className="font-mono text-[10px] font-bold text-indigo-700">
-                                実行モデル: gemini-3.5-flash 系
+                              <span className="text-[10px] font-bold text-indigo-700">
+                                担当：Antigravity（定期巡回＋チャット即実行）
                               </span>
                             </div>
                             <textarea
@@ -2223,7 +2223,7 @@ export function TeacherDashboard({
                             />
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <span className="text-[11px] text-indigo-900/80">
-                                送信すると GitHub Actions が起動し、全880ステップ監査＆ビルド通過後に自動で本番反映されます
+                                送信すると Antigravity 実装キュー（GitHub Issue）に登録され、定期巡回またはチャットの一言で実装＆本番デプロイします
                               </span>
                               <div className="flex items-center gap-2">
                                 <button
@@ -2247,8 +2247,8 @@ export function TeacherDashboard({
                                   )}
                                   <span>
                                     {isSubmitting
-                                      ? 'AI自動実装を起動中...'
-                                      : 'この内容でAI自動実装を実行する'}
+                                      ? 'キューへ登録中...'
+                                      : 'Antigravity 実装キューに登録する'}
                                   </span>
                                 </button>
                               </div>

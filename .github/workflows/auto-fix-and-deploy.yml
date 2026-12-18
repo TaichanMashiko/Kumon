@@ -1,10 +1,8 @@
-name: Auto-Fix Student Bug Report & Deploy
+name: Auto-Fix Student Bug Report & Deploy (Manual Only - Antigravity Queue Active)
 
+# Gemini 3.5 Flash による自動 main 書き換えは停止し、
+# 実装はすべて Antigravity キュー（GitHub Issue label: antigravity-implement）へ統一。
 on:
-  repository_dispatch:
-    types: [student-bug-report]
-  issues:
-    types: [labeled]
   workflow_dispatch:
     inputs:
       category:

@@ -152,8 +152,8 @@ export default async function handler(req, res) {
     };
 
     // 高優先度の不具合・改善報告（adopted）かつ GITHUB_TOKEN が設定されている場合：
-    // 1. GitHub Issue を自動起票して履歴を残す
-    // 2. repository_dispatch (student-bug-report) を即時発火して自動修正→監査＆ビルド→main自動デプロイを実行する
+    // Gemini 3.5 Flash による勝手な main 書き換えは行わず、
+    // Antigravity 実装キュー（GitHub Issue / label: antigravity-implement）へ起票して引き継ぐ
     const ghToken = process.env.GITHUB_TOKEN;
     const ghRepo = process.env.GITHUB_REPO || 'TaichanMashiko/Kumon';
     if (ghToken && triageOutput.decision === 'adopted') {
@@ -165,7 +165,7 @@ export default async function handler(req, res) {
         };
         const issueTitle = `[生徒報告/${triageOutput.priority}] ${stepId ? `${stepId}: ` : ''}${message.trim().slice(0, 48)}`;
         const issueBody = [
-          '### 生徒からの不具合・改善報告（AI自動トリアージ採用）',
+          '### 生徒からの不具合・改善報告（AI自動トリアージ採用 → Antigravity 実装キュー）',
           `- **カテゴリ**: ${category || '未指定'}`,
           `- **対象ステップ**: ${stepId ? `${stepId}（${stepTitle || ''}）` : '全体'}`,
           `- **AI判定**: \`${triageOutput.decision}\` / 優先度 \`${triageOutput.priority}\`（判定モデル: ${triageOutput.judgedBy}）`,
@@ -176,42 +176,19 @@ export default async function handler(req, res) {
           '### 報告内容',
           `> ${message.trim().replace(/\n/g, '\n> ')}`,
           '',
-          '_※ 自動修正ワークフロー（Auto-Fix Student Bug Report & Deploy）が自動で修正・検証・デプロイを実行します。_',
+          '_※ Antigravity（定期巡回オートメーション／チャット指示）が内容を確認し、安全に実装・検証・デプロイします。_',
         ]
           .filter((l) => l !== null)
           .join('\n');
 
-        let createdIssueNumber = '';
-        const issueRes = await fetch(`https://api.github.com/repos/${ghRepo}/issues`, {
+        await fetch(`https://api.github.com/repos/${ghRepo}/issues`, {
           method: 'POST',
-          signal: AbortSignal.timeout(2200),
+          signal: AbortSignal.timeout(2500),
           headers: ghHeaders,
           body: JSON.stringify({
             title: issueTitle,
             body: issueBody,
-          }),
-        });
-        if (issueRes.ok) {
-          const issueData = await issueRes.json().catch(() => ({}));
-          if (issueData?.number) createdIssueNumber = String(issueData.number);
-        }
-
-        // 即時に自動修正＆自動デプロイの GitHub Actions をトリガー（二重起動を防ぐため dispatch 1本で起動）
-        await fetch(`https://api.github.com/repos/${ghRepo}/dispatches`, {
-          method: 'POST',
-          signal: AbortSignal.timeout(2200),
-          headers: ghHeaders,
-          body: JSON.stringify({
-            event_type: 'student-bug-report',
-            client_payload: {
-              category: category || '不具合報告',
-              stepId: stepId || '',
-              stepTitle: stepTitle || '',
-              message: message.trim(),
-              visualSummary,
-              issueNumber: createdIssueNumber,
-              priority: triageOutput.priority,
-            },
+            labels: ['antigravity-implement', 'student-bug-report'],
           }),
         });
       } catch {
