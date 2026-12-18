@@ -1,5 +1,24 @@
 [
   {
+    "id": "antigravity-queue-20261218-7",
+    "appliedAt": "2026-12-18T06:06:00.000Z",
+    "issueNumber": "7",
+    "category": "問題のミス・解説のズレ",
+    "stepId": "E1-ADD1-003",
+    "stepTitle": "1けたのたし算（和が7まで・基本）",
+    "reportExcerpt": "あんまりスクロールがいらなくしてほしい",
+    "teacherComment": "案A（自動コンパクト3〜4列表示＋切替）＋案B（答え合わせ横並び2ペイン＋下部スリム固定採点バー）を採用",
+    "triggeredBy": "teacher",
+    "model": "Antigravity",
+    "rootCause": "計算問題もすべて縦に長い2列カードで並び、解答欄と自己採点欄が下に縦積みだったため、Chromebook画面で上下往復スクロールが多く発生していた。",
+    "summary": "短い計算ドリルを自動で3〜4列1画面表示にする「自動 / コンパクト / 標準」切替、答え合わせ時の左右2ペイン横並び表示、および画面下部のスリム固定自己採点バーを実装しました。",
+    "filesChanged": [
+      "src/components/StudentDashboard.tsx"
+    ],
+    "verifiedAudit": true,
+    "verifiedBuild": true
+  },
+  {
     "id": "antigravity-queue-20261218-6",
     "appliedAt": "2026-12-18T06:00:00.000Z",
     "issueNumber": "6",
