@@ -184,6 +184,10 @@ export function StudentDashboard({
   const [loadedVariant, setLoadedVariant] = useState<VariantProblemSet | null>(null);
   const [variantLoading, setVariantLoading] = useState(false);
   const [variantLoadPhase, setVariantLoadPhase] = useState<VariantLoadPhase>('checking');
+  const currentVariantKey = `${activeStepId}:${expectedStorageVariantNum}`;
+  const [variantResolvedKey, setVariantResolvedKey] = useState<string | null>(null);
+  const isVariantBusy =
+    shouldLoadSharedVariant && (variantLoading || variantResolvedKey !== currentVariantKey);
 
   const worksheet = useMemo(() => {
     if (
@@ -274,11 +278,14 @@ export function StudentDashboard({
     if (!shouldLoadSharedVariant) {
       setLoadedVariant(null);
       setVariantLoading(false);
+      setVariantResolvedKey(currentVariantKey);
       return;
     }
 
     setVariantLoading(true);
     setVariantLoadPhase('checking');
+    setShowAnswers(false);
+    setConfirmOpen(false);
     getOrGenerateVariantSet(activeStep, activeVariantNum, (phase) => {
       if (!cancelled) setVariantLoadPhase(phase);
     })
@@ -291,13 +298,16 @@ export function StudentDashboard({
         if (!cancelled) setLoadedVariant(null);
       })
       .finally(() => {
-        if (!cancelled) setVariantLoading(false);
+        if (!cancelled) {
+          setVariantResolvedKey(currentVariantKey);
+          setVariantLoading(false);
+        }
       });
 
     return () => {
       cancelled = true;
     };
-  }, [activeStep, activeVariantNum, onVariantPoolChanged, shouldLoadSharedVariant]);
+  }, [activeStep, activeVariantNum, currentVariantKey, onVariantPoolChanged, shouldLoadSharedVariant]);
 
   // Reset per-sheet UI when step or variant changes
   useEffect(() => {
@@ -337,6 +347,7 @@ export function StudentDashboard({
   };
 
   const handleConfirmGrade = () => {
+    if (isVariantBusy) return;
     const prevLevel = stepIndex + 1;
     const prevTitle = activeStep.frontmatter.title;
     const prevRankInfo = computeStudentRank(progress);
@@ -862,7 +873,7 @@ export function StudentDashboard({
               </p>
             </div>
 
-            {variantLoading ? (
+            {isVariantBusy ? (
               <div className="my-4 flex flex-col items-center justify-center rounded-2xl border border-teal-200/80 bg-gradient-to-br from-teal-50/70 via-white to-amber-50/60 px-6 py-10 text-center shadow-xs">
                 <Loader2 className="h-7 w-7 animate-spin text-teal-700" />
                 {variantLoadPhase === 'generating_first' ? (
@@ -878,7 +889,7 @@ export function StudentDashboard({
                       そのため現在、AIがこのステップ専用の補充問題（
                       {isPrimeStep ? `AI類題 ${primeAiCount}問` : `全 ${questionCount}問`}
                       ）を新しく生成しています。初回のみ{' '}
-                      <strong className="text-teal-800">10〜20秒ほど</strong>
+                      <strong className="text-teal-800">30秒ほど</strong>
                       読み込みに時間がかかりますので、このまま少しお待ちください。
                     </p>
                   </div>
@@ -896,7 +907,7 @@ export function StudentDashboard({
                         ? `PRIME原題（${primeOrigCount}問）はそのまま残し、補充の新しいAI類題（${primeAiCount}問）を生成しているため、`
                         : `前回と重複しない新しい類題セット（全 ${questionCount}問）をAIが生成しているため、`}
                       読み込みが長くなることがあります（
-                      <strong className="text-teal-800">10〜20秒ほど</strong>
+                      <strong className="text-teal-800">30秒ほど</strong>
                       ）。画面を閉じずにこのままお待ちください。
                     </p>
                   </div>
@@ -945,60 +956,67 @@ export function StudentDashboard({
             )}
           </section>
 
-          {/* Collapsible 2-Column Answers Grid */}
-          <section className="mt-7 border-t border-slate-100 pt-6">
-            <button
-              type="button"
-              onClick={() => setShowAnswers((prev) => !prev)}
-              className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-xs font-bold text-slate-700 transition hover:bg-slate-100"
-            >
-              {showAnswers ? (
-                <EyeOff className="h-3.5 w-3.5 text-slate-500" />
-              ) : (
-                <Eye className="h-3.5 w-3.5 text-teal-700" />
-              )}
-              <span>
-                {showAnswers ? '解答を隠す' : '解き終わったらここを押して答え合わせ'}
-              </span>
-            </button>
+          {/* Collapsible 2-Column Answers Grid (hidden while problems are loading/generating) */}
+          {!isVariantBusy && (
+            <section className="mt-7 border-t border-slate-100 pt-6">
+              <button
+                type="button"
+                onClick={() => setShowAnswers((prev) => !prev)}
+                className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-xs font-bold text-slate-700 transition hover:bg-slate-100"
+              >
+                {showAnswers ? (
+                  <EyeOff className="h-3.5 w-3.5 text-slate-500" />
+                ) : (
+                  <Eye className="h-3.5 w-3.5 text-teal-700" />
+                )}
+                <span>
+                  {showAnswers ? '解答を隠す' : '解き終わったらここを押して答え合わせ'}
+                </span>
+              </button>
 
-            {showAnswers && (
-              <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4 sm:p-5">
-                <div className="mb-3 text-xs font-bold text-slate-600">
-                  解答（自己採点用）
-                </div>
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  {worksheet.problems.map((prob, idx) => {
-                    const parsed = splitProblemTag(prob.prompt);
-                    return (
-                      <div
-                        key={`ans-${idx}`}
-                        className="flex items-start gap-2.5 rounded-lg bg-white px-3 py-2 text-sm text-slate-800 shadow-[0_1px_2px_rgba(0,0,0,0.03)]"
-                      >
-                        <span className="mt-0.5 shrink-0 font-mono text-xs font-bold text-teal-700">
-                          ({idx + 1})
-                        </span>
-                        <div className="min-w-0 flex-1 overflow-x-auto">
-                          {parsed.tag && (
-                            <div className="mb-0.5 text-[10px] font-bold text-slate-500">
-                              {parsed.tag}
+              {showAnswers && (
+                <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4 sm:p-5">
+                  <div className="mb-3 text-xs font-bold text-slate-600">
+                    解答（自己採点用）
+                  </div>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {worksheet.problems.map((prob, idx) => {
+                      const parsed = splitProblemTag(prob.prompt);
+                      return (
+                        <div
+                          key={`ans-${idx}`}
+                          className="flex items-start gap-2.5 rounded-lg bg-white px-3 py-2 text-sm text-slate-800 shadow-[0_1px_2px_rgba(0,0,0,0.03)]"
+                        >
+                          <span className="mt-0.5 shrink-0 font-mono text-xs font-bold text-teal-700">
+                            ({idx + 1})
+                          </span>
+                          <div className="min-w-0 flex-1 overflow-x-auto">
+                            {parsed.tag && (
+                              <div className="mb-0.5 text-[10px] font-bold text-slate-500">
+                                {parsed.tag}
+                              </div>
+                            )}
+                            <div className="math-inline">
+                              <MarkdownMath content={prob.answer} />
                             </div>
-                          )}
-                          <div className="math-inline">
-                            <MarkdownMath content={prob.answer} />
                           </div>
                         </div>
-                      </div>
-                    );
-                  })}
+                      );
+                    })}
+                  </div>
                 </div>
-              </div>
-            )}
-          </section>
+              )}
+            </section>
+          )}
 
           {/* Bottom Self-Grading Area */}
           <section className="mt-8 border-t border-slate-200 pt-6">
-            {progress.selfStudyEnabled ? (
+            {isVariantBusy ? (
+              <div className="flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3.5 text-xs font-semibold text-slate-500">
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-teal-700" />
+                <span>問題の生成が完了すると、答え合わせ・自己採点ができるようになります。</span>
+              </div>
+            ) : progress.selfStudyEnabled ? (
               <div className="rounded-xl border border-teal-200/80 bg-teal-50/40 p-5">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
                   <span className="text-xs font-bold text-teal-950">
@@ -1137,7 +1155,7 @@ export function StudentDashboard({
       )}
 
       {/* Confirmation Modal Before Submitting Grade */}
-      {confirmOpen && (
+      {confirmOpen && !isVariantBusy && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 px-4 backdrop-blur-[1px]"
           role="dialog"
