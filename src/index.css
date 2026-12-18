@@ -163,3 +163,160 @@
   overflow-y: hidden;
   padding: 0.65rem 0;
 }
+
+/* ==================== MathStep Dopamine Rank & Celebration Effects ==================== */
+@keyframes ms-shimmer-slide {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(220%);
+  }
+}
+
+@keyframes ms-spin-slow {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes ms-spin-rev {
+  from {
+    transform: rotate(360deg);
+  }
+  to {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes ms-float-y {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes ms-aura-pulse {
+  0%, 100% {
+    opacity: 0.65;
+    transform: scale(0.97);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+}
+
+@keyframes ms-twinkle {
+  0%, 100% {
+    opacity: 0.25;
+    transform: scale(0.75);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.25);
+  }
+}
+
+@keyframes ms-confetti-fall {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, -16px, 0) rotate(0deg) scale(1);
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--ms-drift, 40px), 100vh, 0) rotate(720deg) scale(0.85);
+  }
+}
+
+@keyframes ms-pop-burst {
+  0% {
+    opacity: 0;
+    transform: scale(0.72) translateY(10px);
+  }
+  20% {
+    opacity: 1;
+    transform: scale(1.06) translateY(-2px);
+  }
+  35% {
+    transform: scale(1) translateY(0);
+  }
+  85% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.95) translateY(-10px);
+  }
+}
+
+.ms-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(255, 255, 255, 0.55),
+    transparent
+  );
+  animation: ms-shimmer-slide 2.4s ease-in-out infinite;
+  pointer-events: none;
+}
+
+.ms-spin-slow {
+  animation: ms-spin-slow 18s linear infinite;
+  transform-origin: center;
+}
+
+.ms-spin-rev {
+  animation: ms-spin-rev 24s linear infinite;
+  transform-origin: center;
+}
+
+.ms-float {
+  animation: ms-float-y 3.2s ease-in-out infinite;
+}
+
+.ms-aura {
+  animation: ms-aura-pulse 2.6s ease-in-out infinite;
+}
+
+.ms-twinkle {
+  animation: ms-twinkle 2.1s ease-in-out infinite;
+}
+
+.ms-confetti-piece {
+  position: fixed;
+  top: -12px;
+  z-index: 60;
+  pointer-events: none;
+  animation: ms-confetti-fall var(--ms-dur, 2.2s) cubic-bezier(0.2, 0.7, 0.3, 1) forwards;
+}
+
+.ms-pop-toast {
+  animation: ms-pop-burst 2.6s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ms-shimmer::after,
+  .ms-spin-slow,
+  .ms-spin-rev,
+  .ms-float,
+  .ms-aura,
+  .ms-twinkle,
+  .ms-confetti-piece,
+  .ms-pop-toast {
+    animation: none !important;
+  }
+}

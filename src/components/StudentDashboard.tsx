@@ -11,6 +11,7 @@ import {
   Minus,
   PenLine,
   Plus,
+  Sparkles,
 } from 'lucide-react';
 import {
   ALL_MICRO_STEPS,
@@ -32,7 +33,7 @@ import type {
 import { AiTutorPanel } from './AiTutorPanel';
 import { MarkdownMath } from './MarkdownMath';
 import { RemediationDiagnosisModal } from './RemediationDiagnosisModal';
-import { StudentAvatarCard } from './StudentAvatarCard';
+import { computeStudentRank, StudentAvatarCard } from './StudentAvatarCard';
 
 interface StudentDashboardProps {
   user: UserAccount;
@@ -235,6 +236,12 @@ export function StudentDashboard({
   const [showNoteForm, setShowNoteForm] = useState(false);
   const [noteInput, setNoteInput] = useState('');
   const [toast, setToast] = useState<string | null>(null);
+  const [celebration, setCelebration] = useState<{
+    id: number;
+    kind: 'pass' | 'rankup' | 'challenge';
+    headline: string;
+    subline: string;
+  } | null>(null);
 
   // Load or generate shared variant set (PRIME steps load AI supplements from v0; other steps on v1+)
   useEffect(() => {
@@ -304,13 +311,32 @@ export function StudentDashboard({
   const handleConfirmGrade = () => {
     const prevLevel = stepIndex + 1;
     const prevTitle = activeStep.frontmatter.title;
+    const prevRank = computeStudentRank(progress).charRank;
     const accuracy = Math.round((correctCount / questionCount) * 100);
     const variantId = activeVariantNum > 0 ? `${activeStepId}-v${activeVariantNum}` : undefined;
 
     const result = onSelfGradeSubmit(activeStepId, correctCount, questionCount, variantId);
     setConfirmOpen(false);
 
+    // 予測ランクアップ判定（合格+100, 提出+40, 問題数*2 で概算）
+    const estAddedXp = (result.passed ? 100 : 0) + 40 + questionCount * 2;
+    const estNextRank = Math.floor((computeStudentRank(progress).totalXp + estAddedXp) / 150) + 1;
+    const didRankUp = estNextRank > prevRank;
+
     if (result.passed) {
+      const celebId = Date.now();
+      setCelebration({
+        id: celebId,
+        kind: didRankUp ? 'rankup' : 'pass',
+        headline: didRankUp ? `RANK UP!! → Rank ${estNextRank}` : 'STEP CLEAR!!',
+        subline: didRankUp
+          ? `ステップ ${prevLevel} 合格（${accuracy}%）＆ ランクアップ達成！`
+          : `正答率 ${accuracy}% で見事突破！次のステップへ！`,
+      });
+      setTimeout(() => {
+        setCelebration((cur) => (cur?.id === celebId ? null : cur));
+      }, 2800);
+
       setTransitionBanner({
         kind: 'pass',
         message: result.nextStepId
@@ -318,6 +344,19 @@ export function StudentDashboard({
           : `全ステップを完了しました（正答率 ${accuracy}%）！`,
       });
     } else {
+      const celebId = Date.now();
+      setCelebration({
+        id: celebId,
+        kind: didRankUp ? 'rankup' : 'challenge',
+        headline: didRankUp ? `RANK UP!! → Rank ${estNextRank}` : 'NICE CHALLENGE!!',
+        subline: didRankUp
+          ? 'ねばり強い挑戦でランクアップ！類題で突破しよう！'
+          : `${questionCount}問やりきった！新しい類題でリベンジ！`,
+      });
+      setTimeout(() => {
+        setCelebration((cur) => (cur?.id === celebId ? null : cur));
+      }, 2400);
+
       const nextFailCount = consecutiveFailsOnStep + 1;
       setLastFailedAccuracy(accuracy);
       setTransitionBanner({
@@ -351,6 +390,59 @@ export function StudentDashboard({
 
   return (
     <div className="mx-auto max-w-4xl px-4 pt-6 pb-24 sm:px-6">
+      {/* Zero-Blocking Celebration Confetti & Pop Burst Overlay */}
+      {celebration && (
+        <div
+          key={celebration.id}
+          className="pointer-events-none fixed inset-0 z-50 overflow-hidden"
+          aria-live="polite"
+        >
+          {(celebration.kind === 'pass' || celebration.kind === 'rankup') &&
+            Array.from({ length: 32 }, (_, i) => {
+              const colors = ['#F59E0B', '#10B981', '#06B6D4', '#EC4899', '#8B5CF6', '#FACC15'];
+              const left = `${(i * 3.1 + (i % 5) * 2) % 98}%`;
+              const delay = `${(i % 8) * 0.08}s`;
+              const dur = `${1.7 + (i % 5) * 0.22}s`;
+              const drift = `${(i % 2 === 0 ? 1 : -1) * (24 + (i % 6) * 14)}px`;
+              return (
+                <span
+                  key={i}
+                  className="ms-confetti-piece rounded-xs"
+                  style={
+                    {
+                      left,
+                      width: i % 3 === 0 ? '10px' : '7px',
+                      height: i % 2 === 0 ? '14px' : '8px',
+                      backgroundColor: colors[i % colors.length],
+                      animationDelay: delay,
+                      '--ms-dur': dur,
+                      '--ms-drift': drift,
+                    } as React.CSSProperties
+                  }
+                />
+              );
+            })}
+
+          <div className="flex justify-center pt-16">
+            <div
+              className={`ms-pop-toast inline-flex items-center gap-3 rounded-2xl border-2 px-6 py-3.5 shadow-2xl ${
+                celebration.kind === 'rankup'
+                  ? 'border-amber-300 bg-gradient-to-r from-amber-500 via-orange-500 to-fuchsia-600 text-white'
+                  : celebration.kind === 'pass'
+                    ? 'border-emerald-300 bg-gradient-to-r from-teal-600 via-emerald-500 to-cyan-500 text-white'
+                    : 'border-sky-300 bg-gradient-to-r from-slate-900 via-indigo-900 to-sky-900 text-white'
+              }`}
+            >
+              <Sparkles className="h-6 w-6 shrink-0 text-yellow-200" />
+              <div>
+                <div className="text-lg font-black tracking-wider">{celebration.headline}</div>
+                <div className="text-xs font-bold opacity-95">{celebration.subline}</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Student Growth Avatar & Effort Rank Card */}
       <StudentAvatarCard studentName={user.name} progress={progress} />
 
