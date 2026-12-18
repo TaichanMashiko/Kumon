@@ -7,7 +7,9 @@ import {
   ChevronRight,
   CornerUpLeft,
   Download,
+  ExternalLink,
   FlaskConical,
+  Loader2,
   MessageSquare,
   Minus,
   PanelLeft,
@@ -18,9 +20,11 @@ import {
   Pin,
   PinOff,
   Plus,
+  Rocket,
   Search,
   Settings,
   SlidersHorizontal,
+  Sparkles,
   Target,
   Trash2,
   UserCheck,
@@ -54,8 +58,10 @@ import {
   getTestScopeStepIdSet,
   summarizeStepRange,
 } from '../lib/testScopeUtils';
+import { auth } from '../lib/firebase';
 import {
   subscribeAppFeedbacks,
+  updateAppFeedbackImplementRequest,
   updateAppFeedbackStatus,
   type AppFeedbackRecord,
 } from '../lib/firestoreSync';
@@ -110,6 +116,9 @@ interface AutoFixLogEntry {
   stepId?: string;
   stepTitle?: string;
   reportExcerpt?: string;
+  teacherComment?: string;
+  triggeredBy?: string;
+  model?: string;
   rootCause?: string;
   summary: string;
   filesChanged?: string[];
@@ -159,6 +168,9 @@ export function TeacherDashboard({
   const [editingProfile, setEditingProfile] = useState(false);
   const [editingGoal, setEditingGoal] = useState(false);
   const [testScopeTargetIds, setTestScopeTargetIds] = useState<string[] | null>(null);
+  const [implementPanelId, setImplementPanelId] = useState<string | null>(null);
+  const [implementComments, setImplementComments] = useState<Record<string, string>>({});
+  const [implementLoadingId, setImplementLoadingId] = useState<string | null>(null);
   // 初回ログイン生徒の権限確認ポップアップ（未確認生徒がいれば自動で開く、保留時は再表示バッジを出して待機）
   const [firstLoginModalDismissed, setFirstLoginModalDismissed] = useState(false);
 
@@ -506,6 +518,61 @@ export function TeacherDashboard({
     a.download = `student-feedback-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
+  };
+
+  const handleTriggerImplement = async (fb: AppFeedbackRecord) => {
+    if (implementLoadingId) return;
+    const teacherComment = (implementComments[fb.id] || '').trim();
+    setImplementLoadingId(fb.id);
+    try {
+      const idToken = (await auth?.currentUser?.getIdToken().catch(() => '')) || '';
+      const res = await fetch('/api/trigger-implement', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          feedbackId: fb.id,
+          category: fb.category,
+          message: fb.message,
+          stepId: fb.stepId,
+          stepTitle: fb.stepTitle,
+          visualSummary: fb.aiTriage?.visualSummary || '',
+          teacherComment,
+          teacherName: teacher.name,
+          idToken,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.ok) {
+        showToast(data?.error || `自動実装の起動に失敗しました (${res.status})`);
+        return;
+      }
+
+      await updateAppFeedbackImplementRequest(fb, {
+        requestedAt: new Date().toISOString(),
+        requestedBy: teacher.name,
+        ...(teacherComment ? { teacherComment } : {}),
+        ...(data.issueNumber ? { issueNumber: String(data.issueNumber) } : {}),
+        ...(data.issueUrl ? { issueUrl: String(data.issueUrl) } : {}),
+      });
+
+      setImplementPanelId(null);
+      setImplementComments((prev) => {
+        const next = { ...prev };
+        delete next[fb.id];
+        return next;
+      });
+      showToast(
+        data.issueNumber
+          ? `AI自動実装を開始しました（Issue #${data.issueNumber}・完了後に自動デプロイされます）`
+          : 'AI自動実装ワークフローを開始しました（完了後に自動デプロイされます）'
+      );
+    } catch (err) {
+      showToast(
+        `通信エラー: ${err instanceof Error ? err.message : '実装リクエストの送信に失敗しました'}`
+      );
+    } finally {
+      setImplementLoadingId(null);
+    }
   };
 
   const handleExportLogs = () => {
@@ -1942,7 +2009,15 @@ export function TeacherDashboard({
                     生徒からのご意見・要望一覧（{feedbackItems.length}件）
                   </h1>
                   <p className="mt-0.5 text-xs text-neutral-500">
-                    未対応 {openFeedbackCount}件 ・ Firestore に送信されたすべての要望をリアルタイム表示しています
+                    未対応 {openFeedbackCount}件 ・ 気になる要望は「これを実装する」から先生の追加指示付きでAI自動実装・本番デプロイできます
+                  </p>
+                  <p className="mt-1 inline-flex items-center gap-1.5 rounded-lg bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-900">
+                    <Sparkles className="h-3.5 w-3.5 text-indigo-600" />
+                    <span>
+                      自動実装エンジン使用モデル：
+                      <strong className="font-mono">gemini-3.5-flash</strong>
+                      （混雑時は gemini-3.7-flash / 3.5-flash-lite / 3.8-flash 等へ自動フォールバック）
+                    </span>
                   </p>
                 </div>
                 <button
@@ -1963,6 +2038,9 @@ export function TeacherDashboard({
                 <div className="space-y-3">
                   {feedbackItems.map((fb) => {
                     const isResolved = fb.status === 'resolved';
+                    const isPanelOpen = implementPanelId === fb.id;
+                    const isSubmitting = implementLoadingId === fb.id;
+                    const draftComment = implementComments[fb.id] ?? '';
                     const senderLabel =
                       studentNameById.get(fb.userId) ||
                       (fb.userRole === 'teacher' ? '教員' : `生徒 (${fb.userId.slice(0, 6)})`);
@@ -2002,15 +2080,35 @@ export function TeacherDashboard({
                                 AI判定: {fb.aiTriage.decision} ({fb.aiTriage.priority})
                               </span>
                             )}
+                            {fb.implementRequest && (
+                              <span className="inline-flex items-center gap-1 rounded-md bg-indigo-600 px-2 py-0.5 text-[10px] font-black text-white">
+                                <Rocket className="h-3 w-3" />
+                                実装リクエスト済
+                              </span>
+                            )}
                             <span className="font-semibold text-neutral-700">{senderLabel}</span>
                             {fb.stepTitle && (
                               <span className="text-neutral-400">・{fb.stepTitle}</span>
                             )}
                           </div>
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-1.5">
                             <span className="font-mono text-[11px] text-neutral-400">
                               {dateText}
                             </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setImplementPanelId((prev) => (prev === fb.id ? null : fb.id))
+                              }
+                              className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+                                isPanelOpen
+                                  ? 'bg-indigo-700 text-white'
+                                  : 'border border-indigo-300 bg-indigo-50 text-indigo-800 hover:bg-indigo-600 hover:text-white'
+                              }`}
+                            >
+                              <Rocket className="h-3 w-3" />
+                              <span>{fb.implementRequest ? '追加指示で再実装' : 'これを実装する'}</span>
+                            </button>
                             <button
                               type="button"
                               onClick={async () => {
@@ -2068,6 +2166,95 @@ export function TeacherDashboard({
                             AIトリアージ理由: {fb.aiTriage.reason}
                           </p>
                         )}
+
+                        {/* 送信済みの実装リクエスト履歴 */}
+                        {fb.implementRequest && (
+                          <div className="mt-2.5 rounded-xl border border-indigo-200 bg-indigo-50/70 px-3.5 py-2.5 text-[11px] text-indigo-950">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="inline-flex items-center gap-1 font-black">
+                                <Rocket className="h-3.5 w-3.5 text-indigo-600" />
+                                AI自動実装リクエスト済（{fb.implementRequest.requestedBy}・
+                                {new Date(fb.implementRequest.requestedAt).toLocaleString('ja-JP')}）
+                              </span>
+                              {fb.implementRequest.issueUrl && (
+                                <a
+                                  href={fb.implementRequest.issueUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 font-mono font-bold text-indigo-700 hover:underline"
+                                >
+                                  <span>Issue #{fb.implementRequest.issueNumber || '詳細'}</span>
+                                  <ExternalLink className="h-3 w-3" />
+                                </a>
+                              )}
+                            </div>
+                            {fb.implementRequest.teacherComment && (
+                              <p className="mt-1 whitespace-pre-wrap text-indigo-900">
+                                <strong>先生の追加指示：</strong>
+                                {fb.implementRequest.teacherComment}
+                              </p>
+                            )}
+                          </div>
+                        )}
+
+                        {/* 先生の追加コメント＆「これを実装する」実行パネル */}
+                        {isPanelOpen && (
+                          <div className="mt-3 space-y-2.5 rounded-xl border-2 border-indigo-200 bg-indigo-50/60 p-3.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <label className="text-xs font-black text-indigo-950">
+                                先生からの追加要望・実装指示（任意）
+                              </label>
+                              <span className="font-mono text-[10px] font-bold text-indigo-700">
+                                実行モデル: gemini-3.5-flash 系
+                              </span>
+                            </div>
+                            <textarea
+                              rows={3}
+                              maxLength={2000}
+                              value={draftComment}
+                              onChange={(e) =>
+                                setImplementComments((prev) => ({
+                                  ...prev,
+                                  [fb.id]: e.target.value,
+                                }))
+                              }
+                              placeholder="例：生徒の要望に加えて、匿名ランキングはクラス内のみ表示にして、ON/OFFできる設定にしてください。"
+                              className="w-full rounded-xl border border-indigo-200 bg-white px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-indigo-600 focus:outline-none"
+                            />
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="text-[11px] text-indigo-900/80">
+                                送信すると GitHub Actions が起動し、全880ステップ監査＆ビルド通過後に自動で本番反映されます
+                              </span>
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  disabled={isSubmitting}
+                                  onClick={() => setImplementPanelId(null)}
+                                  className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-bold text-slate-600 hover:bg-slate-100 disabled:opacity-40"
+                                >
+                                  キャンセル
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isSubmitting}
+                                  onClick={() => void handleTriggerImplement(fb)}
+                                  className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-1.5 text-[11px] font-black text-white shadow-xs transition hover:bg-indigo-700 disabled:opacity-50"
+                                >
+                                  {isSubmitting ? (
+                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                  ) : (
+                                    <Rocket className="h-3.5 w-3.5" />
+                                  )}
+                                  <span>
+                                    {isSubmitting
+                                      ? 'AI自動実装を起動中...'
+                                      : 'この内容でAI自動実装を実行する'}
+                                  </span>
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        )}
                       </div>
                     );
                   })}
@@ -2079,7 +2266,7 @@ export function TeacherDashboard({
                   自動修正・自動デプロイ変更履歴（{autoFixLogs.length}件）
                 </h2>
                 <p className="mt-0.5 text-xs text-neutral-500">
-                  生徒報告をもとにAIが自動修正し、全{ALL_MICRO_STEPS.length}ステップ監査＆ビルド検証を通過して本番反映された変更点です。
+                  生徒報告や先生の実装指示をもとにAIが自動実装し、全{ALL_MICRO_STEPS.length}ステップ監査＆ビルド検証を通過して本番反映された変更点です。
                 </p>
 
                 {autoFixLogs.length === 0 ? (
@@ -2098,6 +2285,11 @@ export function TeacherDashboard({
                             <span className="rounded bg-emerald-700 px-1.5 py-0.5 text-[10px] font-bold text-white">
                               自動デプロイ済
                             </span>
+                            {log.model && (
+                              <span className="rounded bg-indigo-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-indigo-800">
+                                {log.model}
+                              </span>
+                            )}
                             {log.stepTitle && (
                               <span className="font-semibold text-neutral-700">
                                 {log.stepTitle}
@@ -2117,6 +2309,11 @@ export function TeacherDashboard({
                         {log.reportExcerpt && (
                           <p className="mt-1 text-[11px] text-neutral-600">
                             きっかけの報告: {log.reportExcerpt}
+                          </p>
+                        )}
+                        {log.teacherComment && (
+                          <p className="mt-1 text-[11px] text-indigo-800">
+                            先生の追加指示: {log.teacherComment}
                           </p>
                         )}
                         {log.filesChanged && log.filesChanged.length > 0 && (

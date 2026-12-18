@@ -35,6 +35,14 @@ export interface FeedbackAITriage {
   };
 }
 
+export interface FeedbackImplementRequest {
+  requestedAt: string;
+  requestedBy: string;
+  teacherComment?: string;
+  issueNumber?: string;
+  issueUrl?: string;
+}
+
 export interface AppFeedbackRecord {
   id: string;
   userId: string;
@@ -47,6 +55,7 @@ export interface AppFeedbackRecord {
   status: 'open' | 'resolved';
   screenshotDataUrl?: string;
   aiTriage?: FeedbackAITriage;
+  implementRequest?: FeedbackImplementRequest;
 }
 
 export async function saveAppFeedbackToFirestore(
@@ -111,6 +120,32 @@ export async function updateAppFeedbackStatus(
     );
   } catch (err) {
     console.error('[Firestore] フィードバック状態の更新に失敗しました:', err);
+  }
+}
+
+export async function updateAppFeedbackImplementRequest(
+  feedback: AppFeedbackRecord,
+  implementRequest: FeedbackImplementRequest
+): Promise<void> {
+  try {
+    const localKey = 'mathstep_app_feedback_v1';
+    const existing = JSON.parse(localStorage.getItem(localKey) || '[]') as AppFeedbackRecord[];
+    const next = existing.map((item) =>
+      item.id === feedback.id ? { ...item, implementRequest } : item
+    );
+    localStorage.setItem(localKey, JSON.stringify(next));
+  } catch {
+    // Ignore local storage errors
+  }
+
+  if (!isFirebaseConfigured || !db) return;
+  try {
+    await setDoc(
+      doc(db, COL_APP_FEEDBACK, feedback.id),
+      stripUndefined({ ...feedback, implementRequest })
+    );
+  } catch (err) {
+    console.error('[Firestore] 実装リクエスト情報の保存に失敗しました:', err);
   }
 }
 

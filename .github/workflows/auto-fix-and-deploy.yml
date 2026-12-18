@@ -22,6 +22,10 @@ on:
       message:
         description: '不具合・改善報告の内容'
         required: true
+      teacher_comment:
+        description: '先生からの追加要望・実装指示（任意）'
+        required: false
+        default: ''
 
 permissions:
   contents: write
@@ -65,6 +69,8 @@ jobs:
             let stepTitle = '';
             let message = '';
             let visualSummary = '';
+            let teacherComment = '';
+            let triggeredBy = 'student-auto';
             let issueNumber = '';
 
             if (context.eventName === 'repository_dispatch') {
@@ -74,6 +80,8 @@ jobs:
               stepTitle = p.stepTitle || '';
               message = p.message || '';
               visualSummary = p.visualSummary || '';
+              teacherComment = p.teacherComment || '';
+              triggeredBy = p.triggeredBy || 'student-auto';
               issueNumber = p.issueNumber ? String(p.issueNumber) : '';
             } else if (context.eventName === 'issues') {
               const issue = context.payload.issue || {};
@@ -87,6 +95,8 @@ jobs:
               stepId = inp.step_id || '';
               stepTitle = inp.step_title || '';
               message = inp.message || '';
+              teacherComment = inp.teacher_comment || '';
+              triggeredBy = 'manual';
             }
 
             core.exportVariable('REPORT_CATEGORY', category);
@@ -94,9 +104,11 @@ jobs:
             core.exportVariable('REPORT_STEP_TITLE', stepTitle);
             core.exportVariable('REPORT_MESSAGE', message);
             core.exportVariable('REPORT_VISUAL_SUMMARY', visualSummary);
+            core.exportVariable('REPORT_TEACHER_COMMENT', teacherComment);
+            core.exportVariable('REPORT_TRIGGERED_BY', triggeredBy);
             core.exportVariable('REPORT_ISSUE_NUMBER', issueNumber);
 
-      - name: Run AI Auto-Fix + 704-Step QA Gate + Build Verification
+      - name: Run AI Auto-Fix + 880-Step QA Gate + Build Verification
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: node scripts/auto-fix-from-report.mjs
@@ -156,7 +168,7 @@ jobs:
                   '',
                   `- **原因**: ${res.rootCause || ''}`,
                   `- **変更内容**: ${res.summary || ''}`,
-                  `- **検証結果**: 全704ステップ品質監査（0エラー）＆本番ビルド通過（試行 ${res.attempt || 1} 回目 / モデル: \`${res.model || 'gemini'}\`）`,
+                  `- **検証結果**: 全880ステップ品質監査（0エラー）＆本番ビルド通過（試行 ${res.attempt || 1} 回目 / モデル: \`${res.model || 'gemini'}\`）`,
                   `- **デプロイコミット**: [\`${sha}\`](${commitUrl})（mainへ自動反映済み → Vercelが自動デプロイします）`,
                   '',
                   '#### 変更ファイル',

@@ -25,10 +25,16 @@ const CHANGELOG_JSON = path.join(ROOT_DIR, 'public', 'auto-fix-changelog.json');
 const RESULT_PATH = path.join(ROOT_DIR, '.auto-fix-result.json');
 
 const ALLOWED_PATH_PREFIXES = [
+  'src/App.tsx',
   'src/components/',
   'src/curriculum/',
   'src/index.css',
+  'src/types/curriculum.ts',
   'src/lib/store.ts',
+  'src/lib/goalCalculator.ts',
+  'src/lib/testScopeUtils.ts',
+  'src/lib/primeSearch.ts',
+  'src/lib/rankSystem.ts',
   'api/ask-gemini.js',
   'api/diagnose-remediation.js',
 ];
@@ -39,7 +45,7 @@ const BLOCKED_PATH_PATTERNS = [
   /^scripts\//,
   /^package(-lock)?\.json$/,
   /^src\/lib\/(firebase|auth|firestoreSync)\.ts$/,
-  /^api\/(_gemini|triage-feedback)\.js$/,
+  /^api\/(_gemini|triage-feedback|trigger-implement)\.js$/,
 ];
 
 function isAllowedEditPath(relPath) {
@@ -67,6 +73,8 @@ function parseArgs() {
     stepTitle: getFlag('step-title') || process.env.REPORT_STEP_TITLE || '',
     message: getFlag('message') || process.env.REPORT_MESSAGE || '',
     visualSummary: getFlag('visual-summary') || process.env.REPORT_VISUAL_SUMMARY || '',
+    teacherComment: getFlag('teacher-comment') || process.env.REPORT_TEACHER_COMMENT || '',
+    triggeredBy: getFlag('triggered-by') || process.env.REPORT_TRIGGERED_BY || 'student-auto',
     issueNumber: getFlag('issue-number') || process.env.REPORT_ISSUE_NUMBER || '',
     dryRun: args.includes('--dry-run') || process.env.DRY_RUN === '1',
   };
@@ -113,7 +121,7 @@ function extractMatchingBlocks(source, keywords, maxChars = 18000) {
 }
 
 async function collectRelevantContext(report) {
-  const combined = `${report.category} ${report.stepId} ${report.stepTitle} ${report.message} ${report.visualSummary}`;
+  const combined = `${report.category} ${report.stepId} ${report.stepTitle} ${report.message} ${report.visualSummary} ${report.teacherComment}`;
   const files = new Map();
 
   const addFull = async (relPath, maxChars = 26000) => {
@@ -299,7 +307,7 @@ async function applyEdits(edits) {
   return touched;
 }
 
-async function recordChangelog(report, fixInfo, touchedFiles) {
+async function recordChangelog(report, fixInfo, touchedFiles, usedModel) {
   const nowIso = new Date().toISOString();
   const dateJp = new Date().toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' });
 
@@ -321,6 +329,9 @@ async function recordChangelog(report, fixInfo, touchedFiles) {
     stepId: report.stepId,
     stepTitle: report.stepTitle,
     reportExcerpt: report.message.trim().slice(0, 140),
+    teacherComment: report.teacherComment ? report.teacherComment.trim().slice(0, 300) : '',
+    triggeredBy: report.triggeredBy || 'student-auto',
+    model: usedModel || 'gemini',
     rootCause: fixInfo.rootCause || '',
     summary: fixInfo.summary || '',
     filesChanged: touchedFiles,
@@ -337,18 +348,22 @@ async function recordChangelog(report, fixInfo, touchedFiles) {
   try {
     existingMd = await fs.readFile(CHANGELOG_MD, 'utf8');
   } catch {
-    existingMd = '# 自動不具合修正・デプロイ履歴\n\n生徒からの報告をもとにAIが自動修正し、全704ステップ監査＆ビルド検証を通過して本番デプロイされた変更点の一覧です。\n';
+    existingMd = '# 自動不具合修正・デプロイ履歴\n\n生徒からの報告や教員の実装指示をもとにAIが自動実装・修正し、全880ステップ監査＆ビルド検証を通過して本番デプロイされた変更点の一覧です。\n';
   }
 
   const block = [
     '',
     `## ${dateJp}${report.issueNumber ? ` (Issue #${report.issueNumber})` : ''}`,
     `- **生徒報告**: ${report.message.trim().replace(/\n/g, ' ')}`,
+    report.teacherComment
+      ? `- **先生の追加指示**: ${report.teacherComment.trim().replace(/\n/g, ' ')}`
+      : null,
     report.stepId ? `- **対象ステップ**: \`${report.stepId}\` ${report.stepTitle}` : null,
-    `- **原因**: ${fixInfo.rootCause}`,
+    `- **実行モデル**: \`${usedModel || 'gemini'}\``,
+    `- **原因・方針**: ${fixInfo.rootCause}`,
     `- **変更内容**: ${fixInfo.summary}`,
     `- **変更ファイル**: ${touchedFiles.map((f) => `\`${f}\``).join(', ')}`,
-    `- **自動検証**: \`audit:curriculum\`（全704ステップ 0エラー）＆ \`tsc -b && vite build\` パス`,
+    `- **自動検証**: \`audit:curriculum\`（全880ステップ 0エラー）＆ \`tsc -b && vite build\` パス`,
   ]
     .filter(Boolean)
     .join('\n');
@@ -358,7 +373,7 @@ async function recordChangelog(report, fixInfo, touchedFiles) {
 
 async function main() {
   const report = parseArgs();
-  if (!report.message.trim()) {
+  if (!report.message.trim() && !report.teacherComment.trim()) {
     console.log('[auto-fix] 報告内容が空のため終了します。');
     await fs.writeFile(RESULT_PATH, JSON.stringify({ fixed: false, reason: 'empty_message' }, null, 2));
     return;
@@ -391,9 +406,17 @@ async function main() {
 - カテゴリ: ${report.category}
 - 対象ステップ: ${report.stepId ? `${report.stepId} (${report.stepTitle})` : '全体'}
 - 内容:
-${report.message.trim()}${
+${report.message.trim() || '（記載なし）'}${
   report.visualSummary
     ? `\n- 添付スクリーンショットの画像解析結果（実際の画面状態）:\n${report.visualSummary.trim()}`
+    : ''
+}${
+  report.teacherComment
+    ? `\n\n【先生からの追加要望・実装指示（最優先で丁寧に反映すること）】\n${report.teacherComment.trim()}`
+    : ''
+}${
+  report.triggeredBy === 'teacher'
+    ? '\n\n※ このリクエストは教員が「これを実装する」ボタンで明示的に実装を承認した要望です。実現可能であれば積極的に実装してください。'
     : ''
 }
 
@@ -487,7 +510,7 @@ ${fileBundle}
       continue;
     }
 
-    await recordChangelog(report, parsed, touchedFiles);
+    await recordChangelog(report, parsed, touchedFiles, result.model);
     const finalResult = {
       fixed: true,
       model: result.model,
