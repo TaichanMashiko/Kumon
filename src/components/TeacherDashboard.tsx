@@ -12,6 +12,8 @@ import {
   Minus,
   PanelLeft,
   PanelLeftClose,
+  PanelRight,
+  PanelRightClose,
   Pencil,
   Pin,
   PinOff,
@@ -24,6 +26,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { computeStepPortrait, computeStudentRank } from '../lib/rankSystem';
 import { DateDataCleanupModal } from './DateDataCleanupModal';
 import { StudentAnalyticsPanel } from './StudentAnalyticsPanel';
 import { StudentProfileModal } from './StudentProfileModal';
@@ -131,9 +134,10 @@ export function TeacherDashboard({
   const [isRosterPinned, setIsRosterPinned] = useState<boolean>(false);
   const [expandedClasses, setExpandedClasses] = useState<Record<string, boolean>>({});
 
-  // On-demand rarely-used controls: Bulk Settings menu & Per-Student Grading/Step Assignment panel
-  const [showBulkMenu, setShowBulkMenu] = useState<boolean>(false);
-  const [showGradingPanel, setShowGradingPanel] = useState<boolean>(false);
+  // Collapsible right sidebar for secondary tools, settings, and grading/step controls
+  const [isToolsOpen, setIsToolsOpen] = useState<boolean>(false);
+  const [isToolsPinned, setIsToolsPinned] = useState<boolean>(false);
+  const [openToolSection, setOpenToolSection] = useState<'student' | 'grading' | 'bulk' | 'system'>('student');
   const [showDateCleanup, setShowDateCleanup] = useState<boolean>(false);
 
   useEffect(() => {
@@ -156,15 +160,15 @@ export function TeacherDashboard({
       if (e.key !== 'Escape') return;
       if (zoomedScreenshot) {
         setZoomedScreenshot(null);
-      } else if (showBulkMenu) {
-        setShowBulkMenu(false);
+      } else if (isToolsOpen && !isToolsPinned) {
+        setIsToolsOpen(false);
       } else if (isRosterOpen && !isRosterPinned) {
         setIsRosterOpen(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [zoomedScreenshot, showBulkMenu, isRosterOpen, isRosterPinned]);
+  }, [zoomedScreenshot, isToolsOpen, isToolsPinned, isRosterOpen, isRosterPinned]);
 
   const classTabs = useMemo(() => {
     const counts = new Map<string, { label: string; count: number; sortKey: string }>();
@@ -355,7 +359,7 @@ export function TeacherDashboard({
   const handleSelectStudent = (stuId: string) => {
     setSelectedStudentId(stuId);
     setMainView('student');
-    setShowGradingPanel(false);
+    setOpenToolSection('student');
     if (!isRosterPinned) {
       setIsRosterOpen(false);
     }
@@ -666,12 +670,557 @@ export function TeacherDashboard({
     </div>
   );
 
+  // Reusable Right Tools & Settings Sidebar Content
+  const renderRightToolsContent = () => {
+    const hasStudent = Boolean(selectedStudent && selectedProgress && currentSummary);
+    return (
+      <div className="flex h-full flex-col">
+        <div className="flex items-center justify-between gap-2 border-b border-neutral-200 px-4 py-3.5">
+          <div className="flex items-center gap-2">
+            <SlidersHorizontal className="h-4 w-4 text-teal-700" />
+            <h2 className="text-sm font-bold text-neutral-900">管理・設定ツール</h2>
+          </div>
+
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => {
+                const nextPin = !isToolsPinned;
+                setIsToolsPinned(nextPin);
+                if (nextPin) setIsToolsOpen(true);
+              }}
+              className={`hidden items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold transition xl:inline-flex ${
+                isToolsPinned
+                  ? 'bg-teal-100 text-teal-800'
+                  : 'text-neutral-500 hover:bg-neutral-100 hover:text-neutral-800'
+              }`}
+              title={isToolsPinned ? '右サイドバー固定を解除' : '右に固定表示する'}
+            >
+              {isToolsPinned ? <PinOff className="h-3.5 w-3.5" /> : <Pin className="h-3.5 w-3.5" />}
+              <span>{isToolsPinned ? '固定中' : '固定'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setIsToolsPinned(false);
+                setIsToolsOpen(false);
+              }}
+              className="rounded-lg p-1.5 text-neutral-500 transition hover:bg-neutral-100 hover:text-neutral-900"
+              aria-label="管理サイドバーを閉じる"
+            >
+              <PanelRightClose className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+
+        <div className="flex-1 space-y-3 overflow-y-auto p-3.5">
+          {/* 1. Selected Student Individual Mode & Profile Controls */}
+          {hasStudent && selectedStudent && selectedProgress && currentSummary && (
+            <div className="overflow-hidden rounded-xl border border-neutral-200 bg-white">
+              <button
+                type="button"
+                onClick={() =>
+                  setOpenToolSection((prev) => (prev === 'student' ? 'bulk' : 'student'))
+                }
+                className="flex w-full items-center justify-between bg-slate-50/90 px-3 py-2.5 text-left transition hover:bg-slate-100"
+              >
+                <div className="flex min-w-0 items-center gap-1.5">
+                  {openToolSection === 'student' ? (
+                    <ChevronDown className="h-4 w-4 shrink-0 text-slate-500" />
+                  ) : (
+                    <ChevronRight className="h-4 w-4 shrink-0 text-slate-500" />
+                  )}
+                  <span className="truncate text-xs font-bold text-slate-900">
+                    個別設定：{selectedStudent.name}
+                  </span>
+                </div>
+                <span className="shrink-0 rounded-full bg-teal-50 px-2 py-0.5 text-[10px] font-bold text-teal-800">
+                  {selectedStudent.classLabel}
+                </span>
+              </button>
+
+              {openToolSection === 'student' && (
+                <div className="space-y-3 border-t border-neutral-100 p-3 text-xs">
+                  <div className="flex items-center justify-between rounded-lg bg-neutral-50 px-3 py-2">
+                    <span className="font-semibold text-neutral-700">自習モード</span>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={Boolean(selectedProgress.selfStudyEnabled)}
+                      onClick={() => {
+                        const next = !selectedProgress.selfStudyEnabled;
+                        onToggleSelfStudy(selectedStudent.id, next);
+                        showToast(
+                          `${selectedStudent.name} の自習モードを${next ? '有効' : '無効'}にしました`
+                        );
+                      }}
+                      className={`relative inline-flex h-5 w-9 items-center rounded-full transition ${
+                        selectedProgress.selfStudyEnabled ? 'bg-blue-700' : 'bg-neutral-300'
+                      }`}
+                    >
+                      <span
+                        className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition ${
+                          selectedProgress.selfStudyEnabled ? 'translate-x-4.5' : 'translate-x-1'
+                        }`}
+                      />
+                    </button>
+                  </div>
+
+                  <div className="flex items-center justify-between rounded-lg bg-neutral-50 px-3 py-2">
+                    <span className="font-semibold text-neutral-700">ステップ自由選択</span>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={Boolean(selectedProgress.freeSelectEnabled)}
+                      onClick={() => {
+                        const next = !selectedProgress.freeSelectEnabled;
+                        onToggleFreeSelect(selectedStudent.id, next);
+                        showToast(
+                          `${selectedStudent.name} のステップ自由選択を${next ? '有効' : '無効'}にしました`
+                        );
+                      }}
+                      className={`relative inline-flex h-5 w-9 items-center rounded-full transition ${
+                        selectedProgress.freeSelectEnabled ? 'bg-teal-700' : 'bg-neutral-300'
+                      }`}
+                    >
+                      <span
+                        className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition ${
+                          selectedProgress.freeSelectEnabled ? 'translate-x-4.5' : 'translate-x-1'
+                        }`}
+                      />
+                    </button>
+                  </div>
+
+                  <div className="flex items-center justify-between rounded-lg bg-neutral-50 px-3 py-2">
+                    <span className="font-semibold text-neutral-700">合格基準</span>
+                    <div className="flex items-center gap-1">
+                      {[80, 90, 100].map((v) => (
+                        <button
+                          key={v}
+                          type="button"
+                          onClick={() => onUpdatePassThreshold(selectedStudent.id, v)}
+                          className={`rounded-md px-2 py-0.5 text-[11px] font-bold transition ${
+                            threshold === v
+                              ? 'bg-neutral-900 text-white'
+                              : 'bg-white text-neutral-600 ring-1 ring-neutral-200 hover:bg-neutral-100'
+                          }`}
+                        >
+                          {v}%
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setEditingProfile(true)}
+                    className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-3 py-2 font-semibold text-neutral-700 transition hover:border-teal-600 hover:text-teal-800"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                    <span>プロフィール（学年・組・番号）を編集</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* 2. Per-Student Grading, Manual Step Change & Remediation (moved out of main screen!) */}
+          {hasStudent && selectedStudent && selectedProgress && currentSummary && (
+            <div className="overflow-hidden rounded-xl border border-neutral-200 bg-white">
+              <button
+                type="button"
+                onClick={() =>
+                  setOpenToolSection((prev) => (prev === 'grading' ? 'student' : 'grading'))
+                }
+                className="flex w-full items-center justify-between bg-slate-50/90 px-3 py-2.5 text-left transition hover:bg-slate-100"
+              >
+                <div className="flex items-center gap-1.5">
+                  {openToolSection === 'grading' ? (
+                    <ChevronDown className="h-4 w-4 text-slate-500" />
+                  ) : (
+                    <ChevronRight className="h-4 w-4 text-slate-500" />
+                  )}
+                  <span className="text-xs font-bold text-slate-900">
+                    対面採点・ステップ変更・戻り学習
+                  </span>
+                </div>
+              </button>
+
+              {openToolSection === 'grading' && (
+                <div className="space-y-4 border-t border-neutral-100 p-3 text-xs">
+                  {/* Manual Step Assignment */}
+                  <div className="space-y-2">
+                    <label className="block font-bold text-neutral-700">
+                      ステップ手動変更（全 {ALL_MICRO_STEPS.length}）
+                    </label>
+                    <select
+                      value={selectedStage}
+                      onChange={(e) => handleStageChange(e.target.value as StageGroup)}
+                      className="w-full rounded-lg border border-neutral-200 bg-neutral-50 px-2.5 py-2 text-xs font-semibold text-neutral-900 focus:border-neutral-900 focus:bg-white focus:outline-none"
+                    >
+                      {STAGE_GROUPS.map((st) => (
+                        <option key={st} value={st}>
+                          {st} ({MICRO_STEPS_BY_STAGE[st].length})
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      value={assignStepId}
+                      onChange={(e) => setAssignStepId(e.target.value)}
+                      className="w-full rounded-lg border border-neutral-200 bg-neutral-50 px-2.5 py-2 text-xs font-medium text-neutral-900 focus:border-neutral-900 focus:bg-white focus:outline-none"
+                    >
+                      {stageSteps.map((step) => (
+                        <option key={step.id} value={step.id}>
+                          [{step.category}] {step.title}（{step.questionCount}問）
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={handleAssignStep}
+                      className="w-full rounded-lg border border-neutral-900 bg-white px-3 py-1.5 font-bold text-neutral-900 transition hover:bg-neutral-900 hover:text-white"
+                    >
+                      このステップへ変更する
+                    </button>
+                  </div>
+
+                  {/* In-person Notebook Grading */}
+                  <form
+                    onSubmit={handleApprove}
+                    className="space-y-2.5 border-t border-neutral-100 pt-3"
+                  >
+                    <div className="font-bold text-neutral-800">
+                      対面ノート採点（STEP {currentSummary.index + 1}）
+                    </div>
+                    <div className="flex items-center justify-between text-[11px] text-neutral-600">
+                      <span>
+                        正解数：<strong>{correctCount}</strong> / {currentQuestionCount}問
+                      </span>
+                      <span className="font-mono font-bold text-teal-800">
+                        {accuracyPercent}%
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="inline-flex items-center rounded-lg border border-neutral-200 bg-neutral-50 p-0.5">
+                        <button
+                          type="button"
+                          onClick={() => setCorrectCount((c) => Math.max(0, c - 1))}
+                          className="rounded-md p-1.5 text-neutral-700 hover:bg-white"
+                          aria-label="正解数を1減らす"
+                        >
+                          <Minus className="h-3.5 w-3.5" />
+                        </button>
+                        <input
+                          type="number"
+                          min={0}
+                          max={currentQuestionCount}
+                          value={correctCount}
+                          onChange={(e) =>
+                            setCorrectCount(
+                              Math.min(
+                                currentQuestionCount,
+                                Math.max(0, Number(e.target.value))
+                              )
+                            )
+                          }
+                          className="w-10 bg-transparent text-center text-xs font-bold text-neutral-900 focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setCorrectCount((c) =>
+                              Math.min(currentQuestionCount, c + 1)
+                            )
+                          }
+                          className="rounded-md p-1.5 text-neutral-700 hover:bg-white"
+                          aria-label="正解数を1増やす"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                      <div className="flex flex-wrap gap-1">
+                        {[
+                          { label: '満点', val: currentQuestionCount },
+                          { label: '-1', val: Math.max(0, currentQuestionCount - 1) },
+                          { label: '-2', val: Math.max(0, currentQuestionCount - 2) },
+                        ].map((preset) => (
+                          <button
+                            key={preset.label}
+                            type="button"
+                            onClick={() => setCorrectCount(preset.val)}
+                            className={`rounded-md border px-2 py-1 text-[10px] font-bold transition ${
+                              correctCount === preset.val
+                                ? 'border-neutral-900 bg-neutral-900 text-white'
+                                : 'border-neutral-200 bg-white text-neutral-600 hover:bg-neutral-50'
+                            }`}
+                          >
+                            {preset.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <button
+                      type="submit"
+                      className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-teal-700 px-3 py-2 text-xs font-bold text-white transition hover:bg-teal-800"
+                    >
+                      <Check className="h-3.5 w-3.5" />
+                      <span>
+                        {accuracyPercent >= threshold
+                          ? '合格を承認する'
+                          : '再挑戦を記録する'}
+                      </span>
+                    </button>
+                  </form>
+
+                  {/* Remediation Links */}
+                  {remediationSteps.length > 0 && (
+                    <div className="space-y-1.5 border-t border-neutral-100 pt-3">
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="font-bold text-neutral-700">戻り学習（前提単元）</span>
+                        <span className="text-[10px] text-neutral-400">
+                          {STAGE_TO_KUMON_RANK[currentSummary.stage]}
+                        </span>
+                      </div>
+                      {remediationSteps.map((rem, idx) => (
+                        <button
+                          key={rem.id}
+                          type="button"
+                          onClick={() => {
+                            onAssignStep(selectedStudent.id, rem.id, {
+                              fromTargetStepId: currentSummary.id,
+                              lastAccuracy:
+                                latestAttemptOnCurrent?.accuracyPercent ?? accuracyPercent,
+                            });
+                            showToast(
+                              `${selectedStudent.name} を戻り学習（${rem.stage}・${rem.title}）に設定しました`
+                            );
+                          }}
+                          className={`flex w-full items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-left text-[11px] transition ${
+                            idx === 0 && isCurrentlyFailing
+                              ? 'border-amber-400 bg-amber-50/70 hover:bg-amber-50'
+                              : 'border-neutral-200 bg-neutral-50/60 hover:border-amber-300'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="text-[10px] font-bold text-amber-800">
+                              {rem.stage}（S{rem.index + 1}）
+                            </div>
+                            <div className="truncate font-semibold text-neutral-800">
+                              {rem.title}
+                            </div>
+                          </div>
+                          <CornerUpLeft className="h-3.5 w-3.5 shrink-0 text-amber-800" />
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* 3. Bulk Settings for All Students */}
+          <div className="overflow-hidden rounded-xl border border-neutral-200 bg-white">
+            <button
+              type="button"
+              onClick={() =>
+                setOpenToolSection((prev) => (prev === 'bulk' ? 'system' : 'bulk'))
+              }
+              className="flex w-full items-center justify-between bg-slate-50/90 px-3 py-2.5 text-left transition hover:bg-slate-100"
+            >
+              <div className="flex items-center gap-1.5">
+                {openToolSection === 'bulk' ? (
+                  <ChevronDown className="h-4 w-4 text-slate-500" />
+                ) : (
+                  <ChevronRight className="h-4 w-4 text-slate-500" />
+                )}
+                <span className="text-xs font-bold text-slate-900">全生徒の一括設定</span>
+              </div>
+              <Settings className="h-3.5 w-3.5 text-slate-400" />
+            </button>
+
+            {openToolSection === 'bulk' && (
+              <div className="space-y-2 border-t border-neutral-100 p-3 text-xs">
+                <div className="flex items-center justify-between rounded-lg bg-neutral-50 px-3 py-2">
+                  <span className="font-semibold text-neutral-700">自習モード</span>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onBulkToggleSelfStudy(true);
+                        showToast('全員の自習モードを有効にしました');
+                      }}
+                      className="rounded-md bg-blue-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-blue-700"
+                    >
+                      ON
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onBulkToggleSelfStudy(false);
+                        showToast('全員を通常モードに戻しました');
+                      }}
+                      className="rounded-md border border-neutral-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-neutral-600 hover:bg-neutral-100"
+                    >
+                      OFF
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between rounded-lg bg-neutral-50 px-3 py-2">
+                  <span className="font-semibold text-neutral-700">ステップ自由選択</span>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onBulkToggleFreeSelect(true);
+                        showToast('全員のステップ自由選択を有効にしました');
+                      }}
+                      className="rounded-md bg-teal-700 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-teal-800"
+                    >
+                      ON
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onBulkToggleFreeSelect(false);
+                        showToast('全員のステップ自由選択を無効にしました');
+                      }}
+                      className="rounded-md border border-neutral-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-neutral-600 hover:bg-neutral-100"
+                    >
+                      OFF
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* 4. Secondary Views & Data Maintenance Tools */}
+          <div className="overflow-hidden rounded-xl border border-neutral-200 bg-white">
+            <button
+              type="button"
+              onClick={() =>
+                setOpenToolSection((prev) => (prev === 'system' ? 'bulk' : 'system'))
+              }
+              className="flex w-full items-center justify-between bg-slate-50/90 px-3 py-2.5 text-left transition hover:bg-slate-100"
+            >
+              <div className="flex items-center gap-1.5">
+                {openToolSection === 'system' ? (
+                  <ChevronDown className="h-4 w-4 text-slate-500" />
+                ) : (
+                  <ChevronRight className="h-4 w-4 text-slate-500" />
+                )}
+                <span className="text-xs font-bold text-slate-900">運用・データ管理</span>
+              </div>
+              {openFeedbackCount > 0 && (
+                <span className="rounded-full bg-amber-500 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white">
+                  {openFeedbackCount}
+                </span>
+              )}
+            </button>
+
+            {openToolSection === 'system' && (
+              <div className="space-y-2 border-t border-neutral-100 p-3 text-xs">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMainView('feedback');
+                    if (!isToolsPinned) setIsToolsOpen(false);
+                  }}
+                  className={`flex w-full items-center justify-between rounded-lg border px-3 py-2 font-semibold transition ${
+                    mainView === 'feedback'
+                      ? 'border-teal-700 bg-teal-50 text-teal-900'
+                      : 'border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-50'
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-1.5">
+                    <MessageSquare className="h-3.5 w-3.5 text-teal-700" />
+                    要望・自動修正履歴
+                  </span>
+                  <span className="font-mono text-[11px] font-bold text-neutral-500">
+                    {openFeedbackCount > 0 ? `未${openFeedbackCount}` : feedbackItems.length}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMainView('variants');
+                    if (!isToolsPinned) setIsToolsOpen(false);
+                  }}
+                  className={`flex w-full items-center justify-between rounded-lg border px-3 py-2 font-semibold transition ${
+                    mainView === 'variants'
+                      ? 'border-teal-700 bg-teal-50 text-teal-900'
+                      : 'border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-50'
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-1.5">
+                    <BookOpen className="h-3.5 w-3.5 text-teal-700" />
+                    共有類題バンク
+                  </span>
+                  <span className="font-mono text-[11px] font-bold text-neutral-500">
+                    {variantPool.length}
+                  </span>
+                </button>
+
+                {/* Compact Export Row */}
+                <div className="grid grid-cols-3 gap-1.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={handleExportLogs}
+                    className="flex flex-col items-center gap-1 rounded-lg border border-neutral-200 bg-neutral-50 px-2 py-2 text-[10px] font-semibold text-neutral-700 hover:bg-neutral-100"
+                    title="学習ログをJSON出力"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    <span>学習ログ</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleExportFeedbacks}
+                    className="flex flex-col items-center gap-1 rounded-lg border border-neutral-200 bg-neutral-50 px-2 py-2 text-[10px] font-semibold text-neutral-700 hover:bg-neutral-100"
+                    title="生徒要望をJSON出力"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    <span>要望一覧</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleExportVariants}
+                    className="flex flex-col items-center gap-1 rounded-lg border border-neutral-200 bg-neutral-50 px-2 py-2 text-[10px] font-semibold text-neutral-700 hover:bg-neutral-100"
+                    title="共有類題をJSON出力"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    <span>類題バンク</span>
+                  </button>
+                </div>
+
+                <div className="border-t border-neutral-100 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowDateCleanup(true)}
+                    className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50/70 px-3 py-2 text-xs font-bold text-rose-700 transition hover:bg-rose-100"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    <span>日付別の実験データを整理</span>
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  const leftPinnedActive = isRosterOpen && isRosterPinned;
+  const rightPinnedActive = isToolsOpen && isToolsPinned;
+
   return (
-    <div className="mx-auto max-w-7xl px-4 py-5 pb-16 sm:px-6 lg:pl-10">
-      {/* Persistent Always-Visible Left-Edge Floating Roster Handle (Never disappears on scroll!) */}
+    <div className="mx-auto max-w-[1440px] px-4 py-5 pb-16 sm:px-6 lg:px-10">
+      {/* Persistent Always-Visible Left-Edge Floating Roster Handle */}
       {!isRosterOpen && (
         <>
-          {/* Desktop & Tablet: Sleek left-edge pull-tab centered vertically */}
           <button
             type="button"
             onClick={() => setIsRosterOpen(true)}
@@ -691,24 +1240,59 @@ export function TeacherDashboard({
             </span>
           </button>
 
-          {/* Mobile: Floating bottom-left pill */}
           <button
             type="button"
             onClick={() => setIsRosterOpen(true)}
-            className="fixed bottom-5 left-4 z-30 inline-flex items-center gap-2 rounded-full bg-teal-700 px-4 py-2.5 text-xs font-bold text-white shadow-xl transition hover:bg-teal-800 sm:hidden"
+            className="fixed bottom-5 left-4 z-30 inline-flex items-center gap-1.5 rounded-full bg-teal-700 px-3.5 py-2.5 text-xs font-bold text-white shadow-xl transition hover:bg-teal-800 sm:hidden"
             aria-label="生徒名簿を開く"
           >
             <PanelLeft className="h-4 w-4" />
-            <span>生徒名簿（{students.length}）</span>
+            <span>名簿({students.length})</span>
           </button>
         </>
       )}
 
-      {/* Clean SaaS-Style Top Dashboard Header */}
-      <header className="mb-5 rounded-2xl border border-neutral-200/90 bg-white px-4 py-3 shadow-2xs">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          {/* Primary Navigation Pills */}
-          <nav className="flex flex-wrap items-center gap-1.5" aria-label="教員ダッシュボード切替">
+      {/* Persistent Always-Visible Right-Edge Floating Tools & Settings Handle */}
+      {!isToolsOpen && (
+        <>
+          <button
+            type="button"
+            onClick={() => setIsToolsOpen(true)}
+            className="fixed top-1/2 right-0 z-30 hidden -translate-y-1/2 flex-col items-center gap-1.5 rounded-l-2xl border border-r-0 border-neutral-800/20 bg-neutral-800 px-2 py-3.5 text-white shadow-lg transition hover:bg-neutral-900 hover:pr-2.5 sm:flex"
+            title="管理・設定サイドバーを開く"
+            aria-label="管理・設定サイドバーを開く"
+          >
+            <SlidersHorizontal className="h-4 w-4" />
+            <span
+              className="text-[11px] font-bold tracking-widest"
+              style={{ writingMode: 'vertical-rl' }}
+            >
+              管理設定
+            </span>
+            {openFeedbackCount > 0 && (
+              <span className="rounded-full bg-amber-500 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white">
+                {openFeedbackCount}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setIsToolsOpen(true)}
+            className="fixed right-4 bottom-5 z-30 inline-flex items-center gap-1.5 rounded-full bg-neutral-900 px-3.5 py-2.5 text-xs font-bold text-white shadow-xl transition hover:bg-neutral-800 sm:hidden"
+            aria-label="管理・設定を開く"
+          >
+            <PanelRight className="h-4 w-4" />
+            <span>管理設定</span>
+          </button>
+        </>
+      )}
+
+      {/* Ultra-Clean Compact Top Header (Primary Tabs + Icon-Only Secondary Actions) */}
+      <header className="mb-5 rounded-2xl border border-neutral-200/90 bg-white px-4 py-2.5 shadow-2xs">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          {/* Primary Navigation (Only 2 core views!) */}
+          <nav className="flex items-center gap-1.5" aria-label="教員ダッシュボード切替">
             <button
               type="button"
               onClick={() => setMainView('overview')}
@@ -738,191 +1322,113 @@ export function TeacherDashboard({
               }`}
             >
               <User className="h-3.5 w-3.5" />
-              <span>
-                {selectedStudent ? `個別データ: ${selectedStudent.name}` : '個別データ'}
-              </span>
+              <span>{selectedStudent ? selectedStudent.name : '個別データ'}</span>
+            </button>
+          </nav>
+
+          {/* Compact Icon-Only Secondary Utilities */}
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setIsRosterOpen((prev) => !prev)}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-2 text-xs font-bold transition ${
+                isRosterOpen
+                  ? 'border-teal-700 bg-teal-700 text-white'
+                  : 'border-neutral-200 bg-neutral-50 text-neutral-700 hover:border-teal-600 hover:bg-teal-50/50'
+              }`}
+              title={isRosterOpen ? '左・生徒名簿を閉じる' : '左・生徒名簿を開く'}
+              aria-label="生徒名簿"
+            >
+              {isRosterOpen ? (
+                <PanelLeftClose className="h-4 w-4" />
+              ) : (
+                <PanelLeft className="h-4 w-4" />
+              )}
+              <span className="hidden sm:inline">名簿</span>
             </button>
 
+            <span className="mx-0.5 h-5 w-px bg-neutral-200" />
+
+            {/* Icon-Only: Feedback & Auto-Fix */}
             <button
               type="button"
               onClick={() => setMainView('feedback')}
-              className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition ${
+              className={`relative rounded-xl border p-2 transition ${
                 mainView === 'feedback'
-                  ? 'bg-teal-700 text-white shadow-2xs'
+                  ? 'border-teal-700 bg-teal-700 text-white'
                   : openFeedbackCount > 0
-                  ? 'bg-amber-50 text-amber-900 hover:bg-amber-100'
-                  : 'text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900'
+                  ? 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                  : 'border-neutral-200 bg-white text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900'
               }`}
+              title={`要望・自動修正履歴（未対応 ${openFeedbackCount}件 / 全${feedbackItems.length}件）`}
+              aria-label="要望・自動修正履歴"
             >
-              <MessageSquare className="h-3.5 w-3.5" />
-              <span>要望・自動修正</span>
-              {feedbackItems.length > 0 && (
-                <span
-                  className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] font-bold ${
-                    mainView === 'feedback'
-                      ? 'bg-white/20 text-white'
-                      : openFeedbackCount > 0
-                      ? 'bg-amber-600 text-white'
-                      : 'bg-neutral-200 text-neutral-700'
-                  }`}
-                >
-                  {openFeedbackCount > 0 ? openFeedbackCount : feedbackItems.length}
+              <MessageSquare className="h-4 w-4" />
+              {openFeedbackCount > 0 && (
+                <span className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-1 font-mono text-[9px] font-black text-white">
+                  {openFeedbackCount}
                 </span>
               )}
             </button>
 
+            {/* Icon-Only: Shared Variant Bank */}
             <button
               type="button"
               onClick={() => setMainView('variants')}
-              className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition ${
+              className={`relative rounded-xl border p-2 transition ${
                 mainView === 'variants'
-                  ? 'bg-teal-700 text-white shadow-2xs'
-                  : 'text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900'
+                  ? 'border-teal-700 bg-teal-700 text-white'
+                  : 'border-neutral-200 bg-white text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900'
               }`}
+              title={`共有類題バンク（${variantPool.length}件）`}
+              aria-label="共有類題バンク"
             >
-              <BookOpen className="h-3.5 w-3.5" />
-              <span>類題バンク</span>
-              <span
-                className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] ${
-                  mainView === 'variants'
-                    ? 'bg-white/20 text-white'
-                    : 'bg-neutral-100 text-neutral-500'
-                }`}
-              >
-                {variantPool.length}
-              </span>
+              <BookOpen className="h-4 w-4" />
             </button>
-          </nav>
 
-          {/* Right Utilities: Roster Button + Compact Bulk Settings Dropdown */}
-          <div className="relative flex items-center gap-2">
+            {/* Icon-Only: Quick Export Logs */}
             <button
               type="button"
-              onClick={() => setIsRosterOpen((prev) => !prev)}
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition ${
-                isRosterOpen
-                  ? 'border-teal-700 bg-teal-700 text-white'
-                  : 'border-neutral-200 bg-neutral-50 text-neutral-800 hover:border-teal-600 hover:bg-teal-50/50'
-              }`}
+              onClick={handleExportLogs}
+              className="rounded-xl border border-neutral-200 bg-white p-2 text-neutral-600 transition hover:bg-neutral-100 hover:text-neutral-900"
+              title="学習ログをJSON出力"
+              aria-label="学習ログ出力"
             >
-              {isRosterOpen ? (
-                <PanelLeftClose className="h-3.5 w-3.5" />
-              ) : (
-                <PanelLeft className="h-3.5 w-3.5" />
-              )}
-              <span>{isRosterOpen ? '名簿を隠す' : '生徒名簿'}</span>
+              <Download className="h-4 w-4" />
             </button>
 
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => setShowBulkMenu((prev) => !prev)}
-                className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition ${
-                  showBulkMenu
-                    ? 'border-neutral-900 bg-neutral-900 text-white'
-                    : 'border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-50'
-                }`}
-              >
-                <Settings className="h-3.5 w-3.5" />
-                <span>一括設定</span>
-              </button>
+            <span className="mx-0.5 h-5 w-px bg-neutral-200" />
 
-              {showBulkMenu && (
-                <div className="absolute right-0 z-30 mt-2 w-60 rounded-2xl border border-neutral-200 bg-white p-3.5 shadow-xl">
-                  <div className="mb-2.5 flex items-center justify-between">
-                    <span className="text-xs font-bold text-neutral-900">全生徒の一括切替</span>
-                    <button
-                      type="button"
-                      onClick={() => setShowBulkMenu(false)}
-                      className="text-neutral-400 hover:text-neutral-700"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                  <div className="space-y-2.5 text-xs">
-                    <div className="flex items-center justify-between rounded-xl bg-neutral-50 px-3 py-2">
-                      <span className="font-semibold text-neutral-700">自習モード</span>
-                      <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onBulkToggleSelfStudy(true);
-                            showToast('全員の自習モードを有効にしました');
-                            setShowBulkMenu(false);
-                          }}
-                          className="rounded-md bg-blue-600 px-2 py-0.5 text-[11px] font-bold text-white hover:bg-blue-700"
-                        >
-                          ON
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onBulkToggleSelfStudy(false);
-                            showToast('全員を通常モードに戻しました');
-                            setShowBulkMenu(false);
-                          }}
-                          className="rounded-md border border-neutral-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-neutral-600 hover:bg-neutral-100"
-                        >
-                          OFF
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center justify-between rounded-xl bg-neutral-50 px-3 py-2">
-                      <span className="font-semibold text-neutral-700">ステップ自由選択</span>
-                      <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onBulkToggleFreeSelect(true);
-                            showToast('全員のステップ自由選択を有効にしました');
-                            setShowBulkMenu(false);
-                          }}
-                          className="rounded-md bg-teal-700 px-2 py-0.5 text-[11px] font-bold text-white hover:bg-teal-800"
-                        >
-                          ON
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onBulkToggleFreeSelect(false);
-                            showToast('全員のステップ自由選択を無効にしました');
-                            setShowBulkMenu(false);
-                          }}
-                          className="rounded-md border border-neutral-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-neutral-600 hover:bg-neutral-100"
-                        >
-                          OFF
-                        </button>
-                      </div>
-                    </div>
-                    <div className="border-t border-neutral-100 pt-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowBulkMenu(false);
-                          setShowDateCleanup(true);
-                        }}
-                        className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50/70 px-3 py-2 text-xs font-bold text-rose-700 transition hover:bg-rose-100"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                        <span>日付別の実験データを整理</span>
-                      </button>
-                    </div>
-                  </div>
-                </div>
+            {/* Right Sidebar Toggle */}
+            <button
+              type="button"
+              onClick={() => setIsToolsOpen((prev) => !prev)}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-2 text-xs font-bold transition ${
+                isToolsOpen
+                  ? 'border-neutral-900 bg-neutral-900 text-white'
+                  : 'border-neutral-200 bg-neutral-50 text-neutral-700 hover:border-neutral-800 hover:bg-neutral-100'
+              }`}
+              title={isToolsOpen ? '右・管理サイドバーを閉じる' : '右・管理サイドバーを開く'}
+              aria-label="管理・設定サイドバー"
+            >
+              {isToolsOpen ? (
+                <PanelRightClose className="h-4 w-4" />
+              ) : (
+                <PanelRight className="h-4 w-4" />
               )}
-            </div>
+              <span className="hidden sm:inline">管理</span>
+            </button>
           </div>
         </div>
 
-        {/* Class Filter Pills (cleanly scoped to Dashboard & Roster) */}
+        {/* Compact Class Filter Pills */}
         {classTabs.length > 0 && (mainView === 'overview' || mainView === 'student') && (
-          <div className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-neutral-100 pt-2.5">
-            <span className="mr-1 text-[11px] font-bold text-neutral-400">表示クラス：</span>
+          <div className="mt-2 flex items-center gap-1.5 overflow-x-auto border-t border-neutral-100 pt-2">
+            <span className="shrink-0 text-[10px] font-bold text-neutral-400">クラス：</span>
             <button
               type="button"
               onClick={() => setSelectedClassKey('ALL')}
-              className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold transition ${
+              className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-bold transition ${
                 selectedClassKey === 'ALL'
                   ? 'bg-neutral-900 text-white'
                   : 'bg-neutral-100 text-neutral-600 hover:bg-neutral-200'
@@ -935,7 +1441,7 @@ export function TeacherDashboard({
                 key={ct.label}
                 type="button"
                 onClick={() => setSelectedClassKey(ct.label)}
-                className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition ${
+                className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition ${
                   selectedClassKey === ct.label
                     ? 'bg-teal-700 text-white'
                     : 'bg-neutral-100 text-neutral-600 hover:bg-teal-50 hover:text-teal-900'
@@ -948,13 +1454,19 @@ export function TeacherDashboard({
         )}
       </header>
 
-      {/* Main Layout: Optional Pinned Desktop Sidebar + Content */}
+      {/* Main Layout: Optional Pinned Left Roster + Main Canvas + Optional Pinned Right Tools */}
       <div
         className={`grid items-start gap-5 ${
-          isRosterOpen && isRosterPinned ? 'lg:grid-cols-[310px_1fr]' : 'grid-cols-1'
+          leftPinnedActive && rightPinnedActive
+            ? 'lg:grid-cols-[290px_1fr] xl:grid-cols-[290px_1fr_310px]'
+            : leftPinnedActive
+            ? 'lg:grid-cols-[300px_1fr]'
+            : rightPinnedActive
+            ? 'xl:grid-cols-[1fr_320px]'
+            : 'grid-cols-1'
         }`}
       >
-        {isRosterOpen && isRosterPinned && (
+        {leftPinnedActive && (
           <aside className="sticky top-4 hidden max-h-[84vh] overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-2xs lg:flex lg:flex-col">
             {renderRosterContent()}
           </aside>
@@ -973,7 +1485,7 @@ export function TeacherDashboard({
             />
           )}
 
-          {/* VIEW 2: Individual Student Analytics (Graphs First, Step/Grading Controls On-Demand) */}
+          {/* VIEW 2: Individual Student Analytics (Ultra-clean identity bar; all switches & grading cleanly in Right Sidebar) */}
           {mainView === 'student' && (
             <div className="space-y-5">
               {!selectedStudent || !selectedProgress || !currentSummary ? (
@@ -990,360 +1502,92 @@ export function TeacherDashboard({
                     <span>生徒名簿を開く</span>
                   </button>
                 </div>
-              ) : (
-                <>
-                  {/* Compact Student Identity & Mode Header */}
-                  <section className="rounded-2xl border border-neutral-200/90 bg-white p-4 shadow-2xs sm:p-5">
-                    <div className="flex flex-wrap items-start justify-between gap-4">
-                      <div>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => setMainView('overview')}
-                            className="inline-flex items-center gap-1 rounded-lg border border-neutral-200 bg-neutral-50 px-2 py-1 text-[11px] font-semibold text-neutral-600 transition hover:bg-neutral-100 hover:text-neutral-900"
-                          >
-                            <ArrowLeft className="h-3 w-3" />
-                            <span>全体へ</span>
-                          </button>
-                          <h1 className="text-lg font-bold text-neutral-950 sm:text-xl">
-                            {selectedStudent.name}
-                          </h1>
-                          <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-700">
-                            {selectedStudent.classLabel}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => setEditingProfile(true)}
-                            className="inline-flex items-center gap-1 rounded-lg border border-neutral-200 bg-white px-2 py-1 text-[11px] font-semibold text-neutral-600 transition hover:border-teal-500 hover:text-teal-800"
-                          >
-                            <Pencil className="h-3 w-3" />
-                            <span>プロフィール</span>
-                          </button>
-                        </div>
-                        <p className="mt-1.5 text-xs text-neutral-500">
-                          現在の学習位置：
-                          <strong className="font-mono text-teal-800">
-                            STEP {currentSummary.index + 1}
-                          </strong>{' '}
-                          / {ALL_MICRO_STEPS.length}（{currentSummary.stage}・
-                          {currentSummary.title}）
-                        </p>
-                      </div>
-
-                      {/* Right: Mode Switches + On-Demand Grading/Step Config Toggle */}
+              ) : (() => {
+                const stuRank = computeStudentRank(selectedProgress);
+                const stuPortrait = computeStepPortrait(selectedProgress.completedStepIds.length);
+                return (
+                  <>
+                    {/* Sleek Minimal Student Identity Bar */}
+                    <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-neutral-200/90 bg-white px-4 py-3.5 shadow-2xs">
                       <div className="flex flex-wrap items-center gap-2.5">
-                        <div className="flex items-center gap-3 rounded-xl border border-neutral-200 bg-neutral-50 px-3 py-1.5">
-                          <label className="flex cursor-pointer items-center gap-1.5 text-xs font-semibold text-neutral-700">
-                            <span>自習</span>
-                            <button
-                              type="button"
-                              role="switch"
-                              aria-checked={Boolean(selectedProgress.selfStudyEnabled)}
-                              onClick={() => {
-                                const next = !selectedProgress.selfStudyEnabled;
-                                onToggleSelfStudy(selectedStudent.id, next);
-                                showToast(
-                                  `${selectedStudent.name} の自習モードを${next ? '有効' : '無効'}にしました`
-                                );
-                              }}
-                              className={`relative inline-flex h-5 w-9 items-center rounded-full transition ${
-                                selectedProgress.selfStudyEnabled
-                                  ? 'bg-blue-700'
-                                  : 'bg-neutral-300'
-                              }`}
-                            >
-                              <span
-                                className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition ${
-                                  selectedProgress.selfStudyEnabled
-                                    ? 'translate-x-4.5'
-                                    : 'translate-x-1'
-                                }`}
-                              />
-                            </button>
-                          </label>
-
-                          <span className="h-4 w-px bg-neutral-200" />
-
-                          <label className="flex cursor-pointer items-center gap-1.5 text-xs font-semibold text-neutral-700">
-                            <span>自由選択</span>
-                            <button
-                              type="button"
-                              role="switch"
-                              aria-checked={Boolean(selectedProgress.freeSelectEnabled)}
-                              onClick={() => {
-                                const next = !selectedProgress.freeSelectEnabled;
-                                onToggleFreeSelect(selectedStudent.id, next);
-                                showToast(
-                                  `${selectedStudent.name} のステップ自由選択を${next ? '有効' : '無効'}にしました`
-                                );
-                              }}
-                              className={`relative inline-flex h-5 w-9 items-center rounded-full transition ${
-                                selectedProgress.freeSelectEnabled
-                                  ? 'bg-teal-700'
-                                  : 'bg-neutral-300'
-                              }`}
-                            >
-                              <span
-                                className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition ${
-                                  selectedProgress.freeSelectEnabled
-                                    ? 'translate-x-4.5'
-                                    : 'translate-x-1'
-                                }`}
-                              />
-                            </button>
-                          </label>
-                        </div>
-
                         <button
                           type="button"
-                          onClick={() => setShowGradingPanel((prev) => !prev)}
-                          className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition ${
-                            showGradingPanel
-                              ? 'border-neutral-900 bg-neutral-900 text-white'
-                              : 'border-neutral-300 bg-white text-neutral-700 hover:border-neutral-900 hover:text-neutral-900'
-                          }`}
+                          onClick={() => setMainView('overview')}
+                          className="rounded-lg border border-neutral-200 bg-neutral-50 p-1.5 text-neutral-600 transition hover:bg-neutral-100 hover:text-neutral-900"
+                          title="ダッシュボード全体へ戻る"
+                          aria-label="全体へ戻る"
+                        >
+                          <ArrowLeft className="h-4 w-4" />
+                        </button>
+                        <div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <h1 className="text-base font-bold text-neutral-950 sm:text-lg">
+                              {selectedStudent.name}
+                            </h1>
+                            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
+                              {selectedStudent.classLabel}
+                            </span>
+                            <span className="rounded-full bg-indigo-50 px-2 py-0.5 font-mono text-[10px] font-bold text-indigo-800">
+                              Rank {stuRank.rank}・{stuRank.tier.nameJa} ({stuRank.completionPct.toFixed(1)}%)
+                            </span>
+                            <span className="rounded-full bg-amber-50 px-2 py-0.5 font-mono text-[10px] font-bold text-amber-800">
+                              {stuPortrait.border.nameJa}
+                              {stuPortrait.stars > 0 ? ` ★${stuPortrait.stars}` : ''}
+                            </span>
+                          </div>
+                          <p className="mt-0.5 text-[11px] text-neutral-500">
+                            現在：
+                            <strong className="font-mono text-teal-800">
+                              STEP {currentSummary.index + 1}
+                            </strong>{' '}
+                            / {ALL_MICRO_STEPS.length}（{currentSummary.stage}・
+                            {currentSummary.title}）
+                          </p>
+                        </div>
+                      </div>
+
+                      {/* Compact Icon Actions (opens Right Sidebar for editing/grading) */}
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setEditingProfile(true)}
+                          className="rounded-lg border border-neutral-200 bg-white p-2 text-neutral-600 transition hover:border-teal-600 hover:text-teal-800"
+                          title="プロフィール（学年・組・番号）を編集"
+                          aria-label="プロフィール編集"
+                        >
+                          <Pencil className="h-4 w-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOpenToolSection('grading');
+                            setIsToolsOpen(true);
+                          }}
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-neutral-300 bg-white px-3 py-1.5 text-xs font-bold text-neutral-700 transition hover:border-neutral-900 hover:bg-neutral-900 hover:text-white"
+                          title="右サイドバーで採点・ステップ変更・モード設定を開く"
                         >
                           <SlidersHorizontal className="h-3.5 w-3.5" />
-                          <span>
-                            {showGradingPanel ? '採点・ステップ変更を閉じる' : '採点・ステップ変更'}
-                          </span>
+                          <span>個別設定・採点</span>
                         </button>
                       </div>
-                    </div>
+                    </section>
 
-                    {/* On-Demand Collapsible Grading & Step Assignment Controls (hidden by default!) */}
-                    {showGradingPanel && (
-                      <div className="mt-5 space-y-6 border-t border-neutral-200 pt-5">
-                        <section className="space-y-2.5">
-                          <label className="block text-xs font-bold text-neutral-700">
-                            学習ステップの変更（全 {ALL_MICRO_STEPS.length} ステップから選択）
-                          </label>
-                          <div className="grid gap-2 sm:grid-cols-[180px_1fr_auto]">
-                            <select
-                              value={selectedStage}
-                              onChange={(e) => handleStageChange(e.target.value as StageGroup)}
-                              className="rounded-xl border border-neutral-200 bg-neutral-50 px-3 py-2 text-xs font-semibold text-neutral-900 focus:border-neutral-900 focus:bg-white focus:outline-none"
-                            >
-                              {STAGE_GROUPS.map((st) => (
-                                <option key={st} value={st}>
-                                  {st} ({MICRO_STEPS_BY_STAGE[st].length})
-                                </option>
-                              ))}
-                            </select>
-
-                            <select
-                              value={assignStepId}
-                              onChange={(e) => setAssignStepId(e.target.value)}
-                              className="min-w-0 rounded-xl border border-neutral-200 bg-neutral-50 px-3 py-2 text-xs font-medium text-neutral-900 focus:border-neutral-900 focus:bg-white focus:outline-none"
-                            >
-                              {stageSteps.map((step) => (
-                                <option key={step.id} value={step.id}>
-                                  [{step.category}] {step.title}（{step.questionCount}問）
-                                </option>
-                              ))}
-                            </select>
-
-                            <button
-                              type="button"
-                              onClick={handleAssignStep}
-                              className="rounded-xl border border-neutral-900 bg-white px-4 py-2 text-xs font-semibold text-neutral-900 transition hover:bg-neutral-900 hover:text-white"
-                            >
-                              変更する
-                            </button>
-                          </div>
-                        </section>
-
-                        <form
-                          onSubmit={handleApprove}
-                          className="space-y-4 border-t border-neutral-100 pt-5"
-                        >
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <h3 className="text-xs font-bold text-neutral-900">
-                              対面ノート確認・採点登録
-                            </h3>
-                            <div className="flex items-center gap-1.5 text-xs">
-                              <span className="text-neutral-500">合格基準</span>
-                              {[80, 90, 100].map((v) => (
-                                <button
-                                  key={v}
-                                  type="button"
-                                  onClick={() => onUpdatePassThreshold(selectedStudent.id, v)}
-                                  className={`rounded-md px-2 py-0.5 text-xs font-semibold transition ${
-                                    threshold === v
-                                      ? 'bg-neutral-900 text-white'
-                                      : 'bg-neutral-100 text-neutral-600 hover:bg-neutral-200'
-                                  }`}
-                                >
-                                  {v}%
-                                </button>
-                              ))}
-                            </div>
-                          </div>
-
-                          <div>
-                            <div>
-                              <label className="block text-xs font-semibold text-neutral-700">
-                                正解数：{correctCount} / 全{currentQuestionCount}問（正答率{' '}
-                                {accuracyPercent}%）
-                              </label>
-                              <div className="mt-2 flex flex-wrap items-center gap-2">
-                                <div className="inline-flex items-center rounded-xl border border-neutral-200 bg-neutral-50 p-1">
-                                  <button
-                                    type="button"
-                                    onClick={() => setCorrectCount((c) => Math.max(0, c - 1))}
-                                    className="rounded-lg p-1.5 text-neutral-700 hover:bg-white"
-                                    aria-label="正解数を1減らす"
-                                  >
-                                    <Minus className="h-3.5 w-3.5" />
-                                  </button>
-                                  <input
-                                    type="number"
-                                    min={0}
-                                    max={currentQuestionCount}
-                                    value={correctCount}
-                                    onChange={(e) =>
-                                      setCorrectCount(
-                                        Math.min(
-                                          currentQuestionCount,
-                                          Math.max(0, Number(e.target.value))
-                                        )
-                                      )
-                                    }
-                                    className="w-12 bg-transparent text-center text-sm font-bold text-neutral-900 focus:outline-none"
-                                  />
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      setCorrectCount((c) =>
-                                        Math.min(currentQuestionCount, c + 1)
-                                      )
-                                    }
-                                    className="rounded-lg p-1.5 text-neutral-700 hover:bg-white"
-                                    aria-label="正解数を1増やす"
-                                  >
-                                    <Plus className="h-3.5 w-3.5" />
-                                  </button>
-                                </div>
-
-                                <div className="flex flex-wrap gap-1">
-                                  {[
-                                    { label: '全問正解', val: currentQuestionCount },
-                                    {
-                                      label: '1問ミス',
-                                      val: Math.max(0, currentQuestionCount - 1),
-                                    },
-                                    {
-                                      label: '2問ミス',
-                                      val: Math.max(0, currentQuestionCount - 2),
-                                    },
-                                    { label: '半分', val: Math.floor(currentQuestionCount / 2) },
-                                  ].map((preset) => (
-                                    <button
-                                      key={preset.label}
-                                      type="button"
-                                      onClick={() => setCorrectCount(preset.val)}
-                                      className={`rounded-lg border px-2 py-1 text-[11px] font-semibold transition ${
-                                        correctCount === preset.val
-                                          ? 'border-neutral-900 bg-neutral-900 text-white'
-                                          : 'border-neutral-200 bg-white text-neutral-600 hover:bg-neutral-50'
-                                      }`}
-                                    >
-                                      {preset.label}
-                                    </button>
-                                  ))}
-                                </div>
-                              </div>
-                            </div>
-                          </div>
-
-                          <div className="flex items-center justify-between pt-1">
-                            <span className="text-xs text-neutral-500">
-                              {accuracyPercent >= threshold
-                                ? '合格として次のステップへ進みます'
-                                : `${threshold}%未満のため同問題数の類題へ切り替わります`}
-                            </span>
-                            <button
-                              type="submit"
-                              className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-semibold text-white transition hover:bg-teal-800"
-                            >
-                              <Check className="h-3.5 w-3.5" />
-                              <span>
-                                {accuracyPercent >= threshold
-                                  ? '合格を承認する'
-                                  : '再挑戦を記録する'}
-                              </span>
-                            </button>
-                          </div>
-                        </form>
-
-                        {remediationSteps.length > 0 && (
-                          <div className="space-y-2 border-t border-neutral-100 pt-4">
-                            <div className="flex items-center justify-between text-xs">
-                              <span className="font-bold text-neutral-700">
-                                戻り学習リンク（前提単元）
-                              </span>
-                              <span className="text-[11px] text-neutral-400">
-                                {STAGE_TO_KUMON_RANK[currentSummary.stage]}
-                              </span>
-                            </div>
-                            <div className="grid gap-2 sm:grid-cols-2">
-                              {remediationSteps.map((rem, idx) => (
-                                <button
-                                  key={rem.id}
-                                  type="button"
-                                  onClick={() => {
-                                    onAssignStep(selectedStudent.id, rem.id, {
-                                      fromTargetStepId: currentSummary.id,
-                                      lastAccuracy:
-                                        latestAttemptOnCurrent?.accuracyPercent ??
-                                        accuracyPercent,
-                                    });
-                                    showToast(
-                                      `${selectedStudent.name} を戻り学習（${rem.stage}・${rem.title}）に設定しました`
-                                    );
-                                  }}
-                                  className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left text-xs transition ${
-                                    idx === 0 && isCurrentlyFailing
-                                      ? 'border-amber-400 bg-amber-50/50 hover:bg-amber-50'
-                                      : 'border-neutral-200 bg-neutral-50/60 hover:border-amber-300'
-                                  }`}
-                                >
-                                  <div className="min-w-0">
-                                    <div className="text-[10px] font-bold text-amber-800">
-                                      {rem.stage}（STEP {rem.index + 1}）
-                                    </div>
-                                    <div className="truncate font-semibold text-neutral-800">
-                                      {rem.title}
-                                    </div>
-                                  </div>
-                                  <span className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-amber-100 px-2 py-1 text-[11px] font-bold text-amber-900">
-                                    <CornerUpLeft className="h-3 w-3" />
-                                    戻す
-                                  </span>
-                                </button>
-                              ))}
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </section>
-
-                  {/* Default Primary Student Data View: Accuracy Graphs & Academic Growth Metrics */}
-                  <StudentAnalyticsPanel
-                    student={selectedStudent}
-                    progress={selectedProgress}
-                    onExportLogs={handleExportLogs}
-                    onAssignRemediation={(remStepId, meta) => {
-                      const remSum = getStepSummary(remStepId);
-                      onAssignStep(selectedStudent.id, remStepId, meta);
-                      showToast(
-                        `${selectedStudent.name} を戻り学習（${remSum.stage}・${remSum.title}）に設定しました`
-                      );
-                    }}
-                  />
-                </>
-              )}
+                    {/* Default Primary Student Data View: Accuracy Graphs & Academic Growth Metrics */}
+                    <StudentAnalyticsPanel
+                      student={selectedStudent}
+                      progress={selectedProgress}
+                      onExportLogs={handleExportLogs}
+                      onAssignRemediation={(remStepId, meta) => {
+                        const remSum = getStepSummary(remStepId);
+                        onAssignStep(selectedStudent.id, remStepId, meta);
+                        showToast(
+                          `${selectedStudent.name} を戻り学習（${remSum.stage}・${remSum.title}）に設定しました`
+                        );
+                      }}
+                    />
+                  </>
+                );
+              })()}
             </div>
           )}
 
@@ -1602,6 +1846,12 @@ export function TeacherDashboard({
             </section>
           )}
         </main>
+
+        {rightPinnedActive && (
+          <aside className="sticky top-4 hidden max-h-[84vh] overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-2xs xl:flex xl:flex-col">
+            {renderRightToolsContent()}
+          </aside>
+        )}
       </div>
 
       {/* Left Slide-Over Drawer for Student Roster */}
@@ -1635,6 +1885,41 @@ export function TeacherDashboard({
             onClick={(e) => e.stopPropagation()}
           >
             {renderRosterContent()}
+          </aside>
+        </div>
+      )}
+
+      {/* Right Slide-Over Drawer for Tools & Settings */}
+      {isToolsOpen && !isToolsPinned && (
+        <div
+          className="fixed inset-0 z-40 flex justify-end bg-neutral-950/35 backdrop-blur-[1px]"
+          role="dialog"
+          aria-modal="true"
+          aria-label="管理・設定サイドバー"
+          onClick={() => setIsToolsOpen(false)}
+        >
+          <aside
+            className="flex h-full w-full max-w-[340px] flex-col border-l border-neutral-200 bg-white shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {renderRightToolsContent()}
+          </aside>
+        </div>
+      )}
+
+      {isToolsOpen && isToolsPinned && (
+        <div
+          className="fixed inset-0 z-40 flex justify-end bg-neutral-950/35 backdrop-blur-[1px] xl:hidden"
+          role="dialog"
+          aria-modal="true"
+          aria-label="管理・設定サイドバー"
+          onClick={() => setIsToolsOpen(false)}
+        >
+          <aside
+            className="flex h-full w-full max-w-[340px] flex-col border-l border-neutral-200 bg-white shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {renderRightToolsContent()}
           </aside>
         </div>
       )}

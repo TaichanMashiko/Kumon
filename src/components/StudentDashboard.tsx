@@ -33,6 +33,10 @@ import type {
 import { AiTutorPanel } from './AiTutorPanel';
 import { MarkdownMath } from './MarkdownMath';
 import { RemediationDiagnosisModal } from './RemediationDiagnosisModal';
+import {
+  computeStepPortrait,
+  computeStudentRankBySteps,
+} from '../lib/rankSystem';
 import { computeStudentRank, StudentAvatarCard } from './StudentAvatarCard';
 
 interface StudentDashboardProps {
@@ -311,27 +315,44 @@ export function StudentDashboard({
   const handleConfirmGrade = () => {
     const prevLevel = stepIndex + 1;
     const prevTitle = activeStep.frontmatter.title;
-    const prevRank = computeStudentRank(progress).charRank;
+    const prevRankInfo = computeStudentRank(progress);
+    const prevPortrait = computeStepPortrait(progress.completedStepIds.length);
     const accuracy = Math.round((correctCount / questionCount) * 100);
     const variantId = activeVariantNum > 0 ? `${activeStepId}-v${activeVariantNum}` : undefined;
 
+    const alreadyCleared = progress.completedStepIds.includes(activeStepId);
     const result = onSelfGradeSubmit(activeStepId, correctCount, questionCount, variantId);
     setConfirmOpen(false);
 
-    // 予測ランクアップ判定（合格+100, 提出+40, 問題数*2 で概算）
-    const estAddedXp = (result.passed ? 100 : 0) + 40 + questionCount * 2;
-    const estNextRank = Math.floor((computeStudentRank(progress).totalXp + estAddedXp) / 150) + 1;
-    const didRankUp = estNextRank > prevRank;
+    const nextClearedCount =
+      result.passed && !alreadyCleared
+        ? progress.completedStepIds.length + 1
+        : progress.completedStepIds.length;
+    const nextRankInfo = computeStudentRankBySteps(nextClearedCount, totalSteps);
+    const nextPortrait = computeStepPortrait(nextClearedCount);
+    const didRankUp = nextRankInfo.rank > prevRankInfo.rank;
+    const didPortraitBorderUp = nextPortrait.border.id !== prevPortrait.border.id;
+    const didPortraitStarUp = nextPortrait.stars > prevPortrait.stars;
 
     if (result.passed) {
       const celebId = Date.now();
+      const headline = didRankUp
+        ? `RANK UP!! → ${nextRankInfo.tier.nameJa} (Rank ${nextRankInfo.rank})`
+        : didPortraitBorderUp
+        ? `PORTRAIT PROMOTED!! → ${nextPortrait.border.nameJa}`
+        : didPortraitStarUp
+        ? `STAR UP!! → ${nextPortrait.border.nameJa} ★${nextPortrait.stars}`
+        : 'STEP CLEAR!!';
+      const subline = didRankUp
+        ? `全ステップ達成率 ${nextRankInfo.completionPct.toFixed(1)}% 突破！新エンブレム解禁！`
+        : didPortraitBorderUp || didPortraitStarUp
+        ? `累計 ${nextClearedCount} STEP 到達！ポートレートが進化した！`
+        : `正答率 ${accuracy}% で見事突破！次のステップへ！`;
       setCelebration({
         id: celebId,
-        kind: didRankUp ? 'rankup' : 'pass',
-        headline: didRankUp ? `RANK UP!! → Rank ${estNextRank}` : 'STEP CLEAR!!',
-        subline: didRankUp
-          ? `ステップ ${prevLevel} 合格（${accuracy}%）＆ ランクアップ達成！`
-          : `正答率 ${accuracy}% で見事突破！次のステップへ！`,
+        kind: didRankUp || didPortraitBorderUp ? 'rankup' : 'pass',
+        headline,
+        subline,
       });
       setTimeout(() => {
         setCelebration((cur) => (cur?.id === celebId ? null : cur));
@@ -347,11 +368,9 @@ export function StudentDashboard({
       const celebId = Date.now();
       setCelebration({
         id: celebId,
-        kind: didRankUp ? 'rankup' : 'challenge',
-        headline: didRankUp ? `RANK UP!! → Rank ${estNextRank}` : 'NICE CHALLENGE!!',
-        subline: didRankUp
-          ? 'ねばり強い挑戦でランクアップ！類題で突破しよう！'
-          : `${questionCount}問やりきった！新しい類題でリベンジ！`,
+        kind: 'challenge',
+        headline: 'NICE CHALLENGE!!',
+        subline: `${questionCount}問やりきった！新しい類題でリベンジ！`,
       });
       setTimeout(() => {
         setCelebration((cur) => (cur?.id === celebId ? null : cur));

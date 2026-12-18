@@ -259,6 +259,63 @@
   }
 }
 
+@keyframes ms-prism-shift {
+  0% {
+    filter: hue-rotate(0deg) saturate(1.15);
+  }
+  50% {
+    filter: hue-rotate(38deg) saturate(1.38);
+  }
+  100% {
+    filter: hue-rotate(0deg) saturate(1.15);
+  }
+}
+
+@keyframes ms-electric-flash {
+  0%, 70%, 100% {
+    opacity: 0.28;
+  }
+  74% {
+    opacity: 1;
+  }
+  78% {
+    opacity: 0.35;
+  }
+  82% {
+    opacity: 1;
+  }
+  90% {
+    opacity: 0.3;
+  }
+}
+
+@keyframes ms-flame-flicker {
+  0%, 100% {
+    transform: scale(1) translateY(0);
+    opacity: 0.88;
+  }
+  50% {
+    transform: scale(1.06) translateY(-2px);
+    opacity: 1;
+  }
+}
+
+@keyframes ms-ring-pulse {
+  0%, 100% {
+    transform: scale(0.95);
+    opacity: 0.45;
+  }
+  50% {
+    transform: scale(1.06);
+    opacity: 0.95;
+  }
+}
+
+.ms-shimmer {
+  position: relative;
+  overflow: hidden;
+}
+
 .ms-shimmer::after {
   content: "";
   position: absolute;
@@ -276,11 +333,19 @@
 
 .ms-spin-slow {
   animation: ms-spin-slow 18s linear infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.ms-spin-fast {
+  animation: ms-spin-slow 7.5s linear infinite;
+  transform-box: fill-box;
   transform-origin: center;
 }
 
 .ms-spin-rev {
-  animation: ms-spin-rev 24s linear infinite;
+  animation: ms-spin-rev 14s linear infinite;
+  transform-box: fill-box;
   transform-origin: center;
 }
 
@@ -294,6 +359,28 @@
 
 .ms-twinkle {
   animation: ms-twinkle 2.1s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.ms-prism {
+  animation: ms-prism-shift 4.2s ease-in-out infinite;
+}
+
+.ms-electric {
+  animation: ms-electric-flash 2.5s ease-in-out infinite;
+}
+
+.ms-flame {
+  animation: ms-flame-flicker 1.9s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center bottom;
+}
+
+.ms-ring-pulse {
+  animation: ms-ring-pulse 2.4s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
 }
 
 .ms-confetti-piece {
@@ -311,10 +398,15 @@
 @media (prefers-reduced-motion: reduce) {
   .ms-shimmer::after,
   .ms-spin-slow,
+  .ms-spin-fast,
   .ms-spin-rev,
   .ms-float,
   .ms-aura,
   .ms-twinkle,
+  .ms-prism,
+  .ms-electric,
+  .ms-flame,
+  .ms-ring-pulse,
   .ms-confetti-piece,
   .ms-pop-toast {
     animation: none !important;
