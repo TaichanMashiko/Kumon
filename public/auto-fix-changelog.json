@@ -1,5 +1,24 @@
 [
   {
+    "id": "antigravity-queue-20261219-8",
+    "appliedAt": "2026-12-19T03:32:00.000Z",
+    "issueNumber": "8",
+    "category": "問題のミス・解説のズレ",
+    "stepId": "E2-KUKU-4A",
+    "stepTitle": "かけ算九九 4の段（順番に練習）",
+    "reportExcerpt": "95,98が18問しかありません。",
+    "teacherComment": "",
+    "triggeredBy": "student-triage",
+    "model": "Antigravity",
+    "rootCause": "src/curriculum/elementaryCatalog.ts のかけ算九九「順番に練習」シリーズ（E2-KUKU-2A〜9A：STEP 95, 98, 101 等）で、9×2周分に相当する questionCount: 18 が設定されていたため、他の小1・小2ステップ（20問）より少なく、2ミスで89%（90%合格基準未満）になっていた。",
+    "summary": "かけ算九九「順番に練習」全8ステップ（E2-KUKU-2A〜9A／STEP 95, 98, 101 等）の出題数を 18問 から 20問 に統一し、他のステップと同様に20問・90%合格基準（18問以上で合格）で学習できるように修正しました。",
+    "filesChanged": [
+      "src/curriculum/elementaryCatalog.ts"
+    ],
+    "verifiedAudit": true,
+    "verifiedBuild": true
+  },
+  {
     "id": "antigravity-queue-20261218-7",
     "appliedAt": "2026-12-18T06:06:00.000Z",
     "issueNumber": "7",

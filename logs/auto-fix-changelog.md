@@ -8,3 +8,13 @@
 - **変更内容**: 7＋□（反復）ステップのパラメータにランダムなばらつきを持たせ、反復練習でも異なる組み合わせの問題が出題されるように修正しました。
 - **変更ファイル**: `src/curriculum/elementaryCatalog.ts`
 - **自動検証**: `audit:curriculum`（全704ステップ 0エラー）＆ `tsc -b && vite build` パス
+
+## 2026/12/19 12:32:00 (Issue #8)
+- **担当モデル**: `Antigravity`
+- **生徒報告**: 95,98が18問しかありません。
+- **先生指示**: （なし）
+- **対象ステップ**: `E2-KUKU-4A` かけ算九九 4の段（順番に練習）（および同シリーズの `E2-KUKU-2A`〜`9A` / STEP 95, 98, 101 等）
+- **原因**: `src/curriculum/elementaryCatalog.ts` のかけ算九九「順番に練習」シリーズ（`E2-KUKU-2A`〜`9A`）のみ `questionCount: 18` に設定されており、周辺の20問ステップと問題数が異なっていた。
+- **変更内容**: `E2-KUKU-2A`〜`9A` の `questionCount` を `18` から `20` に統一しました。
+- **変更ファイル**: `src/curriculum/elementaryCatalog.ts`
+- **自動検証**: `audit-curriculum.mjs`（全880ステップ 0エラー・0警告）＆ `npm.cmd run build` パス

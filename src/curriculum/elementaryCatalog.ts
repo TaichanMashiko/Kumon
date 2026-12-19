@@ -284,7 +284,7 @@ export function buildElementaryCatalog(): MicroStepSpec[] {
         stage: '小学校2年',
         category: 'かけ算九九',
         title: `かけ算九九 ${dan}の段（順番に練習）`,
-        questionCount: 18,
+        questionCount: 20,
         explanation: `かけ算は「同じ数を何回たすか」を表します。${dan}の段は、かける数が $1$ ふえるごとに答えが **${dan} ずつ** ふえます。\n\n**例**：$${dan} \\times 3 = ${dan} + ${dan} + ${dan} = ${dan * 3}$ です。`,
         template: 'mul',
         params: { fixed: dan, ordered: true },
