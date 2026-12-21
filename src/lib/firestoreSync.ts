@@ -256,8 +256,13 @@ export function subscribeTeacherDashboardData(
 
   let latestStudents: UserAccount[] = [];
   let latestProgress: ProgressMap = {};
+  let usersLoaded = false;
+  let progressLoaded = false;
 
   const emit = () => {
+    // 生徒一覧と進捗コレクションの両方が初回取得完了するまで反映しない
+    // （未取得の進捗を仮データで埋めて初回ログイン確認ポップアップが一瞬だけ表示・消失する競合を防ぐ）
+    if (!usersLoaded || !progressLoaded) return;
     const mergedProgress: ProgressMap = { ...latestProgress };
     for (const s of latestStudents) {
       if (!mergedProgress[s.id]) {
@@ -283,6 +288,7 @@ export function subscribeTeacherDashboardData(
         if (nCmp !== 0) return nCmp;
         return a.name.localeCompare(b.name, 'ja');
       });
+    usersLoaded = true;
     emit();
   });
 
@@ -292,6 +298,7 @@ export function subscribeTeacherDashboardData(
       map[d.id] = d.data() as StudentProgress;
     }
     latestProgress = map;
+    progressLoaded = true;
     emit();
   });
 
