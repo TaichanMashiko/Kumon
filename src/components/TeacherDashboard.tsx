@@ -65,7 +65,11 @@ import {
   updateAppFeedbackStatus,
   type AppFeedbackRecord,
 } from '../lib/firestoreSync';
-import { buildFeedbackExportLog, type ProgressMap } from '../lib/store';
+import {
+  buildFeedbackExportLog,
+  isFollowUpAckActive,
+  type ProgressMap,
+} from '../lib/store';
 import type {
   StudyGoal,
   TestScope,
@@ -100,6 +104,7 @@ interface TeacherDashboardProps {
   onResolveFirstLoginFreeSelect: (decisions: Record<string, boolean>) => void;
   onUpdatePassThreshold: (studentId: string, threshold: number) => void;
   onUpdateStudyGoal: (studentId: string, goal: StudyGoal | null) => void;
+  onToggleFollowUpAck: (studentId: string, acknowledged: boolean) => void;
   onBulkUpdateTestScope: (studentIds: string[], scope: TestScope | null) => void;
   onUpdateStudentProfile: (updated: UserAccount) => Promise<void>;
   onBatchPurgeDateRecords: (targetDateJst: string, studentIds: string[]) => Promise<void>;
@@ -153,6 +158,7 @@ export function TeacherDashboard({
   onResolveFirstLoginFreeSelect,
   onUpdatePassThreshold,
   onUpdateStudyGoal,
+  onToggleFollowUpAck,
   onBulkUpdateTestScope,
   onUpdateStudentProfile,
   onBatchPurgeDateRecords,
@@ -1843,6 +1849,15 @@ export function TeacherDashboard({
               recentActivities={scopedRecentActivities}
               onSelectStudent={handleSelectStudent}
               onOpenRoster={() => setIsRosterOpen(true)}
+              onToggleFollowUpAck={(studentId, acknowledged) => {
+                onToggleFollowUpAck(studentId, acknowledged);
+                const stu = students.find((s) => s.id === studentId);
+                showToast(
+                  acknowledged
+                    ? `${stu?.name ?? '生徒'}を確認済み（現状維持OK）にしました`
+                    : `${stu?.name ?? '生徒'}の確認済みを解除しました`
+                );
+              }}
             />
           )}
 
@@ -1868,6 +1883,7 @@ export function TeacherDashboard({
                 const stuPortrait = computeStepPortrait(selectedProgress.completedStepIds.length);
                 const stuGoalPace = computeGoalPace(selectedProgress);
                 const stuTestProg = getTestScopeProgress(selectedProgress);
+                const stuAcked = isFollowUpAckActive(selectedProgress);
                 return (
                   <>
                     {/* Sleek Minimal Student Identity Bar */}
@@ -1937,7 +1953,31 @@ export function TeacherDashboard({
                       </div>
 
                       {/* Compact Icon Actions */}
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onToggleFollowUpAck(selectedStudent.id, !stuAcked);
+                            showToast(
+                              !stuAcked
+                                ? `${selectedStudent.name}を確認済み（レベル維持OK）にしました`
+                                : `${selectedStudent.name}の確認済みを解除しました`
+                            );
+                          }}
+                          className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-bold transition ${
+                            stuAcked
+                              ? 'border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                              : 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-500 hover:text-white'
+                          }`}
+                          title={
+                            stuAcked
+                              ? 'クリックで確認済み状態を解除'
+                              : 'レベルを戻さずこのまま様子見でOKとして「要フォロー」から外す'
+                          }
+                        >
+                          <Check className="h-3.5 w-3.5" />
+                          <span>{stuAcked ? '確認済み（維持OK）' : '確認済みにする（維持OK）'}</span>
+                        </button>
                         <button
                           type="button"
                           onClick={() => setTestScopeTargetIds([selectedStudent.id])}

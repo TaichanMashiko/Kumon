@@ -167,6 +167,15 @@ export interface StudyGoal {
   updatedAt: string;
 }
 
+export interface FollowUpAcknowledgment {
+  /** 確認時点のステップID */
+  stepId: string;
+  /** 確認時点の提出回数（新たに提出・不合格が増えたら自動で再アラート） */
+  attemptCount: number;
+  acknowledgedAt: string;
+  acknowledgedBy: string;
+}
+
 export interface StudentProgress {
   studentId: string;
   selfStudyEnabled: boolean;
@@ -191,6 +200,8 @@ export interface StudentProgress {
   studyGoal?: StudyGoal;
   /** 教員が設定したテスト範囲（ステップ自由選択OFFの生徒でも範囲内のステップは選択可能） */
   testScope?: TestScope;
+  /** 教員が「要確認・要フォローを確認済み（レベル維持でOK）」と判断した記録 */
+  followUpAcknowledged?: FollowUpAcknowledgment;
   /** LoL風フレンド欄でお気に入り登録した友人のユーザーID一覧 */
   favoriteFriendIds?: string[];
   clarityRatings: Record<string, ClarityRating>;

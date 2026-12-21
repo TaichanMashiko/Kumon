@@ -46,6 +46,7 @@ import {
   resetProgressStore,
   saveProgressStore,
   setActiveVariantForStep,
+  setStudentFollowUpAcknowledged,
   submitStepAttempt,
   toggleFavoriteFriend,
   toggleStudentFreeSelect,
@@ -596,6 +597,17 @@ export default function App() {
           onUpdateStudyGoal={(studentId, goal) => {
             setProgressStore((prev) => {
               const next = updateStudentStudyGoal(prev, studentId, goal);
+              persistIfFirebase(next[studentId]);
+              return next;
+            });
+          }}
+          onToggleFollowUpAck={(studentId, acknowledged) => {
+            setProgressStore((prev) => {
+              const next = setStudentFollowUpAcknowledged(
+                prev,
+                studentId,
+                acknowledged ? user.name : null
+              );
               persistIfFirebase(next[studentId]);
               return next;
             });

@@ -1,9 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
   ArrowUpRight,
   BookOpenCheck,
+  Check,
   CheckCircle2,
   Flame,
   RotateCcw,
@@ -12,7 +13,7 @@ import {
   Users,
 } from 'lucide-react';
 import { ALL_MICRO_STEPS, getStepSummary } from '../lib/contentLoader';
-import type { ProgressMap } from '../lib/store';
+import { isFollowUpAckActive, type ProgressMap } from '../lib/store';
 import type { UserAccount } from '../types/curriculum';
 
 export interface RecentActivityItem {
@@ -41,6 +42,7 @@ interface TeacherOverviewDashboardProps {
   recentActivities: RecentActivityItem[];
   onSelectStudent: (studentId: string) => void;
   onOpenRoster: () => void;
+  onToggleFollowUpAck?: (studentId: string, acknowledged: boolean) => void;
 }
 
 function formatRelativeTime(iso: string): string {
@@ -74,9 +76,22 @@ export function TeacherOverviewDashboard({
   recentActivities,
   onSelectStudent,
   onOpenRoster,
+  onToggleFollowUpAck,
 }: TeacherOverviewDashboardProps) {
   const [activityFilter, setActivityFilter] = useState<'all' | 'passed'>('all');
   const [hoveredDayIdx, setHoveredDayIdx] = useState<number | null>(null);
+  const [followUpFilter, setFollowUpFilter] = useState<
+    'action' | 'urgent' | 'watch' | 'acked' | 'healthy'
+  >('action');
+  const [highlightFollowUp, setHighlightFollowUp] = useState(false);
+  const followUpSectionRef = useRef<HTMLElement | null>(null);
+
+  const jumpToFollowUp = (filter: 'action' | 'urgent' | 'watch' | 'acked' | 'healthy') => {
+    setFollowUpFilter(filter);
+    setHighlightFollowUp(true);
+    followUpSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    setTimeout(() => setHighlightFollowUp(false), 1500);
+  };
 
   const nowMs = Date.now();
   const sevenDaysAgoMs = nowMs - 7 * 24 * 60 * 60 * 1000;
@@ -99,9 +114,13 @@ export function TeacherOverviewDashboard({
       reasons: string[];
       severity: number; // higher = more urgent
       lastActiveMs: number | null;
+      isAcknowledged: boolean;
+      acknowledgedBy?: string;
     }
 
     const atRiskList: AtRiskStudent[] = [];
+    const ackedList: AtRiskStudent[] = [];
+    const healthyList: AtRiskStudent[] = [];
     const stepStatsMap = new Map<
       string,
       {
@@ -200,20 +219,33 @@ export function TeacherOverviewDashboard({
         severity += 12;
       }
 
+      const isAcknowledged = isFollowUpAckActive(prog);
+      const entry: AtRiskStudent = {
+        student: stu,
+        avgAccuracy: avgAcc,
+        currentStepNum: curSum.index + 1,
+        currentStepTitle: curSum.title,
+        reasons,
+        severity,
+        lastActiveMs: lastMs,
+        isAcknowledged,
+        acknowledgedBy: prog.followUpAcknowledged?.acknowledgedBy,
+      };
+
       if (reasons.length > 0) {
-        atRiskList.push({
-          student: stu,
-          avgAccuracy: avgAcc,
-          currentStepNum: curSum.index + 1,
-          currentStepTitle: curSum.title,
-          reasons,
-          severity,
-          lastActiveMs: lastMs,
-        });
+        if (isAcknowledged) {
+          ackedList.push(entry);
+        } else {
+          atRiskList.push(entry);
+        }
+      } else {
+        healthyList.push(entry);
       }
     }
 
     atRiskList.sort((a, b) => b.severity - a.severity);
+    ackedList.sort((a, b) => b.severity - a.severity);
+    healthyList.sort((a, b) => b.currentStepNum - a.currentStepNum);
 
     // Weakest / highest-stumble steps across the group
     const weakSteps = Array.from(stepStatsMap.values())
@@ -244,6 +276,8 @@ export function TeacherOverviewDashboard({
       activeStudents7d,
       attempts7d,
       atRiskList,
+      ackedList,
+      healthyList,
       weakSteps,
     };
   }, [students, progressStore, nowMs, sevenDaysAgoMs]);
@@ -334,9 +368,28 @@ export function TeacherOverviewDashboard({
   const activeRatioPct =
     students.length > 0 ? Math.round((overview.activeStudents7d / students.length) * 100) : 0;
 
-  const urgentCount = overview.atRiskList.filter((r) => r.severity >= 40).length;
-  const watchCount = overview.atRiskList.filter((r) => r.severity >= 20 && r.severity < 40).length;
+  const urgentList = overview.atRiskList.filter((r) => r.severity >= 40);
+  const watchList = overview.atRiskList.filter((r) => r.severity >= 20 && r.severity < 40);
+  const urgentCount = urgentList.length;
+  const watchCount = watchList.length;
+  const ackedCount = overview.ackedList.length;
   const healthyCount = Math.max(0, students.length - urgentCount - watchCount);
+  const healthyDisplayList = [
+    ...overview.healthyList,
+    ...overview.ackedList,
+    ...overview.atRiskList.filter((r) => r.severity < 20),
+  ];
+
+  const visibleFollowUpList =
+    followUpFilter === 'urgent'
+      ? urgentList
+      : followUpFilter === 'watch'
+        ? watchList
+        : followUpFilter === 'acked'
+          ? overview.ackedList
+          : followUpFilter === 'healthy'
+            ? healthyDisplayList
+            : overview.atRiskList;
   const avgStepsPerStudent =
     students.length > 0 ? Math.round((overview.totalCompletedSteps / students.length) * 10) / 10 : 0;
   const avgCompletionPct = Math.min(
@@ -463,9 +516,20 @@ export function TeacherOverviewDashboard({
           </div>
         </div>
 
-        {/* Card 3: クラス学習コンディション（3色スタックバーグラフ） */}
-        <div className="flex flex-col justify-between rounded-2xl border border-neutral-200/90 bg-white p-4 shadow-2xs">
-          <div className="flex items-start justify-between gap-2">
+        {/* Card 3: クラス学習コンディション（クリックで該当生徒一覧へジャンプ） */}
+        <div
+          className="flex flex-col justify-between rounded-2xl border border-neutral-200/90 bg-white p-4 shadow-2xs transition hover:border-amber-300 hover:shadow-xs"
+        >
+          <button
+            type="button"
+            onClick={() =>
+              jumpToFollowUp(
+                urgentCount > 0 ? 'urgent' : watchCount > 0 ? 'watch' : 'action'
+              )
+            }
+            className="flex w-full items-start justify-between gap-2 text-left"
+            title="クリックして要フォロー生徒一覧へ移動"
+          >
             <div>
               <div className="flex items-center gap-1.5 text-xs font-bold text-neutral-500">
                 <AlertTriangle className="h-3.5 w-3.5 text-amber-600" />
@@ -478,47 +542,75 @@ export function TeacherOverviewDashboard({
                 <span className="text-xs font-semibold text-neutral-400">名（優先対応）</span>
               </div>
             </div>
-            <span className="rounded-lg bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
-              順調 {healthyCount}名
+            <span className="inline-flex items-center gap-0.5 rounded-lg bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+              <span>一覧へ</span>
+              <ArrowUpRight className="h-3 w-3" />
             </span>
-          </div>
+          </button>
 
           <div className="mt-3 space-y-1.5">
-            {/* 3-segment stacked health bar */}
-            <div className="flex h-3 w-full overflow-hidden rounded-full bg-neutral-100">
+            {/* 3-segment clickable stacked health bar */}
+            <div className="flex h-3.5 w-full overflow-hidden rounded-full bg-neutral-100">
               {students.length > 0 && (
                 <>
-                  <div
-                    className="h-full bg-emerald-500 transition-all"
-                    style={{ width: `${(healthyCount / students.length) * 100}%` }}
-                    title={`順調: ${healthyCount}名`}
-                  />
-                  <div
-                    className="h-full bg-amber-400 transition-all"
-                    style={{ width: `${(watchCount / students.length) * 100}%` }}
-                    title={`再挑戦中: ${watchCount}名`}
-                  />
-                  <div
-                    className="h-full bg-rose-500 transition-all"
-                    style={{ width: `${(urgentCount / students.length) * 100}%` }}
-                    title={`連続不合格・要優先: ${urgentCount}名`}
-                  />
+                  {healthyCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => jumpToFollowUp('healthy')}
+                      className="h-full bg-emerald-500 transition-all hover:brightness-110"
+                      style={{ width: `${(healthyCount / students.length) * 100}%` }}
+                      title={`順調: ${healthyCount}名（クリックで一覧表示）`}
+                      aria-label={`順調 ${healthyCount}名を表示`}
+                    />
+                  )}
+                  {watchCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => jumpToFollowUp('watch')}
+                      className="h-full bg-amber-400 transition-all hover:brightness-110"
+                      style={{ width: `${(watchCount / students.length) * 100}%` }}
+                      title={`確認: ${watchCount}名（クリックで一覧表示）`}
+                      aria-label={`確認 ${watchCount}名を表示`}
+                    />
+                  )}
+                  {urgentCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => jumpToFollowUp('urgent')}
+                      className="h-full bg-rose-500 transition-all hover:brightness-110"
+                      style={{ width: `${(urgentCount / students.length) * 100}%` }}
+                      title={`優先: ${urgentCount}名（クリックで一覧表示）`}
+                      aria-label={`優先 ${urgentCount}名を表示`}
+                    />
+                  )}
                 </>
               )}
             </div>
-            <div className="flex items-center justify-between text-[10px] font-semibold text-neutral-500">
-              <span className="inline-flex items-center gap-1">
+            <div className="flex items-center justify-between gap-1 text-[10px] font-semibold text-neutral-600">
+              <button
+                type="button"
+                onClick={() => jumpToFollowUp('healthy')}
+                className="inline-flex items-center gap-1 rounded px-1 py-0.5 transition hover:bg-emerald-50 hover:text-emerald-800"
+              >
                 <span className="h-2 w-2 rounded-full bg-emerald-500" />
                 順調 {healthyCount}
-              </span>
-              <span className="inline-flex items-center gap-1">
+              </button>
+              <button
+                type="button"
+                onClick={() => jumpToFollowUp('watch')}
+                className="inline-flex items-center gap-1 rounded px-1 py-0.5 transition hover:bg-amber-50 hover:text-amber-800"
+              >
                 <span className="h-2 w-2 rounded-full bg-amber-400" />
                 確認 {watchCount}
-              </span>
-              <span className="inline-flex items-center gap-1">
+              </button>
+              <button
+                type="button"
+                onClick={() => jumpToFollowUp('urgent')}
+                className="inline-flex items-center gap-1 rounded px-1 py-0.5 transition hover:bg-rose-50 hover:text-rose-800"
+              >
                 <span className="h-2 w-2 rounded-full bg-rose-500" />
                 優先 {urgentCount}
-              </span>
+              </button>
             </div>
           </div>
         </div>
@@ -814,15 +906,22 @@ export function TeacherOverviewDashboard({
 
       {/* Row 3: Priority Support (At-Risk Students) + Class Weakest Steps */}
       <div className="grid gap-5 lg:grid-cols-2">
-        {/* Left: Students Needing Support */}
-        <section className="rounded-2xl border border-neutral-200/90 bg-white p-5 shadow-2xs">
-          <div className="mb-3 flex items-center justify-between gap-2">
+        {/* Left: Students Needing Support (Filterable & Acknowledgeable) */}
+        <section
+          ref={followUpSectionRef}
+          className={`scroll-mt-20 rounded-2xl border bg-white p-5 shadow-2xs transition ${
+            highlightFollowUp
+              ? 'border-amber-400 ring-2 ring-amber-300/70'
+              : 'border-neutral-200/90'
+          }`}
+        >
+          <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
             <div>
               <h2 className="text-sm font-bold text-neutral-900">
                 要フォロー・個別確認おすすめ生徒
               </h2>
               <p className="mt-0.5 text-[11px] text-neutral-400">
-                連続不合格・低正答率・未学習の生徒を自動で上位表示（クリックで個別グラフへ）
+                生徒クリックで個別データへ移動／レベル維持でOKなら「確認済み」でクリアできます
               </p>
             </div>
             <button
@@ -835,22 +934,55 @@ export function TeacherOverviewDashboard({
             </button>
           </div>
 
-          {overview.atRiskList.length === 0 ? (
+          {/* Filter Tabs (Synced with Top KPI Graph Clicks) */}
+          <div className="mb-3 flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                { id: 'action', label: '要対応すべて', count: overview.atRiskList.length, activeCls: 'bg-neutral-900 text-white' },
+                { id: 'urgent', label: '優先', count: urgentCount, activeCls: 'bg-rose-600 text-white' },
+                { id: 'watch', label: '確認', count: watchCount, activeCls: 'bg-amber-500 text-white' },
+                { id: 'acked', label: '確認済み', count: ackedCount, activeCls: 'bg-teal-700 text-white' },
+                { id: 'healthy', label: '順調', count: healthyDisplayList.length, activeCls: 'bg-emerald-600 text-white' },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setFollowUpFilter(tab.id)}
+                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold transition ${
+                  followUpFilter === tab.id
+                    ? tab.activeCls
+                    : 'bg-neutral-100 text-neutral-600 hover:bg-neutral-200'
+                }`}
+              >
+                <span>{tab.label}</span>
+                <span className="font-mono text-[10px] opacity-85">{tab.count}</span>
+              </button>
+            ))}
+          </div>
+
+          {visibleFollowUpList.length === 0 ? (
             <div className="rounded-xl bg-emerald-50/60 py-8 text-center text-xs font-semibold text-emerald-800">
-              現在つまずきアラートが出ている生徒はいません。順調に進んでいます！
+              {followUpFilter === 'acked'
+                ? '現在「確認済み（現状維持OK）」になっている生徒はいません。'
+                : followUpFilter === 'healthy'
+                  ? '順調カテゴリの生徒はまだいません。'
+                  : 'この区分に該当する要フォロー生徒はいません。順調に進んでいます！'}
             </div>
           ) : (
-            <div className="max-h-72 divide-y divide-neutral-100 overflow-y-auto pr-1">
-              {overview.atRiskList.slice(0, 8).map((item) => (
-                <button
+            <div className="max-h-80 divide-y divide-neutral-100 overflow-y-auto pr-1">
+              {visibleFollowUpList.map((item) => (
+                <div
                   key={item.student.id}
-                  type="button"
-                  onClick={() => onSelectStudent(item.student.id)}
-                  className="group flex w-full items-center justify-between gap-3 py-2.5 text-left transition hover:bg-neutral-50/80"
+                  className="group flex items-center justify-between gap-2 py-2.5 transition hover:bg-neutral-50/80"
                 >
-                  <div className="min-w-0 flex-1">
+                  <button
+                    type="button"
+                    onClick={() => onSelectStudent(item.student.id)}
+                    className="min-w-0 flex-1 text-left"
+                  >
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-xs font-bold text-neutral-900">
+                      <span className="text-xs font-bold text-neutral-900 group-hover:text-teal-800">
                         {item.student.name}
                       </span>
                       <span className="text-[11px] text-neutral-400">
@@ -859,26 +991,73 @@ export function TeacherOverviewDashboard({
                       <span className="rounded bg-neutral-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-teal-800">
                         STEP {item.currentStepNum}
                       </span>
+                      {item.isAcknowledged && (
+                        <span className="inline-flex items-center gap-0.5 rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700">
+                          <Check className="h-2.5 w-2.5" />
+                          確認済み（維持OK）
+                        </span>
+                      )}
                     </div>
                     <div className="mt-1 flex flex-wrap gap-1">
-                      {item.reasons.map((r) => (
-                        <span
-                          key={r}
-                          className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
-                            item.severity >= 30
-                              ? 'bg-rose-50 text-rose-700'
-                              : item.severity >= 15
-                              ? 'bg-amber-50 text-amber-800'
-                              : 'bg-neutral-100 text-neutral-600'
-                          }`}
-                        >
-                          {r}
+                      {item.reasons.length > 0 ? (
+                        item.reasons.map((r) => (
+                          <span
+                            key={r}
+                            className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
+                              item.isAcknowledged
+                                ? 'bg-neutral-100 text-neutral-500'
+                                : item.severity >= 40
+                                  ? 'bg-rose-50 text-rose-700'
+                                  : item.severity >= 20
+                                    ? 'bg-amber-50 text-amber-800'
+                                    : 'bg-neutral-100 text-neutral-600'
+                            }`}
+                          >
+                            {r}
+                          </span>
+                        ))
+                      ) : (
+                        <span className="rounded-md bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700">
+                          順調に進行中
+                          {item.avgAccuracy !== null ? `（平均正答率 ${item.avgAccuracy}%）` : ''}
                         </span>
-                      ))}
+                      )}
                     </div>
+                  </button>
+
+                  <div className="flex shrink-0 items-center gap-1">
+                    {onToggleFollowUpAck && item.reasons.length > 0 && !item.isAcknowledged && (
+                      <button
+                        type="button"
+                        onClick={() => onToggleFollowUpAck(item.student.id, true)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-2 py-1 text-[10px] font-bold text-emerald-800 transition hover:bg-emerald-600 hover:text-white"
+                        title="レベルを戻さずこのまま進めてOKとして確認済みにする（新しく不合格が増えたら再表示されます）"
+                      >
+                        <Check className="h-3 w-3" />
+                        <span>確認済み</span>
+                      </button>
+                    )}
+                    {onToggleFollowUpAck && item.isAcknowledged && (
+                      <button
+                        type="button"
+                        onClick={() => onToggleFollowUpAck(item.student.id, false)}
+                        className="rounded-lg border border-neutral-200 bg-white px-2 py-1 text-[10px] font-semibold text-neutral-500 transition hover:border-amber-300 hover:text-amber-800"
+                        title="確認済みを解除して要フォロー一覧へ戻す"
+                      >
+                        解除
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => onSelectStudent(item.student.id)}
+                      className="rounded-lg p-1 text-neutral-300 transition hover:bg-neutral-100 hover:text-teal-700"
+                      title="個別グラフ・学習データを開く"
+                      aria-label={`${item.student.name}の個別データを開く`}
+                    >
+                      <ArrowUpRight className="h-4 w-4" />
+                    </button>
                   </div>
-                  <ArrowUpRight className="h-4 w-4 shrink-0 text-neutral-300 transition group-hover:text-teal-700" />
-                </button>
+                </div>
               ))}
             </div>
           )}

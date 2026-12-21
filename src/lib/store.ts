@@ -187,6 +187,48 @@ export function toggleStudentSelfStudy(
   return updated;
 }
 
+/**
+ * 教員が「確認済み（現状維持OK）」とした状態が現在も有効かどうかを判定する。
+ * 生徒が新しい提出を行ったり別ステップへ移ったりすると自動で再判定（有効解除）される。
+ */
+export function isFollowUpAckActive(progress: StudentProgress | undefined): boolean {
+  const ack = progress?.followUpAcknowledged;
+  if (!progress || !ack) return false;
+  return (
+    ack.stepId === progress.currentStepId &&
+    (progress.approvals?.length ?? 0) <= ack.attemptCount
+  );
+}
+
+/**
+ * 教員が要フォロー生徒を「確認済み（レベルを戻さず様子見OK）」または解除する
+ */
+export function setStudentFollowUpAcknowledged(
+  store: ProgressMap,
+  studentId: string,
+  teacherName: string | null
+): ProgressMap {
+  const current = store[studentId];
+  if (!current) return store;
+  const nextStudent: StudentProgress = { ...current };
+  if (teacherName) {
+    nextStudent.followUpAcknowledged = {
+      stepId: current.currentStepId,
+      attemptCount: Math.min(5000, current.approvals?.length ?? 0),
+      acknowledgedAt: new Date().toISOString(),
+      acknowledgedBy: teacherName.slice(0, 100) || '教員',
+    };
+  } else {
+    delete nextStudent.followUpAcknowledged;
+  }
+  const updated: ProgressMap = {
+    ...store,
+    [studentId]: nextStudent,
+  };
+  saveProgressStore(updated);
+  return updated;
+}
+
 export function toggleFavoriteFriend(
   store: ProgressMap,
   studentId: string,

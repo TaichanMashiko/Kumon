@@ -59,6 +59,7 @@ rules_version = '2';
 //       - remediationOutcomes: list (optional, <= 1000 items)
 //       - studyGoal: map (optional; targetStepId, targetDate YYYY-MM-DD, optional label <= 80 chars, optional ranges list of 1..10 StepRange maps [startStepId, endStepId, optional label <= 80 chars], setBy 'student'|'teacher', updatedAt ISO 8601)
 //       - testScope: map (optional; teacher-only to set/modify/clear; title 1..80 chars, optional examDate YYYY-MM-DD, ranges list of 1..10 StepRange maps [startStepId, endStepId, optional label <= 80 chars], updatedBy 1..100 chars, updatedAt ISO 8601)
+//       - followUpAcknowledged: map (optional; teacher-only to set/modify/clear; stepId 1..64 chars, attemptCount int 0..5000, acknowledgedAt ISO 8601, acknowledgedBy 1..100 chars)
 //       - favoriteFriendIds: list (optional, <= 100 items; student personal friend bookmark list)
 //
 //   Collection: /kumon_shared_variants/{variantId}
@@ -332,6 +333,16 @@ service cloud.firestore {
         && isValidKumonIsoDate(scope.updatedAt);
     }
 
+    function isValidKumonFollowUpAcknowledged(ack) {
+      return ack is map
+        && ack.keys().hasAll(['stepId', 'attemptCount', 'acknowledgedAt', 'acknowledgedBy'])
+        && ack.keys().hasOnly(['stepId', 'attemptCount', 'acknowledgedAt', 'acknowledgedBy'])
+        && ack.stepId is string && ack.stepId.size() >= 1 && ack.stepId.size() <= 64
+        && ack.attemptCount is int && ack.attemptCount >= 0 && ack.attemptCount <= 5000
+        && isValidKumonIsoDate(ack.acknowledgedAt)
+        && ack.acknowledgedBy is string && ack.acknowledgedBy.size() >= 1 && ack.acknowledgedBy.size() <= 100;
+    }
+
     function isValidKumonStudentProgress(data, studentId) {
       return data.keys().hasAll([
           'studentId', 'selfStudyEnabled', 'passThresholdPercent', 'completedStepIds',
@@ -344,7 +355,7 @@ service cloud.firestore {
           'currentStepId', 'streakCount', 'totalSolvedProblems', 'activeVariantByStep',
           'reviewQueueStepIds', 'clarityRatings', 'confusionNotes', 'approvals',
           'activeRemediation', 'remediationOutcomes', 'studyGoal', 'testScope',
-          'favoriteFriendIds'
+          'followUpAcknowledged', 'favoriteFriendIds'
         ])
         && data.studentId == studentId
         && isValidKumonDocId(studentId)
@@ -365,6 +376,7 @@ service cloud.firestore {
         && (!('remediationOutcomes' in data) || (data.remediationOutcomes is list && data.remediationOutcomes.size() <= 1000))
         && (!('studyGoal' in data) || isValidKumonStudyGoal(data.studyGoal))
         && (!('testScope' in data) || isValidKumonTestScope(data.testScope))
+        && (!('followUpAcknowledged' in data) || isValidKumonFollowUpAcknowledged(data.followUpAcknowledged))
         && (!('favoriteFriendIds' in data) || (data.favoriteFriendIds is list && data.favoriteFriendIds.size() <= 100));
     }
 
@@ -711,10 +723,10 @@ service cloud.firestore {
 
     // Student learning progress
     // Owner can read/write their own progress (initialized with selfStudyEnabled == true, passThresholdPercent == 90,
-    // without testScope, and either freeSelectEnabled/freeSelectReviewPending both omitted/false OR both true for
+    // without testScope or followUpAcknowledged, and either freeSelectEnabled/freeSelectReviewPending both omitted/false OR both true for
     // first-login teacher review; cannot modify selfStudyEnabled, passThresholdPercent, freeSelectEnabled,
-    // freeSelectReviewPending, or testScope after create);
-    // verified teachers have full read/write access to manage student progress (including setting/modifying/clearing testScope).
+    // freeSelectReviewPending, testScope, or followUpAcknowledged after create);
+    // verified teachers have full read/write access to manage student progress (including setting/modifying/clearing testScope and followUpAcknowledged).
     match /kumon_student_progress/{studentId} {
       allow read: if isKumonOwner(studentId) || isKumonTeacher();
 
@@ -726,6 +738,7 @@ service cloud.firestore {
             && incoming().selfStudyEnabled == true
             && incoming().passThresholdPercent == 90
             && !('testScope' in incoming())
+            && !('followUpAcknowledged' in incoming())
             && (
               (
                 (!('freeSelectEnabled' in incoming()) || incoming().freeSelectEnabled == false)
@@ -759,6 +772,10 @@ service cloud.firestore {
             && (
               (!('testScope' in incoming()) && !('testScope' in existing())) ||
               (('testScope' in incoming()) && ('testScope' in existing()) && incoming().testScope == existing().testScope)
+            )
+            && (
+              (!('followUpAcknowledged' in incoming()) && !('followUpAcknowledged' in existing())) ||
+              (('followUpAcknowledged' in incoming()) && ('followUpAcknowledged' in existing()) && incoming().followUpAcknowledged == existing().followUpAcknowledged)
             )
           )
         );
