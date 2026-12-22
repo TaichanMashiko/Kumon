@@ -703,7 +703,6 @@ export function StudentDashboard({
         setCelebration((cur) => (cur?.id === celebId ? null : cur));
       }, 2400);
 
-      const nextFailCount = consecutiveFailsOnStep + 1;
       setLastFailedAccuracy(accuracy);
       setTransitionBanner({
         kind: 'retry',
@@ -716,10 +715,8 @@ export function StudentDashboard({
               .join('＋')}）を新しい問題に入れ替えました。`
           : `正答率 ${accuracy}%（合格基準 ${passThreshold}%）でした。同じステップの類題（全${questionCount}問）に切り替わりました。`,
       });
-      // 同じステップで2回以上90%未満だった場合、つまずき診断＆戻り学習モーダルを自動表示！
-      if (nextFailCount >= 2 && remediationSteps.length > 0) {
-        setDiagnosisOpen(true);
-      }
+      // 不合格時は毎回「再挑戦する／前の関連ステップへ戻る」選択ポップアップを表示！
+      setDiagnosisOpen(true);
     }
 
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1687,15 +1684,19 @@ export function StudentDashboard({
         </div>
       )}
 
-      {/* Diagnostic Remediation Modal when student struggles repeatedly in self-study mode */}
-      {diagnosisOpen && remediationSteps.length > 0 && (
+      {/* Fail Choice & Remediation Modal (shown on every <90% attempt) */}
+      {diagnosisOpen && (
         <RemediationDiagnosisModal
+          currentStepNumber={stepIndex + 1}
           currentStepTitle={activeStep.frontmatter.title}
           currentStepStage={activeStep.frontmatter.stage}
-          failCount={Math.max(2, consecutiveFailsOnStep)}
+          lastAccuracy={lastFailedAccuracy}
+          passThreshold={passThreshold}
+          failCount={Math.max(1, consecutiveFailsOnStep)}
           candidates={remediationSteps}
           onAcceptRemediation={(remediationStepId, reasonText) => {
             setDiagnosisOpen(false);
+            setSelectedViewStepId(null);
             onStartRemediation(
               remediationStepId,
               activeStepId,
@@ -1705,7 +1706,7 @@ export function StudentDashboard({
             setTransitionBanner({
               kind: 'retry',
               message:
-                'おすすめの基礎ステップへ移動しました。90%以上で合格すると自動で元のステップへ戻ります。',
+                '選んだ関連基礎ステップへ移動しました。90%以上で合格すると自動で元のステップへ戻ります。',
             });
             window.scrollTo({ top: 0, behavior: 'smooth' });
           }}
