@@ -33,23 +33,13 @@ function makeUnifiedSpec(
     : unit.rangeLabel;
   const partTag = partSuffix ? `・${partSuffix}` : '';
 
-  const supplementDesc =
-    succeedCount > 0 && aiCount > 0
-      ? `同範囲の**サクシード ${succeedCount}問** と **AI類題 ${aiCount}問** を補充した全 **${totalCount}問**`
-      : succeedCount > 0
-        ? `同範囲の**サクシード ${succeedCount}問** を補充した全 **${totalCount}問**`
-        : `**AI類題 ${aiCount}問** を補充した全 **${totalCount}問**`;
-
   return {
     id,
     stage: unit.stage,
     category: unit.category,
     title: `【PRIME】${unit.sectionTitle}（${rangeLabel}${partTag}）`,
     questionCount: totalCount,
-    explanation:
-      `学校問題集『改訂版 PRIME ${unit.subject}』の **${rangeLabel}**（原題 **${origCount}問**）をそのまま収録し、${supplementDesc} のドリルです。` +
-      `90%未満でやり直したときは、**PRIME原題 ${origCount}問 はそのまま必ず出題**され、補充の類題部分だけが新しい問題に入れ替わります。\n\n` +
-      unit.explanation,
+    explanation: unit.explanation,
     template: 'prime_workbook',
     remediationIds: [...extraRemediation, ...unit.remediationIds],
     params: {
