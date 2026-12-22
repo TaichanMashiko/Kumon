@@ -1,6 +1,22 @@
 import { ALL_MICRO_STEPS, getStepSummary, resolveStepId } from './contentLoader';
 import type { StudentProgress, UserAccount } from '../types/curriculum';
 
+export interface RecentClearInfo {
+  stepNumber: number;
+  stepTitle: string;
+  clearedAt: string;
+}
+
+export interface FriendNiceReaction {
+  id: string;
+  targetStudentId: string;
+  fromStudentId: string;
+  fromDisplayName: string;
+  stepNumber: number;
+  clearedAt: string;
+  createdAt: string;
+}
+
 export interface AnonymousStandingEntry {
   studentId: string;
   /** フレンド欄検索・表示用の氏名（メールアドレスや出席番号は含まない） */
@@ -11,6 +27,8 @@ export interface AnonymousStandingEntry {
   weeklyClearedCount: number;
   weeklySolvedCount: number;
   totalSolvedProblems: number;
+  /** 直近でステップを合格クリアした記録（フレンド欄の過去1時間吹き出し用） */
+  recentClear?: RecentClearInfo;
   updatedAt: string;
 }
 
@@ -80,6 +98,23 @@ export function buildAnonymousStandingEntry(
 
   const cleanName = (user.name || '').trim().slice(0, 100);
 
+  // 直近の合格クリア記録（フレンド欄の1時間吹き出し用）
+  let recentClear: RecentClearInfo | undefined;
+  let latestPassMs = -1;
+  for (const app of progress.approvals || []) {
+    if (!app.passed || !app.approvedAt) continue;
+    const ts = Date.parse(app.approvedAt);
+    if (!Number.isNaN(ts) && ts > latestPassMs) {
+      latestPassMs = ts;
+      const sum = getStepSummary(app.stepId);
+      recentClear = {
+        stepNumber: Math.min(1000, Math.max(1, sum.index + 1)),
+        stepTitle: (sum.title || `STEP ${sum.index + 1}`).slice(0, 120),
+        clearedAt: app.approvedAt,
+      };
+    }
+  }
+
   return {
     studentId: user.id,
     ...(cleanName ? { displayName: cleanName } : {}),
@@ -92,8 +127,18 @@ export function buildAnonymousStandingEntry(
       10000000,
       Math.max(0, Math.round(progress.totalSolvedProblems ?? 0))
     ),
+    ...(recentClear ? { recentClear } : {}),
     updatedAt: new Date().toISOString(),
   };
+}
+
+export function buildFriendNiceId(
+  targetStudentId: string,
+  fromStudentId: string,
+  clearedAt: string
+): string {
+  const safeTs = (clearedAt || '').replace(/[^a-zA-Z0-9]/g, '').slice(0, 20) || 'now';
+  return `${targetStudentId.slice(0, 48)}_${fromStudentId.slice(0, 48)}_${safeTs}`;
 }
 
 function scoreEntry(e: AnonymousStandingEntry): number {

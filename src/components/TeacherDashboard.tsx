@@ -25,6 +25,7 @@ import {
   Settings,
   SlidersHorizontal,
   Sparkles,
+  Table2,
   Target,
   Trash2,
   UserCheck,
@@ -43,6 +44,7 @@ import {
   TeacherOverviewDashboard,
   type RecentActivityItem,
 } from './TeacherOverviewDashboard';
+import { TeacherProgressMatrixModal } from './TeacherProgressMatrixModal';
 import {
   ALL_MICRO_STEPS,
   getRemediationSteps,
@@ -174,6 +176,7 @@ export function TeacherDashboard({
   const [editingProfile, setEditingProfile] = useState(false);
   const [editingGoal, setEditingGoal] = useState(false);
   const [testScopeTargetIds, setTestScopeTargetIds] = useState<string[] | null>(null);
+  const [progressMatrixOpen, setProgressMatrixOpen] = useState<boolean>(false);
   const [implementPanelId, setImplementPanelId] = useState<string | null>(null);
   const [implementComments, setImplementComments] = useState<Record<string, string>>({});
   const [implementLoadingId, setImplementLoadingId] = useState<string | null>(null);
@@ -1783,6 +1786,16 @@ export function TeacherDashboard({
 
           <button
             type="button"
+            onClick={() => setProgressMatrixOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-teal-200 bg-teal-50 px-2.5 py-1.5 text-xs font-bold text-teal-900 transition hover:bg-teal-700 hover:text-white"
+            title="クラス×テスト範囲の〇△未マトリクス表とExcel対応CSVを出力"
+          >
+            <Table2 className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">進捗表・CSV</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setIsRosterOpen((prev) => !prev)}
             className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-bold transition ${
               isRosterOpen
@@ -2609,6 +2622,16 @@ export function TeacherDashboard({
             />
           </div>
         </div>
+      )}
+
+      {progressMatrixOpen && (
+        <TeacherProgressMatrixModal
+          students={students}
+          progressStore={progressStore}
+          initialClassKey={selectedClassKey}
+          onSelectStudent={handleSelectStudent}
+          onClose={() => setProgressMatrixOpen(false)}
+        />
       )}
 
       {toast && (

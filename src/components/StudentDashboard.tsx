@@ -11,11 +11,13 @@ import {
   FlaskConical,
   Layers,
   LayoutGrid,
+  Lightbulb,
   Loader2,
   Minus,
   PenLine,
   Plus,
   RotateCw,
+  Shuffle,
   Sparkles,
   X,
 } from 'lucide-react';
@@ -38,9 +40,11 @@ import {
   getTestScopeStepIdSet,
   isStepInTestScope,
 } from '../lib/testScopeUtils';
+import { getFirstMoveHint } from '../lib/firstMoveHint';
 import {
   getClassGroupForStanding,
   type AnonymousStandingEntry,
+  type FriendNiceReaction,
   type StudentStandingsSummary,
 } from '../lib/standings';
 import type {
@@ -57,6 +61,7 @@ import {
 } from './InteractivePracticeViews';
 import { MarkdownMath } from './MarkdownMath';
 import { RemediationDiagnosisModal } from './RemediationDiagnosisModal';
+import { TestMockExamModal } from './TestMockExamModal';
 import {
   computeStepPortrait,
   computeStudentRankBySteps,
@@ -69,7 +74,9 @@ interface StudentDashboardProps {
   progress: StudentProgress;
   standings?: StudentStandingsSummary | null;
   friendEntries?: AnonymousStandingEntry[];
+  friendNices?: FriendNiceReaction[];
   onToggleFavoriteFriend?: (friendId: string) => void;
+  onToggleFriendNice?: (friend: AnonymousStandingEntry) => void;
   selectedViewStepId?: string | null;
   onSelectViewStepId?: (stepId: string | null) => void;
   onRateClarity: (stepId: string, score: 1 | 2 | 3 | 4 | 5) => void;
@@ -117,7 +124,9 @@ export function StudentDashboard({
   progress,
   standings,
   friendEntries = [],
+  friendNices = [],
   onToggleFavoriteFriend,
+  onToggleFriendNice,
   selectedViewStepId: controlledViewStepId,
   onSelectViewStepId,
   onRateClarity,
@@ -267,6 +276,8 @@ export function StudentDashboard({
 
   // UI toggles (explanation & answers hidden by default!)
   const [showExplanation, setShowExplanation] = useState(false);
+  const [showFirstMoveHint, setShowFirstMoveHint] = useState(false);
+  const [mockExamOpen, setMockExamOpen] = useState(false);
   const [showAnswers, setShowAnswers] = useState(false);
   const [gradingPanelOpen, setGradingPanelOpen] = useState(false);
 
@@ -453,11 +464,34 @@ export function StudentDashboard({
     setCorrectCount(questionCount);
     setProblemMarks({});
     setShowExplanation(false);
+    setShowFirstMoveHint(false);
     setShowAnswers(false);
     setGradingPanelOpen(false);
     setConfirmOpen(false);
     setShowNoteForm(false);
   }, [activeStepId, activeVariantNum, questionCount]);
+
+  const getFirstMoveHintForPrompt = (problemPrompt?: string) =>
+    getFirstMoveHint({
+      title: activeStep.frontmatter.title,
+      category: activeStep.frontmatter.category,
+      stage: activeStep.frontmatter.stage,
+      explanation: worksheet.explanation,
+      workedExampleFirstStep: worksheet.workedExample.steps[0],
+      problemPrompt,
+    });
+
+  const stepFirstMoveHint = useMemo(
+    () =>
+      getFirstMoveHint({
+        title: activeStep.frontmatter.title,
+        category: activeStep.frontmatter.category,
+        stage: activeStep.frontmatter.stage,
+        explanation: worksheet.explanation,
+        workedExampleFirstStep: worksheet.workedExample.steps[0],
+      }),
+    [activeStep, worksheet.explanation, worksheet.workedExample.steps]
+  );
 
   const handleMarkProblem = (index: number, mark: ProblemMark) => {
     setProblemMarks((prev) => {
@@ -938,15 +972,26 @@ export function StudentDashboard({
               )}
             </div>
 
-            {!isFreeSelectMode && reviewableSteps.length > 0 && (
+            <div className="flex shrink-0 flex-wrap items-center gap-1.5">
               <button
                 type="button"
-                onClick={() => setReviewPickerOpen((prev) => !prev)}
-                className="shrink-0 rounded-lg border border-teal-200 bg-white px-2.5 py-1 text-[11px] font-bold text-teal-800 transition hover:bg-teal-50"
+                onClick={() => setMockExamOpen(true)}
+                className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-bold text-indigo-800 transition hover:bg-indigo-600 hover:text-white"
+                title="TEST範囲やPRIMEから単元を混ぜてランダム模試を出題します"
               >
-                {reviewPickerOpen ? '復習リストを閉じる' : '前のステップを復習する'}
+                <Shuffle className="h-3 w-3" />
+                <span>ランダム模試</span>
               </button>
-            )}
+              {!isFreeSelectMode && reviewableSteps.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setReviewPickerOpen((prev) => !prev)}
+                  className="shrink-0 rounded-lg border border-teal-200 bg-white px-2.5 py-1 text-[11px] font-bold text-teal-800 transition hover:bg-teal-50"
+                >
+                  {reviewPickerOpen ? '復習リストを閉じる' : '前のステップを復習する'}
+                </button>
+              )}
+            </div>
           </div>
 
           {/* Collapsible Past-Step Review Picker */}
@@ -1019,21 +1064,37 @@ export function StudentDashboard({
           {/* Calm Top Strip: Explanation Toggle + Compact/Standard Switch */}
           <div className="mb-3.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <button
-                type="button"
-                onClick={() => setShowExplanation((prev) => !prev)}
-                className="inline-flex items-center gap-2 rounded-xl border border-teal-200 bg-teal-50/60 px-3.5 py-1.5 text-xs font-bold text-teal-900 transition hover:bg-teal-100/70"
-              >
-                <BookOpen className="h-3.5 w-3.5 text-teal-700" />
-                <span>
-                  {showExplanation ? '解説・例題を閉じる' : '解き方の解説・例題を見る'}
-                </span>
-                {showExplanation ? (
-                  <ChevronUp className="h-3.5 w-3.5" />
-                ) : (
-                  <ChevronDown className="h-3.5 w-3.5" />
-                )}
-              </button>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setShowExplanation((prev) => !prev)}
+                  className="inline-flex items-center gap-2 rounded-xl border border-teal-200 bg-teal-50/60 px-3.5 py-1.5 text-xs font-bold text-teal-900 transition hover:bg-teal-100/70"
+                >
+                  <BookOpen className="h-3.5 w-3.5 text-teal-700" />
+                  <span>
+                    {showExplanation ? '解説・例題を閉じる' : '解き方の解説・例題を見る'}
+                  </span>
+                  {showExplanation ? (
+                    <ChevronUp className="h-3.5 w-3.5" />
+                  ) : (
+                    <ChevronDown className="h-3.5 w-3.5" />
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setShowFirstMoveHint((prev) => !prev)}
+                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition ${
+                    showFirstMoveHint
+                      ? 'border-amber-400 bg-amber-100 text-amber-950'
+                      : 'border-amber-200 bg-amber-50/70 text-amber-900 hover:bg-amber-100'
+                  }`}
+                  title="答えを見ずに、最初の考え方（最初の一手）だけを1行表示します"
+                >
+                  <Lightbulb className="h-3.5 w-3.5 text-amber-600" />
+                  <span>{showFirstMoveHint ? '最初の一手を隠す' : '最初の一手'}</span>
+                </button>
+              </div>
 
               {/* Practice Mode Switcher + Density Switcher */}
               <div className="flex flex-wrap items-center gap-2">
@@ -1121,6 +1182,18 @@ export function StudentDashboard({
                 )}
               </div>
             </div>
+
+            {showFirstMoveHint && (
+              <div className="mt-2.5 flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs leading-relaxed text-amber-950">
+                <Lightbulb className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+                <div className="min-w-0 flex-1">
+                  <span className="mr-1.5 font-black text-amber-800">最初の一手：</span>
+                  <span className="math-inline inline-block align-middle font-medium">
+                    <MarkdownMath content={stepFirstMoveHint} />
+                  </span>
+                </div>
+              </div>
+            )}
 
             {showExplanation && (
               <div className="mt-3 space-y-4 rounded-xl border border-teal-100 bg-teal-50/40 px-5 py-4 text-sm leading-relaxed text-slate-800">
@@ -1253,6 +1326,7 @@ export function StudentDashboard({
                 passThreshold={passThreshold}
                 selfStudyEnabled={progress.selfStudyEnabled}
                 splitProblemTag={splitProblemTag}
+                getFirstMoveHintForPrompt={getFirstMoveHintForPrompt}
                 onMarkProblem={handleMarkProblem}
                 onClearMarks={handleClearMarks}
                 onRequestSubmitGrade={() => setConfirmOpen(true)}
@@ -1266,6 +1340,7 @@ export function StudentDashboard({
                 passThreshold={passThreshold}
                 selfStudyEnabled={progress.selfStudyEnabled}
                 splitProblemTag={splitProblemTag}
+                getFirstMoveHintForPrompt={getFirstMoveHintForPrompt}
                 onMarkProblem={handleMarkProblem}
                 onClearMarks={handleClearMarks}
                 onRequestSubmitGrade={() => setConfirmOpen(true)}
@@ -1817,13 +1892,35 @@ export function StudentDashboard({
       </div>
     </div>
 
+    {/* TEST範囲ランダム模試モーダル（PRIMEのみオプション付き） */}
+    {mockExamOpen && (
+      <TestMockExamModal
+        progress={progress}
+        onJumpToStep={(stepId) => {
+          const canJump =
+            isFreeSelectMode ||
+            testScopeIdSet.has(resolveStepId(stepId)) ||
+            ALL_MICRO_STEPS.findIndex((s) => s.id === resolveStepId(stepId)) <=
+              highestReachedIndex;
+          if (canJump) {
+            setSelectedViewStepId(stepId);
+          } else {
+            showToast('このステップはまだ未到達のため直接開けません（自由選択またはTEST範囲で開けます）');
+          }
+        }}
+        onClose={() => setMockExamOpen(false)}
+      />
+    )}
+
     {/* LoL-Style Right Friend Progress Sidebar */}
     <FriendSidebar
       currentUserId={user.id}
       currentClassGroup={getClassGroupForStanding(user)}
       entries={friendEntries}
       favoriteIds={progress.favoriteFriendIds ?? []}
+      nices={friendNices}
       onToggleFavorite={(friendId) => onToggleFavoriteFriend?.(friendId)}
+      onToggleNice={onToggleFriendNice}
       open={friendSidebarOpen}
       onOpenChange={setFriendSidebarOpen}
     />

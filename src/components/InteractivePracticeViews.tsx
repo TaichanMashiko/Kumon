@@ -4,6 +4,8 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Lightbulb,
+  RotateCcw,
   RotateCw,
   X,
   XCircle,
@@ -26,6 +28,7 @@ interface FlashcardPracticeViewProps {
   passThreshold: number;
   selfStudyEnabled: boolean;
   splitProblemTag: (prompt: string) => ParsedProblemTag;
+  getFirstMoveHintForPrompt: (prompt: string) => string;
   onMarkProblem: (index: number, mark: ProblemMark) => void;
   onClearMarks: () => void;
   onRequestSubmitGrade: () => void;
@@ -33,6 +36,8 @@ interface FlashcardPracticeViewProps {
 
 /**
  * 1問ずつ表示して解き、カードをめくって丸付け（〇/×）するフラッシュカードモード
+ * ・「最初の一手」ヒント（答えを見ずに方針だけ確認）
+ * ・「×を付けた問題だけ」集中リトライモード搭載
  */
 export function FlashcardPracticeView({
   problems,
@@ -41,22 +46,40 @@ export function FlashcardPracticeView({
   passThreshold,
   selfStudyEnabled,
   splitProblemTag,
+  getFirstMoveHintForPrompt,
   onMarkProblem,
   onClearMarks,
   onRequestSubmitGrade,
 }: FlashcardPracticeViewProps) {
   const [currentIdx, setCurrentIdx] = useState(0);
   const [isFlipped, setIsFlipped] = useState(false);
+  const [showHint, setShowHint] = useState(false);
   const [showSummary, setShowSummary] = useState(false);
 
+  // ×問題だけの集中リトライ状態（元の本番スコアを改ざんせず安全に解き直せる）
+  const [retryQueue, setRetryQueue] = useState<number[] | null>(null);
+  const [retryPos, setRetryPos] = useState(0);
+  const [retryMarks, setRetryMarks] = useState<Record<number, ProblemMark>>({});
+
   const total = problems.length;
-  const safeIdx = Math.min(Math.max(0, currentIdx), Math.max(0, total - 1));
+  const isRetryMode = retryQueue !== null && retryQueue.length > 0;
+  const activeListIndices = isRetryMode
+    ? retryQueue
+    : problems.map((_, i) => i);
+  const activePos = isRetryMode
+    ? Math.min(Math.max(0, retryPos), activeListIndices.length - 1)
+    : Math.min(Math.max(0, currentIdx), Math.max(0, total - 1));
+  const activeProblemIdx = activeListIndices[activePos] ?? 0;
 
   // ステップ・類題が切り替わったら1問目へリセット
   useEffect(() => {
     setCurrentIdx(0);
     setIsFlipped(false);
+    setShowHint(false);
     setShowSummary(false);
+    setRetryQueue(null);
+    setRetryPos(0);
+    setRetryMarks({});
   }, [stepKey]);
 
   const markedEntries = Object.entries(marks);
@@ -70,34 +93,88 @@ export function FlashcardPracticeView({
   const accuracy = total > 0 ? Math.round((correctTotal / total) * 100) : 0;
   const willPass = accuracy >= passThreshold;
 
-  const goToIndex = (nextIdx: number) => {
-    const clamped = Math.min(Math.max(0, nextIdx), Math.max(0, total - 1));
-    setShowSummary(false);
-    setCurrentIdx(clamped);
+  const retryClearedCount = isRetryMode
+    ? retryQueue.filter((idx) => retryMarks[idx] === 'correct').length
+    : 0;
+  const retryAllDone =
+    isRetryMode && retryQueue.every((idx) => Boolean(retryMarks[idx]));
+
+  const startWrongOnlyRetry = () => {
+    if (wrongIndices.length === 0) return;
+    setRetryQueue([...wrongIndices]);
+    setRetryPos(0);
+    setRetryMarks({});
     setIsFlipped(false);
+    setShowHint(false);
+    setShowSummary(false);
+  };
+
+  const exitWrongOnlyRetry = () => {
+    setRetryQueue(null);
+    setRetryPos(0);
+    setRetryMarks({});
+    setIsFlipped(false);
+    setShowHint(false);
+    if (allMarked) {
+      setShowSummary(true);
+    }
+  };
+
+  const goToPosition = (nextPos: number) => {
+    const clamped = Math.min(Math.max(0, nextPos), Math.max(0, activeListIndices.length - 1));
+    setShowSummary(false);
+    if (isRetryMode) {
+      setRetryPos(clamped);
+    } else {
+      setCurrentIdx(clamped);
+    }
+    setIsFlipped(false);
+    setShowHint(false);
   };
 
   const handleMarkAndAdvance = (mark: ProblemMark) => {
-    onMarkProblem(safeIdx, mark);
+    if (isRetryMode) {
+      const nextRetryMarks = { ...retryMarks, [activeProblemIdx]: mark };
+      setRetryMarks(nextRetryMarks);
+      const doneCount = retryQueue.filter((idx) => Boolean(nextRetryMarks[idx])).length;
+      if (doneCount >= retryQueue.length) {
+        setIsFlipped(false);
+        setShowHint(false);
+        setShowSummary(true);
+        return;
+      }
+      // 次の未採点リトライ問題へ
+      for (let offset = 1; offset <= retryQueue.length; offset += 1) {
+        const candPos = (activePos + offset) % retryQueue.length;
+        if (!nextRetryMarks[retryQueue[candPos]]) {
+          setRetryPos(candPos);
+          setIsFlipped(false);
+          setShowHint(false);
+          return;
+        }
+      }
+      return;
+    }
 
-    // 次に未採点の問題を優先して進める（すべて採点済みになったら結果まとめへ）
-    const nextMarksCount = marks[safeIdx] ? markedCount : markedCount + 1;
+    onMarkProblem(activeProblemIdx, mark);
+
+    const nextMarksCount = marks[activeProblemIdx] ? markedCount : markedCount + 1;
     if (nextMarksCount >= total) {
       setIsFlipped(false);
+      setShowHint(false);
       setShowSummary(true);
       return;
     }
 
-    // safeIdxより後ろの未採点を探す → なければ先頭から探す
     let nextUnmarked = -1;
-    for (let i = safeIdx + 1; i < total; i += 1) {
+    for (let i = activeProblemIdx + 1; i < total; i += 1) {
       if (!marks[i]) {
         nextUnmarked = i;
         break;
       }
     }
     if (nextUnmarked === -1) {
-      for (let i = 0; i < safeIdx; i += 1) {
+      for (let i = 0; i < activeProblemIdx; i += 1) {
         if (!marks[i]) {
           nextUnmarked = i;
           break;
@@ -107,9 +184,11 @@ export function FlashcardPracticeView({
     if (nextUnmarked !== -1) {
       setCurrentIdx(nextUnmarked);
       setIsFlipped(false);
-    } else if (safeIdx + 1 < total) {
-      setCurrentIdx(safeIdx + 1);
+      setShowHint(false);
+    } else if (activeProblemIdx + 1 < total) {
+      setCurrentIdx(activeProblemIdx + 1);
       setIsFlipped(false);
+      setShowHint(false);
     }
   };
 
@@ -133,10 +212,10 @@ export function FlashcardPracticeView({
         setIsFlipped((prev) => !prev);
       } else if (e.key === 'ArrowLeft') {
         e.preventDefault();
-        if (safeIdx > 0) goToIndex(safeIdx - 1);
+        if (activePos > 0) goToPosition(activePos - 1);
       } else if (e.key === 'ArrowRight') {
         e.preventDefault();
-        if (safeIdx + 1 < total) goToIndex(safeIdx + 1);
+        if (activePos + 1 < activeListIndices.length) goToPosition(activePos + 1);
       } else if (isFlipped && (e.key === 'o' || e.key === 'O' || e.key === '1')) {
         e.preventDefault();
         handleMarkAndAdvance('correct');
@@ -151,65 +230,109 @@ export function FlashcardPracticeView({
 
   if (total === 0) return null;
 
-  const prob = problems[safeIdx];
+  const prob = problems[activeProblemIdx];
   const parsed = splitProblemTag(prob.prompt);
-  const currentMark = marks[safeIdx];
+  const currentMark = isRetryMode ? retryMarks[activeProblemIdx] : marks[activeProblemIdx];
+  const firstMoveHint = getFirstMoveHintForPrompt(parsed.body);
 
   return (
     <div className="space-y-4">
       {/* Progress & Question Navigator */}
-      <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3">
+      <div
+        className={`rounded-xl border p-3 ${
+          isRetryMode
+            ? 'border-rose-300 bg-rose-50/70'
+            : 'border-slate-200 bg-slate-50/80'
+        }`}
+      >
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div className="flex items-center gap-2">
-            <span className="font-mono font-black text-teal-800">
-              {showSummary ? '全問丸付け完了' : `第 ${safeIdx + 1} / ${total} 問`}
-            </span>
-            <span className="rounded-full bg-white px-2 py-0.5 font-mono text-[11px] font-bold text-slate-600 ring-1 ring-slate-200">
-              丸付け {markedCount}/{total}
-            </span>
-            {markedCount > 0 && (
-              <span className="rounded-full bg-emerald-50 px-2 py-0.5 font-mono text-[11px] font-bold text-emerald-800">
-                〇 {correctTotal} ・ × {wrongIndices.length}
-              </span>
+          <div className="flex flex-wrap items-center gap-2">
+            {isRetryMode ? (
+              <>
+                <span className="inline-flex items-center gap-1 rounded-full bg-rose-600 px-2.5 py-0.5 text-[11px] font-black text-white">
+                  <RotateCcw className="h-3 w-3" />
+                  ×問題 集中リトライ（{activePos + 1}/{retryQueue.length}問）
+                </span>
+                <span className="rounded-full bg-white px-2 py-0.5 font-mono text-[11px] font-bold text-rose-800 ring-1 ring-rose-200">
+                  リトライ正解 {retryClearedCount}/{retryQueue.length}
+                </span>
+              </>
+            ) : (
+              <>
+                <span className="font-mono font-black text-teal-800">
+                  {showSummary ? '全問丸付け完了' : `第 ${activeProblemIdx + 1} / ${total} 問`}
+                </span>
+                <span className="rounded-full bg-white px-2 py-0.5 font-mono text-[11px] font-bold text-slate-600 ring-1 ring-slate-200">
+                  丸付け {markedCount}/{total}
+                </span>
+                {markedCount > 0 && (
+                  <span className="rounded-full bg-emerald-50 px-2 py-0.5 font-mono text-[11px] font-bold text-emerald-800">
+                    〇 {correctTotal} ・ × {wrongIndices.length}
+                  </span>
+                )}
+              </>
             )}
           </div>
 
-          <div className="flex items-center gap-2">
-            {allMarked && !showSummary && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {isRetryMode ? (
               <button
                 type="button"
-                onClick={() => setShowSummary(true)}
-                className="rounded-lg bg-teal-700 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-teal-800"
+                onClick={exitWrongOnlyRetry}
+                className="rounded-lg border border-rose-300 bg-white px-2.5 py-1 text-[11px] font-bold text-rose-800 hover:bg-rose-50"
               >
-                結果まとめへ
+                全問に戻る
               </button>
-            )}
-            {markedCount > 0 && (
-              <button
-                type="button"
-                onClick={() => {
-                  onClearMarks();
-                  setShowSummary(false);
-                  setIsFlipped(false);
-                }}
-                className="text-[11px] font-semibold text-slate-500 underline-offset-2 hover:text-slate-800 hover:underline"
-              >
-                丸付けリセット
-              </button>
+            ) : (
+              <>
+                {wrongIndices.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={startWrongOnlyRetry}
+                    className="inline-flex items-center gap-1 rounded-lg bg-rose-600 px-2.5 py-1 text-[11px] font-bold text-white shadow-2xs transition hover:bg-rose-700"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    <span>×の{wrongIndices.length}問だけ解き直す</span>
+                  </button>
+                )}
+                {allMarked && !showSummary && (
+                  <button
+                    type="button"
+                    onClick={() => setShowSummary(true)}
+                    className="rounded-lg bg-teal-700 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-teal-800"
+                  >
+                    結果まとめへ
+                  </button>
+                )}
+                {markedCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClearMarks();
+                      setShowSummary(false);
+                      setIsFlipped(false);
+                      setShowHint(false);
+                    }}
+                    className="text-[11px] font-semibold text-slate-500 underline-offset-2 hover:text-slate-800 hover:underline"
+                  >
+                    丸付けリセット
+                  </button>
+                )}
+              </>
             )}
           </div>
         </div>
 
         {/* Clickable Question Number Pills */}
         <div className="mt-2.5 flex flex-wrap gap-1.5">
-          {problems.map((_, idx) => {
-            const m = marks[idx];
-            const isActive = !showSummary && idx === safeIdx;
+          {activeListIndices.map((probIdx, pos) => {
+            const m = isRetryMode ? retryMarks[probIdx] : marks[probIdx];
+            const isActive = !showSummary && pos === activePos;
             return (
               <button
-                key={`fc-dot-${idx}`}
+                key={`fc-dot-${probIdx}`}
                 type="button"
-                onClick={() => goToIndex(idx)}
+                onClick={() => goToPosition(pos)}
                 className={`flex h-7 min-w-7 items-center justify-center rounded-lg px-1.5 font-mono text-[11px] font-bold transition ${
                   m === 'correct'
                     ? 'bg-emerald-600 text-white'
@@ -217,9 +340,9 @@ export function FlashcardPracticeView({
                       ? 'bg-rose-500 text-white'
                       : 'border border-slate-300 bg-white text-slate-700 hover:border-teal-500'
                 } ${isActive ? 'ring-2 ring-teal-700 ring-offset-1' : ''}`}
-                title={`第${idx + 1}問${m === 'correct' ? '（〇正解）' : m === 'wrong' ? '（×不正解）' : '（未採点）'}`}
+                title={`第${probIdx + 1}問${m === 'correct' ? '（〇正解）' : m === 'wrong' ? '（×不正解）' : '（未採点）'}`}
               >
-                {m === 'correct' ? `${idx + 1}〇` : m === 'wrong' ? `${idx + 1}×` : idx + 1}
+                {m === 'correct' ? `${probIdx + 1}〇` : m === 'wrong' ? `${probIdx + 1}×` : probIdx + 1}
               </button>
             );
           })}
@@ -228,80 +351,131 @@ export function FlashcardPracticeView({
 
       {/* Main Flashcard OR Completion Summary */}
       {showSummary ? (
-        <div className="rounded-2xl border-2 border-teal-300 bg-gradient-to-br from-teal-50/60 via-white to-emerald-50/50 p-6 text-center shadow-xs">
-          <div className="inline-flex items-center gap-1.5 rounded-full bg-teal-700 px-3 py-1 text-xs font-black text-white">
-            <CheckCircle2 className="h-4 w-4" />
-            <span>全 {total} 問の丸付けが完了しました</span>
-          </div>
-
-          <div className="mt-4 flex items-baseline justify-center gap-2">
-            <span className="font-mono text-4xl font-black text-slate-900">
-              {correctTotal} / {total}
-            </span>
-            <span className="text-sm font-bold text-slate-500">問正解</span>
-            <span
-              className={`ml-1 rounded-xl px-2.5 py-1 font-mono text-lg font-black ${
-                willPass ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-900'
-              }`}
-            >
-              {accuracy}%
-            </span>
-          </div>
-
-          <p
-            className={`mt-2 text-xs font-bold ${
-              willPass ? 'text-emerald-700' : 'text-amber-700'
-            }`}
-          >
-            {willPass
-              ? `合格基準（${passThreshold}%以上）クリアです！採点結果を送信して次のステップへ進みましょう。`
-              : `合格基準（${passThreshold}%）まであと少し。送信すると同じステップの新しい類題に切り替わります。`}
-          </p>
-
-          {wrongIndices.length > 0 && (
-            <div className="mx-auto mt-4 max-w-md rounded-xl border border-rose-200 bg-rose-50/70 p-3 text-left">
-              <div className="text-[11px] font-bold text-rose-800">
-                間違えた問題を見直す（クリックでその問題カードへ）：
-              </div>
-              <div className="mt-2 flex flex-wrap gap-1.5">
-                {wrongIndices.map((idx) => (
-                  <button
-                    key={`review-wrong-${idx}`}
-                    type="button"
-                    onClick={() => goToIndex(idx)}
-                    className="rounded-lg border border-rose-300 bg-white px-2.5 py-1 font-mono text-xs font-bold text-rose-700 transition hover:bg-rose-600 hover:text-white"
-                  >
-                    第 {idx + 1} 問
-                  </button>
-                ))}
-              </div>
+        isRetryMode && retryAllDone ? (
+          <div className="rounded-2xl border-2 border-rose-300 bg-gradient-to-br from-rose-50/60 via-white to-amber-50/50 p-6 text-center shadow-xs">
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-rose-600 px-3 py-1 text-xs font-black text-white">
+              <RotateCcw className="h-3.5 w-3.5" />
+              <span>×問題の集中リトライ完了！</span>
             </div>
-          )}
-
-          <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
-            <button
-              type="button"
-              onClick={() => goToIndex(0)}
-              className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 transition hover:bg-slate-50"
-            >
-              問題カードを見直す
-            </button>
-            {selfStudyEnabled ? (
+            <div className="mt-3 text-lg font-black text-slate-900">
+              {retryQueue.length}問中 <span className="text-emerald-700">{retryClearedCount}問</span> 解き直せました！
+            </div>
+            <p className="mt-1 text-xs text-slate-600">
+              ※本番の成績は初回の丸付け結果（{correctTotal}/{total}問・{accuracy}%）が保持されています。
+            </p>
+            <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+              {retryQueue.some((idx) => retryMarks[idx] === 'wrong') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const stillWrong = retryQueue.filter((idx) => retryMarks[idx] === 'wrong');
+                    setRetryQueue(stillWrong);
+                    setRetryPos(0);
+                    setRetryMarks({});
+                    setShowSummary(false);
+                    setIsFlipped(false);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-rose-300 bg-white px-4 py-2.5 text-xs font-bold text-rose-700 hover:bg-rose-50"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  <span>まだ×の{retryQueue.filter((idx) => retryMarks[idx] === 'wrong').length}問をもう1回</span>
+                </button>
+              )}
               <button
                 type="button"
-                onClick={onRequestSubmitGrade}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-6 py-2.5 text-xs font-black text-white shadow-sm transition hover:bg-teal-800"
+                onClick={exitWrongOnlyRetry}
+                className="rounded-xl bg-teal-700 px-5 py-2.5 text-xs font-black text-white hover:bg-teal-800"
               >
-                <Check className="h-4 w-4" />
-                <span>この結果で採点結果を送信する</span>
+                全問の結果画面へ戻る
               </button>
-            ) : (
-              <span className="text-xs font-semibold text-slate-500">
-                ノートを先生に見せて確認してもらいましょう。
-              </span>
-            )}
+            </div>
           </div>
-        </div>
+        ) : (
+          <div className="rounded-2xl border-2 border-teal-300 bg-gradient-to-br from-teal-50/60 via-white to-emerald-50/50 p-6 text-center shadow-xs">
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-teal-700 px-3 py-1 text-xs font-black text-white">
+              <CheckCircle2 className="h-4 w-4" />
+              <span>全 {total} 問の丸付けが完了しました</span>
+            </div>
+
+            <div className="mt-4 flex items-baseline justify-center gap-2">
+              <span className="font-mono text-4xl font-black text-slate-900">
+                {correctTotal} / {total}
+              </span>
+              <span className="text-sm font-bold text-slate-500">問正解</span>
+              <span
+                className={`ml-1 rounded-xl px-2.5 py-1 font-mono text-lg font-black ${
+                  willPass ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-900'
+                }`}
+              >
+                {accuracy}%
+              </span>
+            </div>
+
+            <p
+              className={`mt-2 text-xs font-bold ${
+                willPass ? 'text-emerald-700' : 'text-amber-700'
+              }`}
+            >
+              {willPass
+                ? `合格基準（${passThreshold}%以上）クリアです！採点結果を送信して次のステップへ進みましょう。`
+                : `合格基準（${passThreshold}%）まであと少し。先に×の問題だけ解き直すか、送信して新しい類題に挑戦しよう！`}
+            </p>
+
+            {wrongIndices.length > 0 && (
+              <div className="mx-auto mt-4 max-w-md rounded-xl border border-rose-200 bg-rose-50/70 p-3 text-left">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold text-rose-800">
+                    間違えた問題（{wrongIndices.length}問）
+                  </span>
+                  <button
+                    type="button"
+                    onClick={startWrongOnlyRetry}
+                    className="inline-flex items-center gap-1 rounded-lg bg-rose-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-rose-700"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    <span>×の{wrongIndices.length}問だけ集中リトライ</span>
+                  </button>
+                </div>
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {wrongIndices.map((idx) => (
+                    <button
+                      key={`review-wrong-${idx}`}
+                      type="button"
+                      onClick={() => goToPosition(idx)}
+                      className="rounded-lg border border-rose-300 bg-white px-2.5 py-1 font-mono text-xs font-bold text-rose-700 transition hover:bg-rose-600 hover:text-white"
+                    >
+                      第 {idx + 1} 問
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => goToPosition(0)}
+                className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 transition hover:bg-slate-50"
+              >
+                問題カードを見直す
+              </button>
+              {selfStudyEnabled ? (
+                <button
+                  type="button"
+                  onClick={onRequestSubmitGrade}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-6 py-2.5 text-xs font-black text-white shadow-sm transition hover:bg-teal-800"
+                >
+                  <Check className="h-4 w-4" />
+                  <span>この結果で採点結果を送信する</span>
+                </button>
+              ) : (
+                <span className="text-xs font-semibold text-slate-500">
+                  ノートを先生に見せて確認してもらいましょう。
+                </span>
+              )}
+            </div>
+          </div>
+        )
       ) : (
         <>
           {/* Single Big 3D Flip Card */}
@@ -332,7 +506,7 @@ export function FlashcardPracticeView({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <span className="flex h-8 w-8 items-center justify-center rounded-full bg-teal-700 font-mono text-sm font-black text-white shadow-2xs">
-                      {safeIdx + 1}
+                      {activeProblemIdx + 1}
                     </span>
                     <span className="text-xs font-bold text-slate-500">問題</span>
                     {parsed.tag && (
@@ -350,24 +524,58 @@ export function FlashcardPracticeView({
                     )}
                   </div>
 
-                  {currentMark && (
-                    <span
-                      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-black ${
-                        currentMark === 'correct'
-                          ? 'bg-emerald-100 text-emerald-800'
-                          : 'bg-rose-100 text-rose-800'
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setShowHint((prev) => !prev);
+                      }}
+                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-bold transition ${
+                        showHint
+                          ? 'border-amber-400 bg-amber-100 text-amber-950'
+                          : 'border-amber-200 bg-amber-50/80 text-amber-900 hover:bg-amber-100'
                       }`}
+                      title="答えを見ずに、最初の方針（最初の一手）だけ確認します"
                     >
-                      {currentMark === 'correct' ? '〇 正解済' : '× 間違い'}
-                    </span>
-                  )}
+                      <Lightbulb className="h-3.5 w-3.5 text-amber-600" />
+                      <span>{showHint ? 'ヒントを隠す' : '最初の一手'}</span>
+                    </button>
+
+                    {currentMark && (
+                      <span
+                        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-black ${
+                          currentMark === 'correct'
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : 'bg-rose-100 text-rose-800'
+                        }`}
+                      >
+                        {currentMark === 'correct' ? '〇 正解済' : '× 間違い'}
+                      </span>
+                    )}
+                  </div>
                 </div>
 
-                <div className="my-6 overflow-x-auto text-center">
+                <div className="my-5 overflow-x-auto text-center">
                   <div className="math-inline inline-block text-left text-lg font-medium text-slate-950 sm:text-xl">
                     <MarkdownMath content={parsed.body} />
                   </div>
                 </div>
+
+                {showHint && (
+                  <div
+                    onClick={(e) => e.stopPropagation()}
+                    className="mb-3 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-left text-xs leading-relaxed text-amber-950"
+                  >
+                    <div className="mb-0.5 flex items-center gap-1 text-[10px] font-black text-amber-800">
+                      <Lightbulb className="h-3 w-3" />
+                      <span>最初の一手ヒント</span>
+                    </div>
+                    <div className="math-inline font-medium">
+                      <MarkdownMath content={firstMoveHint} />
+                    </div>
+                  </div>
+                )}
 
                 <div className="flex items-center justify-center gap-1.5 text-xs font-bold text-teal-700">
                   <RotateCw className="h-3.5 w-3.5" />
@@ -375,12 +583,12 @@ export function FlashcardPracticeView({
                 </div>
               </div>
 
-              {/* BACK: Answer */}
+              {/* BACK: Answer (Opaque!) */}
               <div className="ms-flip-face ms-flip-back flex min-h-[240px] flex-col justify-between rounded-2xl border-2 border-teal-600 bg-[#F0FDFA] p-6 shadow-[0_8px_26px_rgba(15,118,110,0.16)] sm:p-8">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <span className="flex h-8 w-8 items-center justify-center rounded-full bg-teal-700 font-mono text-sm font-black text-white">
-                      {safeIdx + 1}
+                      {activeProblemIdx + 1}
                     </span>
                     <span className="rounded-md bg-teal-700 px-2 py-0.5 text-xs font-black text-white">
                       答え
@@ -403,8 +611,7 @@ export function FlashcardPracticeView({
                   </div>
                 </div>
 
-                {/* Subtle Problem Reminder on Answer Side */}
-                <div className="rounded-lg border border-slate-200/80 bg-white/80 px-3 py-2 text-xs text-slate-500">
+                <div className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-600">
                   <span className="mr-1.5 font-bold text-slate-400">問題:</span>
                   <span className="math-inline inline-block align-middle">
                     <MarkdownMath content={parsed.body} />
@@ -418,8 +625,8 @@ export function FlashcardPracticeView({
           <div className="mx-auto flex max-w-2xl flex-wrap items-center justify-between gap-2.5">
             <button
               type="button"
-              disabled={safeIdx === 0}
-              onClick={() => goToIndex(safeIdx - 1)}
+              disabled={activePos === 0}
+              onClick={() => goToPosition(activePos - 1)}
               className="inline-flex items-center gap-1 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-xs font-bold text-slate-700 transition hover:bg-slate-50 disabled:opacity-40"
             >
               <ChevronLeft className="h-4 w-4" />
@@ -458,8 +665,8 @@ export function FlashcardPracticeView({
 
             <button
               type="button"
-              disabled={safeIdx + 1 >= total}
-              onClick={() => goToIndex(safeIdx + 1)}
+              disabled={activePos + 1 >= activeListIndices.length}
+              onClick={() => goToPosition(activePos + 1)}
               className="inline-flex items-center gap-1 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-xs font-bold text-slate-700 transition hover:bg-slate-50 disabled:opacity-40"
             >
               <span>次へ</span>
@@ -484,6 +691,7 @@ interface FlipGridPracticeViewProps {
   passThreshold: number;
   selfStudyEnabled: boolean;
   splitProblemTag: (prompt: string) => ParsedProblemTag;
+  getFirstMoveHintForPrompt: (prompt: string) => string;
   onMarkProblem: (index: number, mark: ProblemMark) => void;
   onClearMarks: () => void;
   onRequestSubmitGrade: () => void;
@@ -491,6 +699,8 @@ interface FlipGridPracticeViewProps {
 
 /**
  * 一覧のまま、問題カードをクリックすると3Dで裏返って答えが表示されるモード
+ * ・各カードに「💡一手」ヒント
+ * ・「×の〇問だけ解き直す」フィルタリトライ搭載
  */
 export function FlipGridPracticeView({
   problems,
@@ -500,22 +710,37 @@ export function FlipGridPracticeView({
   passThreshold,
   selfStudyEnabled,
   splitProblemTag,
+  getFirstMoveHintForPrompt,
   onMarkProblem,
   onClearMarks,
   onRequestSubmitGrade,
 }: FlipGridPracticeViewProps) {
   const [flippedMap, setFlippedMap] = useState<Record<number, boolean>>({});
+  const [hintOpenMap, setHintOpenMap] = useState<Record<number, boolean>>({});
+  const [wrongOnlyIndices, setWrongOnlyIndices] = useState<number[] | null>(null);
+  const [retryMarks, setRetryMarks] = useState<Record<number, ProblemMark>>({});
 
   useEffect(() => {
     setFlippedMap({});
+    setHintOpenMap({});
+    setWrongOnlyIndices(null);
+    setRetryMarks({});
   }, [stepKey]);
 
   const total = problems.length;
-  const flippedCount = Object.values(flippedMap).filter(Boolean).length;
+  const isRetryMode = wrongOnlyIndices !== null && wrongOnlyIndices.length > 0;
+  const visibleIndices = isRetryMode
+    ? wrongOnlyIndices
+    : problems.map((_, i) => i);
+
+  const flippedCount = visibleIndices.filter((idx) => Boolean(flippedMap[idx])).length;
   const markedEntries = Object.entries(marks);
   const markedCount = markedEntries.length;
   const correctTotal = markedEntries.filter(([, m]) => m === 'correct').length;
-  const wrongTotal = markedEntries.filter(([, m]) => m === 'wrong').length;
+  const wrongIndices = markedEntries
+    .filter(([, m]) => m === 'wrong')
+    .map(([i]) => Number(i))
+    .sort((a, b) => a - b);
   const allMarked = total > 0 && markedCount >= total;
   const accuracy = total > 0 ? Math.round((correctTotal / total) * 100) : 0;
 
@@ -523,36 +748,91 @@ export function FlipGridPracticeView({
     setFlippedMap((prev) => ({ ...prev, [idx]: !prev[idx] }));
   };
 
-  const flipAll = (toBack: boolean) => {
+  const flipAllVisible = (toBack: boolean) => {
     if (!toBack) {
       setFlippedMap({});
       return;
     }
     const next: Record<number, boolean> = {};
-    for (let i = 0; i < total; i += 1) next[i] = true;
+    for (const idx of visibleIndices) next[idx] = true;
     setFlippedMap(next);
+  };
+
+  const startWrongRetry = () => {
+    if (wrongIndices.length === 0) return;
+    setWrongOnlyIndices([...wrongIndices]);
+    setRetryMarks({});
+    setFlippedMap({});
+    setHintOpenMap({});
+  };
+
+  const exitWrongRetry = () => {
+    setWrongOnlyIndices(null);
+    setRetryMarks({});
+    setFlippedMap({});
   };
 
   return (
     <div className="space-y-3">
       {/* Compact Helper Strip for Flip-Grid Mode */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-teal-200/80 bg-teal-50/60 px-3 py-2 text-xs">
+      <div
+        className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs ${
+          isRetryMode
+            ? 'border-rose-300 bg-rose-50/80'
+            : 'border-teal-200/80 bg-teal-50/60'
+        }`}
+      >
         <div className="flex flex-wrap items-center gap-2 text-teal-950">
-          <RotateCw className="h-3.5 w-3.5 text-teal-700" />
-          <span className="font-bold">
-            問題カードをクリックすると裏返って答えが出ます
-          </span>
-          {markedCount > 0 && (
-            <span className="rounded-full bg-white px-2 py-0.5 font-mono text-[11px] font-bold text-slate-700 ring-1 ring-teal-200">
-              丸付け {markedCount}/{total}（〇{correctTotal}・×{wrongTotal}）
-            </span>
+          {isRetryMode ? (
+            <>
+              <RotateCcw className="h-3.5 w-3.5 text-rose-600" />
+              <span className="font-black text-rose-900">
+                ×を付けた {wrongOnlyIndices.length}問だけ表示中（集中リトライ）
+              </span>
+              <span className="rounded-full bg-white px-2 py-0.5 font-mono text-[11px] font-bold text-rose-800 ring-1 ring-rose-200">
+                解き直し〇 {wrongOnlyIndices.filter((i) => retryMarks[i] === 'correct').length}/
+                {wrongOnlyIndices.length}
+              </span>
+            </>
+          ) : (
+            <>
+              <RotateCw className="h-3.5 w-3.5 text-teal-700" />
+              <span className="font-bold">
+                問題カードをクリックすると裏返って答えが出ます
+              </span>
+              {markedCount > 0 && (
+                <span className="rounded-full bg-white px-2 py-0.5 font-mono text-[11px] font-bold text-slate-700 ring-1 ring-teal-200">
+                  丸付け {markedCount}/{total}（〇{correctTotal}・×{wrongIndices.length}）
+                </span>
+              )}
+            </>
           )}
         </div>
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {isRetryMode ? (
+            <button
+              type="button"
+              onClick={exitWrongRetry}
+              className="rounded-lg border border-rose-300 bg-white px-2.5 py-1 text-[11px] font-bold text-rose-800 hover:bg-rose-50"
+            >
+              全問表示に戻る
+            </button>
+          ) : (
+            wrongIndices.length > 0 && (
+              <button
+                type="button"
+                onClick={startWrongRetry}
+                className="inline-flex items-center gap-1 rounded-lg bg-rose-600 px-2.5 py-1 text-[11px] font-bold text-white shadow-2xs transition hover:bg-rose-700"
+              >
+                <RotateCcw className="h-3 w-3" />
+                <span>×の{wrongIndices.length}問だけ解き直す</span>
+              </button>
+            )
+          )}
           {flippedCount > 0 ? (
             <button
               type="button"
-              onClick={() => flipAll(false)}
+              onClick={() => flipAllVisible(false)}
               className="rounded-lg border border-teal-300 bg-white px-2.5 py-1 text-[11px] font-bold text-teal-800 hover:bg-teal-50"
             >
               すべて表に戻す
@@ -560,13 +840,13 @@ export function FlipGridPracticeView({
           ) : (
             <button
               type="button"
-              onClick={() => flipAll(true)}
+              onClick={() => flipAllVisible(true)}
               className="rounded-lg border border-teal-300 bg-white px-2.5 py-1 text-[11px] font-bold text-teal-800 hover:bg-teal-50"
             >
               すべて裏返す
             </button>
           )}
-          {markedCount > 0 && (
+          {!isRetryMode && markedCount > 0 && (
             <button
               type="button"
               onClick={onClearMarks}
@@ -586,10 +866,13 @@ export function FlipGridPracticeView({
             : 'grid grid-cols-1 gap-3 sm:grid-cols-2'
         }
       >
-        {problems.map((prob, idx) => {
+        {visibleIndices.map((idx) => {
+          const prob = problems[idx];
+          if (!prob) return null;
           const parsed = splitProblemTag(prob.prompt);
           const isFlipped = Boolean(flippedMap[idx]);
-          const mark = marks[idx];
+          const isHintOpen = Boolean(hintOpenMap[idx]);
+          const mark = isRetryMode ? retryMarks[idx] : marks[idx];
 
           return (
             <div key={`${stepKey}-flip-${idx}`} className="ms-flip-scene">
@@ -606,7 +889,7 @@ export function FlipGridPracticeView({
                 aria-label={`第${idx + 1}問 ${isFlipped ? '問題に戻す' : '裏返して答えを見る'}`}
                 className={`ms-flip-inner h-full cursor-pointer ${isFlipped ? 'is-flipped' : ''}`}
               >
-                {/* FRONT: Problem */}
+                {/* FRONT: Problem (Opaque!) */}
                 <div
                   className={`ms-flip-face ms-flip-front flex flex-col justify-between rounded-xl border-[1.5px] shadow-[0_1px_3px_rgba(15,23,42,0.07)] transition hover:border-teal-700 ${
                     mark === 'correct'
@@ -654,11 +937,41 @@ export function FlipGridPracticeView({
                     </div>
                   </div>
 
-                  <div className="mt-2 flex items-center justify-between border-t border-slate-100 pt-1.5 text-[10px] font-semibold text-slate-400">
-                    <span className="inline-flex items-center gap-1">
-                      <RotateCw className="h-2.5 w-2.5" />
-                      タップで答え
-                    </span>
+                  {isHintOpen && (
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      className="mt-2 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-[11px] leading-relaxed text-amber-950"
+                    >
+                      <span className="mr-1 font-black text-amber-800">一手:</span>
+                      <span className="math-inline inline-block align-middle">
+                        <MarkdownMath content={getFirstMoveHintForPrompt(parsed.body)} />
+                      </span>
+                    </div>
+                  )}
+
+                  <div className="mt-2 flex items-center justify-between gap-1 border-t border-slate-100 pt-1.5 text-[10px] font-semibold text-slate-400">
+                    <div className="flex items-center gap-2">
+                      <span className="inline-flex items-center gap-1">
+                        <RotateCw className="h-2.5 w-2.5" />
+                        タップで答え
+                      </span>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setHintOpenMap((prev) => ({ ...prev, [idx]: !prev[idx] }));
+                        }}
+                        className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-bold transition ${
+                          isHintOpen
+                            ? 'bg-amber-200 text-amber-950'
+                            : 'bg-amber-50 text-amber-800 hover:bg-amber-100'
+                        }`}
+                        title="最初の一手ヒントを表示"
+                      >
+                        <Lightbulb className="h-2.5 w-2.5" />
+                        <span>一手</span>
+                      </button>
+                    </div>
                     {mark === 'correct' && (
                       <span className="font-black text-emerald-700">〇 正解</span>
                     )}
@@ -668,7 +981,7 @@ export function FlipGridPracticeView({
                   </div>
                 </div>
 
-                {/* BACK: Answer + Inline 〇/× Marking */}
+                {/* BACK: Answer + Inline 〇/× Marking (Opaque!) */}
                 <div
                   className={`ms-flip-face ms-flip-back flex flex-col justify-between rounded-xl border-2 border-teal-600 bg-[#F0FDFA] shadow-sm ${
                     useCompactGrid ? 'px-3 py-2.5' : 'px-4 py-3'
@@ -699,7 +1012,13 @@ export function FlipGridPracticeView({
                     >
                       <button
                         type="button"
-                        onClick={() => onMarkProblem(idx, 'correct')}
+                        onClick={() => {
+                          if (isRetryMode) {
+                            setRetryMarks((prev) => ({ ...prev, [idx]: 'correct' }));
+                          } else {
+                            onMarkProblem(idx, 'correct');
+                          }
+                        }}
                         className={`inline-flex items-center gap-0.5 rounded-md px-2 py-0.5 text-[10px] font-black transition ${
                           mark === 'correct'
                             ? 'bg-emerald-600 text-white shadow-2xs'
@@ -712,7 +1031,13 @@ export function FlipGridPracticeView({
                       </button>
                       <button
                         type="button"
-                        onClick={() => onMarkProblem(idx, 'wrong')}
+                        onClick={() => {
+                          if (isRetryMode) {
+                            setRetryMarks((prev) => ({ ...prev, [idx]: 'wrong' }));
+                          } else {
+                            onMarkProblem(idx, 'wrong');
+                          }
+                        }}
                         className={`inline-flex items-center gap-0.5 rounded-md px-2 py-0.5 text-[10px] font-black transition ${
                           mark === 'wrong'
                             ? 'bg-rose-500 text-white shadow-2xs'
@@ -733,7 +1058,7 @@ export function FlipGridPracticeView({
       </div>
 
       {/* Convenient Submit Strip once all cards are marked in Flip-Grid mode */}
-      {allMarked && selfStudyEnabled && (
+      {!isRetryMode && allMarked && selfStudyEnabled && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border-2 border-teal-300 bg-teal-50/70 px-4 py-3">
           <div className="text-xs font-bold text-teal-950">
             全 {total} 問の丸付け完了：
@@ -744,14 +1069,26 @@ export function FlipGridPracticeView({
               {accuracy >= passThreshold ? '合格基準クリア！' : `合格基準 ${passThreshold}%`}
             </span>
           </div>
-          <button
-            type="button"
-            onClick={onRequestSubmitGrade}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-black text-white shadow-xs transition hover:bg-teal-800"
-          >
-            <Check className="h-4 w-4" />
-            <span>この結果で採点送信</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {wrongIndices.length > 0 && (
+              <button
+                type="button"
+                onClick={startWrongRetry}
+                className="inline-flex items-center gap-1 rounded-xl border border-rose-300 bg-white px-3.5 py-2 text-xs font-bold text-rose-700 hover:bg-rose-50"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                <span>×の{wrongIndices.length}問だけ解き直す</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onRequestSubmitGrade}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-black text-white shadow-xs transition hover:bg-teal-800"
+            >
+              <Check className="h-4 w-4" />
+              <span>この結果で採点送信</span>
+            </button>
+          </div>
         </div>
       )}
     </div>

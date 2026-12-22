@@ -116,6 +116,19 @@ rules_version = '2';
 //       - weeklySolvedCount: int (required, 0..100000)
 //       - totalSolvedProblems: int (required, 0..10000000)
 //       - updatedAt: string (required, ISO 8601 date string, 10..64 chars)
+//       - recentClear: map (optional; stepNumber int 1..1000, stepTitle string 1..120 chars, clearedAt ISO 8601 date string)
+//
+//   Collection: /kumon_friend_nices/{niceId}
+//     Document ID: 1..200 chars matching `^[a-zA-Z0-9_\-]+$` (matches `id` field)
+//     Note: Fixed "🔥ナイス!" friend reactions (strictly NO free-text message field; immutable after create).
+//     Fields:
+//       - id: string (required, immutable, == niceId, 1..200 chars, valid Kumon nice doc ID)
+//       - targetStudentId: string (required, immutable, != fromStudentId, 1..128 chars, valid Kumon doc ID)
+//       - fromStudentId: string (required, immutable, == request.auth.uid on create, 1..128 chars, valid Kumon doc ID)
+//       - fromDisplayName: string (required, 1..100 chars; sender display name only, strictly NO email or studentNumber)
+//       - stepNumber: int (required, 1..1000)
+//       - clearedAt: string (required, ISO 8601 date string, 10..64 chars)
+//       - createdAt: string (required, immutable, ISO 8601 date string, 10..64 chars)
 // =============================================================================
 
 service cloud.firestore {
@@ -470,6 +483,15 @@ service cloud.firestore {
         && (!('implementRequest' in data) || isValidKumonFeedbackImplementRequest(data.implementRequest));
     }
 
+    function isValidKumonRecentClear(rc) {
+      return rc is map
+        && rc.keys().hasAll(['stepNumber', 'stepTitle', 'clearedAt'])
+        && rc.keys().hasOnly(['stepNumber', 'stepTitle', 'clearedAt'])
+        && rc.stepNumber is int && rc.stepNumber >= 1 && rc.stepNumber <= 1000
+        && rc.stepTitle is string && rc.stepTitle.size() >= 1 && rc.stepTitle.size() <= 120
+        && isValidKumonIsoDate(rc.clearedAt);
+    }
+
     function isValidKumonLeaderboardEntry(data, studentId) {
       return data.keys().hasAll([
           'studentId', 'classGroup', 'completedCount', 'currentStepNumber',
@@ -477,7 +499,8 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'studentId', 'classGroup', 'displayName', 'completedCount', 'currentStepNumber',
-          'weeklyClearedCount', 'weeklySolvedCount', 'totalSolvedProblems', 'updatedAt'
+          'weeklyClearedCount', 'weeklySolvedCount', 'totalSolvedProblems', 'updatedAt',
+          'recentClear'
         ])
         && data.studentId == studentId
         && isValidKumonDocId(studentId)
@@ -488,7 +511,31 @@ service cloud.firestore {
         && data.weeklyClearedCount is int && data.weeklyClearedCount >= 0 && data.weeklyClearedCount <= 1000
         && data.weeklySolvedCount is int && data.weeklySolvedCount >= 0 && data.weeklySolvedCount <= 100000
         && data.totalSolvedProblems is int && data.totalSolvedProblems >= 0 && data.totalSolvedProblems <= 10000000
-        && isValidKumonIsoDate(data.updatedAt);
+        && isValidKumonIsoDate(data.updatedAt)
+        && (!('recentClear' in data) || isValidKumonRecentClear(data.recentClear));
+    }
+
+    function isValidKumonNiceDocId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 200 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidKumonFriendNice(data, niceId) {
+      return data.keys().hasAll([
+          'id', 'targetStudentId', 'fromStudentId', 'fromDisplayName',
+          'stepNumber', 'clearedAt', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'targetStudentId', 'fromStudentId', 'fromDisplayName',
+          'stepNumber', 'clearedAt', 'createdAt'
+        ])
+        && data.id == niceId
+        && isValidKumonNiceDocId(niceId)
+        && isValidKumonDocId(data.targetStudentId)
+        && isValidKumonDocId(data.fromStudentId)
+        && data.fromDisplayName is string && data.fromDisplayName.size() >= 1 && data.fromDisplayName.size() <= 100
+        && data.stepNumber is int && data.stepNumber >= 1 && data.stepNumber <= 1000
+        && isValidKumonIsoDate(data.clearedAt)
+        && isValidKumonIsoDate(data.createdAt);
     }
 
     // =========================================================================
@@ -852,6 +899,21 @@ service cloud.firestore {
         && (isKumonOwner(studentId) || isKumonTeacher());
 
       allow delete: if isKumonTeacher();
+    }
+
+    // Fixed "🔥ナイス!" friend reactions (strictly NO free-text message field; immutable after create)
+    match /kumon_friend_nices/{niceId} {
+      allow read: if isSignedIn();
+
+      allow create: if isSignedIn()
+        && isValidKumonFriendNice(incoming(), niceId)
+        && incoming().fromStudentId == request.auth.uid
+        && incoming().targetStudentId != request.auth.uid;
+
+      allow update: if false;
+
+      allow delete: if isSignedIn()
+        && (existing().fromStudentId == request.auth.uid || isKumonTeacher());
     }
   }
 }

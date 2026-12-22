@@ -1,5 +1,6 @@
 import {
   collection,
+  deleteDoc,
   doc,
   getDoc,
   onSnapshot,
@@ -15,7 +16,7 @@ import type {
   VariantProblemSet,
 } from '../types/curriculum';
 import { db, isFirebaseConfigured } from './firebase';
-import type { AnonymousStandingEntry } from './standings';
+import type { AnonymousStandingEntry, FriendNiceReaction } from './standings';
 import { DEFAULT_PASS_THRESHOLD, type ProgressMap } from './store';
 
 const COL_USERS = 'kumon_users';
@@ -24,6 +25,7 @@ const COL_VARIANTS = 'kumon_shared_variants';
 const COL_REMEDIATION_ANALYTICS = 'kumon_remediation_analytics';
 const COL_APP_FEEDBACK = 'kumon_app_feedback';
 const COL_LEADERBOARD = 'kumon_leaderboard_entries';
+const COL_FRIEND_NICES = 'kumon_friend_nices';
 
 export interface FeedbackAITriage {
   decision: 'adopted' | 'pending_corroboration' | 'rejected' | 'ignored';
@@ -383,4 +385,69 @@ export function subscribeAnonymousStandings(
       onUpdate([]);
     }
   );
+}
+
+const LOCAL_NICES_KEY = 'mathstep_friend_nices_v1';
+
+export function subscribeFriendNices(
+  onUpdate: (nices: FriendNiceReaction[]) => void
+): Unsubscribe {
+  if (!isFirebaseConfigured || !db) {
+    try {
+      const local = JSON.parse(localStorage.getItem(LOCAL_NICES_KEY) || '[]') as FriendNiceReaction[];
+      onUpdate(Array.isArray(local) ? local : []);
+    } catch {
+      onUpdate([]);
+    }
+    return () => {};
+  }
+  return onSnapshot(
+    collection(db, COL_FRIEND_NICES),
+    (snap) => {
+      const list = snap.docs.map((d) => d.data() as FriendNiceReaction);
+      onUpdate(list);
+    },
+    (err) => {
+      console.error('[Firestore] フレンド「ナイス！」の取得に失敗しました:', err);
+      onUpdate([]);
+    }
+  );
+}
+
+export async function sendFriendNiceToFirestore(
+  reaction: FriendNiceReaction
+): Promise<void> {
+  if (!isFirebaseConfigured || !db) {
+    try {
+      const cur = JSON.parse(localStorage.getItem(LOCAL_NICES_KEY) || '[]') as FriendNiceReaction[];
+      const next = [...cur.filter((r) => r.id !== reaction.id), reaction];
+      localStorage.setItem(LOCAL_NICES_KEY, JSON.stringify(next));
+    } catch {
+      // ignore
+    }
+    return;
+  }
+  try {
+    await setDoc(doc(db, COL_FRIEND_NICES, reaction.id), stripUndefined(reaction));
+  } catch (err) {
+    console.error('[Firestore] ナイス！の送信に失敗しました:', err);
+  }
+}
+
+export async function removeFriendNiceFromFirestore(niceId: string): Promise<void> {
+  if (!isFirebaseConfigured || !db) {
+    try {
+      const cur = JSON.parse(localStorage.getItem(LOCAL_NICES_KEY) || '[]') as FriendNiceReaction[];
+      const next = cur.filter((r) => r.id !== niceId);
+      localStorage.setItem(LOCAL_NICES_KEY, JSON.stringify(next));
+    } catch {
+      // ignore
+    }
+    return;
+  }
+  try {
+    await deleteDoc(doc(db, COL_FRIEND_NICES, niceId));
+  } catch (err) {
+    console.error('[Firestore] ナイス！の取消に失敗しました:', err);
+  }
 }

@@ -24,18 +24,23 @@ import {
   createDefaultStudentProgress,
   ensureUserInFirestore,
   fetchUserProfileFromFirestore,
+  removeFriendNiceFromFirestore,
   saveAnonymousStandingToFirestore,
   saveRemediationOutcomeToFirestore,
   saveStudentProgressToFirestore,
+  sendFriendNiceToFirestore,
   subscribeAnonymousStandings,
+  subscribeFriendNices,
   subscribeSharedVariantsFromFirestore,
   subscribeSingleStudentProgress,
   subscribeTeacherDashboardData,
 } from './lib/firestoreSync';
 import {
   buildAnonymousStandingEntry,
+  buildFriendNiceId,
   computeStudentStandings,
   type AnonymousStandingEntry,
+  type FriendNiceReaction,
 } from './lib/standings';
 import {
   assignStudentStep,
@@ -90,6 +95,7 @@ export default function App() {
   const [teacherOpenFeedbackCount, setTeacherOpenFeedbackCount] = useState<number>(0);
   const [teacherNotificationsOpen, setTeacherNotificationsOpen] = useState<boolean>(false);
   const [standingEntries, setStandingEntries] = useState<AnonymousStandingEntry[]>([]);
+  const [friendNices, setFriendNices] = useState<FriendNiceReaction[]>([]);
   const syncedStandingHashRef = useRef<Map<string, string>>(new Map());
 
   // Subscribe to Firebase Auth state
@@ -160,10 +166,14 @@ export default function App() {
       const unsubStandings = subscribeAnonymousStandings((entries) => {
         setStandingEntries(entries);
       });
+      const unsubNices = subscribeFriendNices((nices) => {
+        setFriendNices(nices);
+      });
       return () => {
         unsubVariants();
         unsubProg();
         unsubStandings();
+        unsubNices();
       };
     }
 
@@ -177,7 +187,7 @@ export default function App() {
     };
   }, [user]);
 
-  // 生徒本人の匿名立ち位置（PIIゼロ）を自動同期
+  // 生徒本人の匿名立ち位置・直近クリア吹き出しを自動同期
   const activeStudentProgressForSync =
     user?.role === 'student' ? progressStore[user.id] : undefined;
   useEffect(() => {
@@ -185,7 +195,7 @@ export default function App() {
       return;
     }
     const entry = buildAnonymousStandingEntry(user, activeStudentProgressForSync);
-    const sig = `${entry.displayName || ''}|${entry.classGroup}|${entry.completedCount}|${entry.currentStepNumber}|${entry.weeklyClearedCount}|${entry.weeklySolvedCount}|${entry.totalSolvedProblems}`;
+    const sig = `${entry.displayName || ''}|${entry.classGroup}|${entry.completedCount}|${entry.currentStepNumber}|${entry.weeklyClearedCount}|${entry.weeklySolvedCount}|${entry.totalSolvedProblems}|${entry.recentClear?.clearedAt || ''}`;
     if (syncedStandingHashRef.current.get(user.id) === sig) return;
     syncedStandingHashRef.current.set(user.id, sig);
     void saveAnonymousStandingToFirestore(entry);
@@ -200,7 +210,7 @@ export default function App() {
       const prog = progressStore[stu.id];
       if (!prog) continue;
       const entry = buildAnonymousStandingEntry(stu, prog);
-      const sig = `${entry.displayName || ''}|${entry.classGroup}|${entry.completedCount}|${entry.currentStepNumber}|${entry.weeklyClearedCount}|${entry.weeklySolvedCount}|${entry.totalSolvedProblems}`;
+      const sig = `${entry.displayName || ''}|${entry.classGroup}|${entry.completedCount}|${entry.currentStepNumber}|${entry.weeklyClearedCount}|${entry.weeklySolvedCount}|${entry.totalSolvedProblems}|${entry.recentClear?.clearedAt || ''}`;
       if (syncedStandingHashRef.current.get(stu.id) === sig) continue;
       syncedStandingHashRef.current.set(stu.id, sig);
       void saveAnonymousStandingToFirestore(entry);
@@ -421,6 +431,7 @@ export default function App() {
           progress={currentStudentProgress}
           standings={currentStudentStandings}
           friendEntries={friendDirectoryEntries}
+          friendNices={friendNices}
           onToggleFavoriteFriend={(friendId) => {
             setProgressStore((prev) => {
               const base = prev[user.id]
@@ -430,6 +441,31 @@ export default function App() {
               persistIfFirebase(next[user.id]);
               return next;
             });
+          }}
+          onToggleFriendNice={(friend) => {
+            if (!friend.recentClear || friend.studentId === user.id) return;
+            const niceId = buildFriendNiceId(
+              friend.studentId,
+              user.id,
+              friend.recentClear.clearedAt
+            );
+            const already = friendNices.some((n) => n.id === niceId);
+            if (already) {
+              setFriendNices((prev) => prev.filter((n) => n.id !== niceId));
+              void removeFriendNiceFromFirestore(niceId);
+            } else {
+              const reaction: FriendNiceReaction = {
+                id: niceId,
+                targetStudentId: friend.studentId,
+                fromStudentId: user.id,
+                fromDisplayName: (user.name || '生徒').slice(0, 100),
+                stepNumber: friend.recentClear.stepNumber,
+                clearedAt: friend.recentClear.clearedAt,
+                createdAt: new Date().toISOString(),
+              };
+              setFriendNices((prev) => [...prev.filter((n) => n.id !== niceId), reaction]);
+              void sendFriendNiceToFirestore(reaction);
+            }
           }}
           selectedViewStepId={studentSelectedViewStepId}
           onSelectViewStepId={setStudentSelectedViewStepId}
