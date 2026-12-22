@@ -436,15 +436,18 @@ function stripUndefined<T>(value: T): T {
 
 export async function saveStudentProgressToFirestore(
   progress: StudentProgress
-): Promise<void> {
-  if (!isFirebaseConfigured || !db) return;
+): Promise<{ ok: boolean; errorCode?: string }> {
+  if (!isFirebaseConfigured || !db) return { ok: true };
   try {
     await setDoc(
       doc(db, COL_PROGRESS, progress.studentId),
       stripUndefined(progress)
     );
+    return { ok: true };
   } catch (err) {
+    const code = extractFirestoreErrorCode(err);
     console.error('[Firestore] 進捗データの保存に失敗しました:', err);
+    return { ok: false, errorCode: code || 'write-error' };
   }
 }
 

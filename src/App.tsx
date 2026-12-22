@@ -64,6 +64,13 @@ import {
   type ProgressMap,
 } from './lib/store';
 import {
+  clearPendingProgress,
+  hasProgressDiffFromRemote,
+  loadPendingProgress,
+  mergePendingWithRemote,
+  savePendingProgress,
+} from './lib/pendingProgressSync';
+import {
   loadSharedVariantPool,
   saveSharedVariantPool,
 } from './lib/variantStore';
@@ -177,6 +184,14 @@ export default function App() {
   const [syncBannerVisible, setSyncBannerVisible] = useState<boolean>(false);
   const [syncBannerDismissed, setSyncBannerDismissed] = useState<boolean>(false);
   const [syncRetryNonce, setSyncRetryNonce] = useState<number>(0);
+  const [pendingProgressInfo, setPendingProgressInfo] = useState<{
+    savedAt: string;
+    errorCode?: string;
+  } | null>(null);
+  const [pendingSyncing, setPendingSyncing] = useState<boolean>(false);
+  const [pendingRecoveredToast, setPendingRecoveredToast] = useState<string | null>(null);
+  const lastPendingFlushAtRef = useRef<number>(0);
+  const latestStudentWriteSeqRef = useRef<number>(0);
   const [students, setStudents] = useState<UserAccount[]>(() =>
     isFirebaseConfigured ? [] : getStudentAccounts()
   );
@@ -325,6 +340,49 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [listenerSyncStatus.reconnecting, listenerSyncStatus.stalled]);
 
+  const flushPendingStudentProgress = useCallback(
+    async (
+      studentId: string,
+      overrideProgress?: StudentProgress,
+      options?: { manual?: boolean }
+    ) => {
+      if (!isFirebaseConfigured) return;
+      const now = Date.now();
+      if (!options?.manual && now - lastPendingFlushAtRef.current < 15_000) {
+        return;
+      }
+      const pendingEnv = loadPendingProgress(studentId);
+      const targetProgress = overrideProgress ?? pendingEnv?.progress;
+      if (!targetProgress) {
+        setPendingProgressInfo(null);
+        return;
+      }
+
+      lastPendingFlushAtRef.current = now;
+      setPendingSyncing(true);
+      const writeSeq = latestStudentWriteSeqRef.current;
+      const res = await saveStudentProgressToFirestore(targetProgress);
+      setPendingSyncing(false);
+
+      if (res.ok) {
+        // 送信中に別の新しい解答操作が発生していなければ未送信フラグを解除
+        if (latestStudentWriteSeqRef.current === writeSeq) {
+          clearPendingProgress(studentId);
+          setPendingProgressInfo(null);
+          setPendingRecoveredToast('端末に保護していた進捗をクラウドへ自動同期しました！');
+          setTimeout(() => setPendingRecoveredToast(null), 5000);
+        }
+      } else {
+        savePendingProgress(targetProgress, res.errorCode);
+        setPendingProgressInfo({
+          savedAt: new Date().toISOString(),
+          errorCode: res.errorCode,
+        });
+      }
+    },
+    []
+  );
+
   // Subscribe to Firestore real-time data based on role (通信量・動作負荷を徹底最適化)
   const userId = user?.id ?? null;
   const userRole = user?.role ?? null;
@@ -334,19 +392,46 @@ export default function App() {
     setListenerSyncStatus({ reconnecting: false });
 
     if (userRole === 'student') {
-      // キャッシュ済み進捗があれば0msで即復元し、STEP1への一瞬の巻き戻りを完全に防ぐ
-      const cachedProg = loadCachedStudentProgress(userId);
+      // 未送信の保護データがあれば最優先で復元（クラウド側が古くても絶対に巻き戻さない）
+      const pendingEnv = loadPendingProgress(userId);
+      const cachedProg = pendingEnv?.progress ?? loadCachedStudentProgress(userId);
       if (cachedProg) {
-        setProgressStore((prev) => (prev[userId] ? prev : { ...prev, [userId]: cachedProg }));
+        setProgressStore((prev) => ({ ...prev, [userId]: cachedProg }));
+      }
+      if (pendingEnv) {
+        setPendingProgressInfo({
+          savedAt: pendingEnv.savedAt,
+          errorCode: pendingEnv.errorCode,
+        });
+      } else {
+        setPendingProgressInfo(null);
       }
       setStudentProgressLoaded(Boolean(cachedProg));
 
       // 自分の進捗（1ドキュメントのみ）をリアルタイム購読
       const unsubProg = subscribeSingleStudentProgress(
         userId,
-        (prog) => {
-          saveCachedStudentProgress(prog);
-          setProgressStore((prev) => ({ ...prev, [userId]: prog }));
+        (remoteProg) => {
+          const latestPending = loadPendingProgress(userId);
+          if (latestPending) {
+            // 未送信進捗がある間は古いサーバーデータで上書きせず、安全マージして自動再送信する
+            const merged = mergePendingWithRemote(remoteProg, latestPending.progress);
+            saveCachedStudentProgress(merged);
+            setProgressStore((prev) => ({ ...prev, [userId]: merged }));
+            setStudentProgressLoaded(true);
+
+            if (hasProgressDiffFromRemote(remoteProg, merged)) {
+              savePendingProgress(merged, latestPending.errorCode);
+              void flushPendingStudentProgress(userId, merged);
+            } else {
+              clearPendingProgress(userId);
+              setPendingProgressInfo(null);
+            }
+            return;
+          }
+
+          saveCachedStudentProgress(remoteProg);
+          setProgressStore((prev) => ({ ...prev, [userId]: remoteProg }));
           setStudentProgressLoaded(true);
         },
         (status) => {
@@ -410,7 +495,24 @@ export default function App() {
       unsubTeacher();
       setListenerSyncStatus({ reconnecting: false });
     };
-  }, [userId, userRole, syncRetryNonce]);
+  }, [userId, userRole, syncRetryNonce, flushPendingStudentProgress]);
+
+  // 生徒に未送信の保護進捗がある場合、オンライン復帰やタブ再表示時に自動でクラウド再送信を試みる
+  useEffect(() => {
+    if (!isFirebaseConfigured || !userId || userRole !== 'student' || !pendingProgressInfo) {
+      return;
+    }
+    const triggerFlush = () => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      void flushPendingStudentProgress(userId);
+    };
+    window.addEventListener('online', triggerFlush);
+    document.addEventListener('visibilitychange', triggerFlush);
+    return () => {
+      window.removeEventListener('online', triggerFlush);
+      document.removeEventListener('visibilitychange', triggerFlush);
+    };
+  }, [userId, userRole, pendingProgressInfo, flushPendingStudentProgress]);
 
   // 教員が「生徒体験モード」を開いたときだけ立ち位置・ナイス一覧を1回取得（常時購読しない）
   useEffect(() => {
@@ -484,10 +586,33 @@ export default function App() {
   }, []);
 
   const persistIfFirebase = (prog: StudentProgress | undefined) => {
-    if (isFirebaseConfigured && prog) {
-      saveCachedStudentProgress(prog);
-      void saveStudentProgressToFirestore(prog);
+    if (!isFirebaseConfigured || !prog) return;
+    saveCachedStudentProgress(prog);
+
+    const isSelfStudentWrite = user?.role === 'student' && prog.studentId === user.id;
+    if (isSelfStudentWrite) {
+      // まず端末へ保護保存してからクラウド送信（通信障害・クォータ上限でも絶対に消えない）
+      const writeSeq = latestStudentWriteSeqRef.current + 1;
+      latestStudentWriteSeqRef.current = writeSeq;
+      savePendingProgress(prog);
+      void saveStudentProgressToFirestore(prog).then((res) => {
+        if (res.ok) {
+          if (latestStudentWriteSeqRef.current === writeSeq) {
+            clearPendingProgress(prog.studentId);
+            setPendingProgressInfo(null);
+          }
+        } else {
+          savePendingProgress(prog, res.errorCode);
+          setPendingProgressInfo({
+            savedAt: new Date().toISOString(),
+            errorCode: res.errorCode,
+          });
+        }
+      });
+      return;
     }
+
+    void saveStudentProgressToFirestore(prog);
   };
 
   const handleDemoLogin = (account: UserAccount) => {
@@ -534,6 +659,8 @@ export default function App() {
     setListenerSyncStatus({ reconnecting: false });
     setSyncBannerVisible(false);
     setSyncBannerDismissed(false);
+    setPendingProgressInfo(null);
+    setPendingRecoveredToast(null);
     setUser(null);
   };
 
@@ -783,6 +910,32 @@ export default function App() {
         }
         onLogout={handleLogout}
       />
+
+      {/* 生徒の未送信進捗を端末保護中の安心バナー（復旧後に自動でクラウドへ同期） */}
+      {user.role === 'student' && pendingProgressInfo && (
+        <div className="border-b border-sky-200 bg-sky-50 px-4 py-1.5 text-xs font-semibold text-sky-950">
+          <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-center gap-2.5">
+            <span>
+              この時間に進めた進捗はこの端末に安全に一時保存されています（クラウド復旧後に同じ端末で開くと自動で反映されます）
+            </span>
+            <button
+              type="button"
+              disabled={pendingSyncing}
+              onClick={() => void flushPendingStudentProgress(user.id, undefined, { manual: true })}
+              className="rounded-md bg-sky-700 px-2.5 py-0.5 text-[11px] font-bold text-white transition hover:bg-sky-800 disabled:opacity-50"
+            >
+              {pendingSyncing ? '同期中...' : '今すぐクラウドへ保存'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* 端末保護していた進捗の自動同期完了通知 */}
+      {pendingRecoveredToast && (
+        <div className="border-b border-emerald-200 bg-emerald-50 px-4 py-1.5 text-center text-xs font-bold text-emerald-900">
+          {pendingRecoveredToast}
+        </div>
+      )}
 
       {/* 一時的なクラウド再接続インジケーター（3秒以上の障害時のみ表示・自動通信の有無を明示） */}
       {syncBannerVisible && !syncBannerDismissed && (
@@ -1178,7 +1331,7 @@ export default function App() {
           }}
           onBatchPurgeDateRecords={async (targetDateJst, studentIds) => {
             const nextStore: ProgressMap = { ...progressStore };
-            const writes: Array<Promise<void>> = [];
+            const writes: Array<Promise<unknown>> = [];
             for (const sid of studentIds) {
               const cur = nextStore[sid];
               if (!cur) continue;
