@@ -18,3 +18,13 @@
 - **変更内容**: `E2-KUKU-2A`〜`9A` の `questionCount` を `18` から `20` に統一しました。
 - **変更ファイル**: `src/curriculum/elementaryCatalog.ts`
 - **自動検証**: `audit-curriculum.mjs`（全880ステップ 0エラー・0警告）＆ `npm.cmd run build` パス
+
+## 2026/12/22 12:36:00 (Issue #9)
+- **担当モデル**: `Antigravity`
+- **生徒報告**: 問題の並びを横じゃなくて縦にしてごほしい
+- **先生指示**: （なし）
+- **対象ステップ**: `E2-SUB2-001` 2けた−2けたの筆算（くり下がりあり）（基本1）（および小学校の筆算全ステップ）
+- **原因**: 筆算ステップでも問題式が横書き（`$52 - 27$` 等）で表示されており、一覧・めくり一覧の表示切替にも「縦1列」モードが存在しなかった。
+- **変更内容**: `ProblemMathView` を新設して小学校の筆算ステップ（加減乗除・小数筆算）を位をたてにそろえた縦書き筆算で標準表示（「筆算(縦) / 横式」切替付き）にし、あわせて表示モードに「縦1列」を追加しました。
+- **変更ファイル**: `src/components/ProblemMathView.tsx`, `src/components/InteractivePracticeViews.tsx`, `src/components/StudentDashboard.tsx`
+- **自動検証**: `audit-curriculum.mjs`（全880ステップ 0エラー・0警告）＆ `npm.cmd run build` パス

@@ -1,5 +1,26 @@
 [
   {
+    "id": "antigravity-queue-20261222-9",
+    "appliedAt": "2026-12-22T03:36:00.000Z",
+    "issueNumber": "9",
+    "category": "使いにくい・デザイン改善",
+    "stepId": "E2-SUB2-001",
+    "stepTitle": "2けた−2けたの筆算（くり下がりあり）（基本1）",
+    "reportExcerpt": "問題の並びを横じゃなくて縦にしてごほしい",
+    "teacherComment": "",
+    "triggeredBy": "student-triage",
+    "model": "Antigravity",
+    "rootCause": "E2-SUB2-001 などの筆算ステップでも問題式が横書き（$52 - 27$ 等）で描画されており、また一覧・めくり一覧の並び切替に「縦1列」選択肢が無かったため、筆算らしい縦並び表示にならなかった。",
+    "summary": "筆算専用表示コンポーネント（ProblemMathView）を新設し、E2-SUB2-001 をはじめとする小学校の筆算ステップ（加減乗除・小数の筆算）で位をたてにそろえた縦書き筆算を標準表示（「筆算(縦) / 横式」切替付き）にしました。さらに問題一覧・めくり一覧の表示切替に「縦1列」モードを追加しました。",
+    "filesChanged": [
+      "src/components/ProblemMathView.tsx",
+      "src/components/InteractivePracticeViews.tsx",
+      "src/components/StudentDashboard.tsx"
+    ],
+    "verifiedAudit": true,
+    "verifiedBuild": true
+  },
+  {
     "id": "antigravity-queue-20261219-8",
     "appliedAt": "2026-12-19T03:32:00.000Z",
     "issueNumber": "8",

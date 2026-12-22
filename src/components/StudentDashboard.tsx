@@ -60,6 +60,7 @@ import {
   type ProblemMark,
 } from './InteractivePracticeViews';
 import { MarkdownMath } from './MarkdownMath';
+import { ProblemMathView, isHissanStepSpec } from './ProblemMathView';
 import { RemediationDiagnosisModal } from './RemediationDiagnosisModal';
 import { TestMockExamModal } from './TestMockExamModal';
 import {
@@ -342,11 +343,18 @@ export function StudentDashboard({
   // Per-question 〇/× marks shared between Flashcard & Flip-Grid modes (syncs with correctCount)
   const [problemMarks, setProblemMarks] = useState<Record<number, ProblemMark>>({});
 
-  // Compact / Standard grid density toggle (persisted in localStorage; 'auto' compacts short calculation drills)
-  const [densityMode, setDensityMode] = useState<'auto' | 'compact' | 'standard'>(() => {
+  // Compact / Standard / Vertical grid density toggle (persisted in localStorage; 'auto' compacts short calculation drills)
+  const [densityMode, setDensityMode] = useState<'auto' | 'compact' | 'standard' | 'vertical'>(() => {
     try {
       const saved = localStorage.getItem('mathstep_density_mode_v1');
-      if (saved === 'compact' || saved === 'standard' || saved === 'auto') return saved;
+      if (
+        saved === 'compact' ||
+        saved === 'standard' ||
+        saved === 'vertical' ||
+        saved === 'auto'
+      ) {
+        return saved;
+      }
     } catch {
       // ignore
     }
@@ -360,6 +368,38 @@ export function StudentDashboard({
       // ignore
     }
   }, [densityMode]);
+
+  // 筆算ステップの縦書き／横式表示トグル（デフォルトは縦書き筆算）
+  const [hissanLayout, setHissanLayout] = useState<'vertical' | 'horizontal'>(() => {
+    try {
+      const saved = localStorage.getItem('mathstep_hissan_layout_v1');
+      if (saved === 'vertical' || saved === 'horizontal') return saved;
+    } catch {
+      // ignore
+    }
+    return 'vertical';
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('mathstep_hissan_layout_v1', hissanLayout);
+    } catch {
+      // ignore
+    }
+  }, [hissanLayout]);
+
+  const isHissanStep = useMemo(
+    () =>
+      isHissanStepSpec({
+        stage: activeStep.frontmatter.stage,
+        category: activeStep.frontmatter.category,
+        title: activeStep.frontmatter.title,
+        explanation: worksheet.explanation,
+      }),
+    [activeStep, worksheet.explanation]
+  );
+
+  const showVerticalHissan = isHissanStep && hissanLayout === 'vertical';
 
   const isShortCalcDrill = useMemo(() => {
     if (worksheet.problems.length === 0) return false;
@@ -376,8 +416,10 @@ export function StudentDashboard({
     return avgLen <= 38 && maxLen <= 68;
   }, [worksheet.problems]);
 
+  const useVerticalList = densityMode === 'vertical';
   const useCompactGrid =
-    densityMode === 'compact' || (densityMode === 'auto' && isShortCalcDrill);
+    !useVerticalList &&
+    (densityMode === 'compact' || (densityMode === 'auto' && isShortCalcDrill));
 
   // Self-grading & confirmation modal state
   const [correctCount, setCorrectCount] = useState<number>(questionCount);
@@ -1148,7 +1190,7 @@ export function StudentDashboard({
                   })}
                 </div>
 
-                {/* Compact / Standard Display Mode Switcher (for Grid Modes) */}
+                {/* Compact / Standard / Vertical Display Mode Switcher (for Grid Modes) */}
                 {practiceMode !== 'flashcard' && (
                   <div className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 p-0.5 text-[11px] font-bold">
                     {(
@@ -1156,6 +1198,7 @@ export function StudentDashboard({
                         { id: 'auto', label: '自動' },
                         { id: 'compact', label: 'コンパクト' },
                         { id: 'standard', label: '標準' },
+                        { id: 'vertical', label: '縦1列' },
                       ] as const
                     ).map((m) => (
                       <button
@@ -1171,11 +1214,47 @@ export function StudentDashboard({
                           m.id === 'auto'
                             ? '短い計算問題は自動で3〜4列コンパクト表示、長文問題は2列標準表示にします'
                             : m.id === 'compact'
-                            ? '余白を抑えて1画面に多く表示します'
-                            : 'ゆったり2列で表示します'
+                              ? '余白を抑えて1画面に多く表示します'
+                              : m.id === 'standard'
+                                ? 'ゆったり2列で表示します'
+                                : '問題を1列で縦に並べて表示します'
                         }
                       >
                         {m.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {/* Vertical Hissan / Horizontal Equation Switcher (for Hissan steps) */}
+                {isHissanStep && (
+                  <div className="inline-flex items-center gap-1 rounded-xl border border-teal-200 bg-teal-50/70 p-0.5 text-[11px] font-bold">
+                    {(
+                      [
+                        {
+                          id: 'vertical',
+                          label: '筆算(縦)',
+                          title: '位をたてにそろえた筆算形式で表示します',
+                        },
+                        {
+                          id: 'horizontal',
+                          label: '横式',
+                          title: '横書きの計算式で表示します',
+                        },
+                      ] as const
+                    ).map((mode) => (
+                      <button
+                        key={mode.id}
+                        type="button"
+                        onClick={() => setHissanLayout(mode.id)}
+                        className={`rounded-lg px-2 py-1 transition ${
+                          hissanLayout === mode.id
+                            ? 'bg-white text-teal-900 shadow-2xs ring-1 ring-teal-200'
+                            : 'text-teal-800/70 hover:text-teal-950'
+                        }`}
+                        title={mode.title}
+                      >
+                        {mode.label}
                       </button>
                     ))}
                   </div>
@@ -1221,7 +1300,11 @@ export function StudentDashboard({
                       例題
                     </span>
                     <div className="math-inline font-semibold text-slate-900">
-                      <MarkdownMath content={worksheet.workedExample.problem} />
+                      <ProblemMathView
+                        content={worksheet.workedExample.problem}
+                        verticalHissan={showVerticalHissan}
+                        size="md"
+                      />
                     </div>
                   </div>
 
@@ -1266,9 +1349,19 @@ export function StudentDashboard({
             <div className="mb-2 flex items-center justify-between gap-2">
               <p className="text-xs font-semibold text-slate-500">
                 手元のノートに鉛筆で解きましょう
+                {practiceMode !== 'flashcard' && useVerticalList && (
+                  <span className="ml-2 rounded bg-teal-50 px-1.5 py-0.5 text-[10px] font-bold text-teal-800">
+                    縦1列表示中
+                  </span>
+                )}
                 {practiceMode !== 'flashcard' && useCompactGrid && (
                   <span className="ml-2 rounded bg-teal-50 px-1.5 py-0.5 text-[10px] font-bold text-teal-800">
                     1画面コンパクト表示中
+                  </span>
+                )}
+                {showVerticalHissan && (
+                  <span className="ml-2 rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">
+                    筆算（縦書き）
                   </span>
                 )}
               </p>
@@ -1322,6 +1415,7 @@ export function StudentDashboard({
               <FlashcardPracticeView
                 problems={worksheet.problems}
                 stepKey={`${activeStepId}-${activeVariantNum}`}
+                verticalHissan={showVerticalHissan}
                 marks={problemMarks}
                 passThreshold={passThreshold}
                 selfStudyEnabled={progress.selfStudyEnabled}
@@ -1336,6 +1430,8 @@ export function StudentDashboard({
                 problems={worksheet.problems}
                 stepKey={`${activeStepId}-${activeVariantNum}`}
                 useCompactGrid={useCompactGrid}
+                verticalList={useVerticalList}
+                verticalHissan={showVerticalHissan}
                 marks={problemMarks}
                 passThreshold={passThreshold}
                 selfStudyEnabled={progress.selfStudyEnabled}
@@ -1348,9 +1444,11 @@ export function StudentDashboard({
             ) : (
               <div
                 className={
-                  useCompactGrid
-                    ? 'grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4'
-                    : 'grid grid-cols-1 gap-3 sm:grid-cols-2'
+                  useVerticalList
+                    ? 'grid grid-cols-1 gap-2.5'
+                    : useCompactGrid
+                      ? 'grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4'
+                      : 'grid grid-cols-1 gap-3 sm:grid-cols-2'
                 }
               >
                 {worksheet.problems.map((prob, idx) => {
@@ -1390,7 +1488,11 @@ export function StudentDashboard({
                             useCompactGrid ? 'text-sm' : 'text-[15px]'
                           }`}
                         >
-                          <MarkdownMath content={parsed.body} />
+                          <ProblemMathView
+                            content={parsed.body}
+                            verticalHissan={showVerticalHissan}
+                            size={useCompactGrid ? 'sm' : 'md'}
+                          />
                         </div>
                       </div>
                     </div>
@@ -1430,9 +1532,11 @@ export function StudentDashboard({
                 </div>
                 <div
                   className={
-                    useCompactGrid
-                      ? 'grid grid-cols-2 gap-1.5 sm:grid-cols-3 md:grid-cols-4'
-                      : 'grid grid-cols-1 gap-2 sm:grid-cols-2'
+                    useVerticalList
+                      ? 'grid grid-cols-1 gap-2'
+                      : useCompactGrid
+                        ? 'grid grid-cols-2 gap-1.5 sm:grid-cols-3 md:grid-cols-4'
+                        : 'grid grid-cols-1 gap-2 sm:grid-cols-2'
                   }
                 >
                   {worksheet.problems.map((prob, idx) => {

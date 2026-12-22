@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import type { VariantProblemItem } from '../types/curriculum';
 import { MarkdownMath } from './MarkdownMath';
+import { ProblemMathView } from './ProblemMathView';
 
 export type ProblemMark = 'correct' | 'wrong';
 
@@ -24,6 +25,7 @@ export interface ParsedProblemTag {
 interface FlashcardPracticeViewProps {
   problems: VariantProblemItem[];
   stepKey: string;
+  verticalHissan?: boolean;
   marks: Record<number, ProblemMark>;
   passThreshold: number;
   selfStudyEnabled: boolean;
@@ -42,6 +44,7 @@ interface FlashcardPracticeViewProps {
 export function FlashcardPracticeView({
   problems,
   stepKey,
+  verticalHissan = false,
   marks,
   passThreshold,
   selfStudyEnabled,
@@ -558,7 +561,11 @@ export function FlashcardPracticeView({
 
                 <div className="my-5 overflow-x-auto text-center">
                   <div className="math-inline inline-block text-left text-lg font-medium text-slate-950 sm:text-xl">
-                    <MarkdownMath content={parsed.body} />
+                    <ProblemMathView
+                      content={parsed.body}
+                      verticalHissan={verticalHissan}
+                      size="lg"
+                    />
                   </div>
                 </div>
 
@@ -687,6 +694,8 @@ interface FlipGridPracticeViewProps {
   problems: VariantProblemItem[];
   stepKey: string;
   useCompactGrid: boolean;
+  verticalList?: boolean;
+  verticalHissan?: boolean;
   marks: Record<number, ProblemMark>;
   passThreshold: number;
   selfStudyEnabled: boolean;
@@ -706,6 +715,8 @@ export function FlipGridPracticeView({
   problems,
   stepKey,
   useCompactGrid,
+  verticalList = false,
+  verticalHissan = false,
   marks,
   passThreshold,
   selfStudyEnabled,
@@ -861,9 +872,11 @@ export function FlipGridPracticeView({
       {/* Flip-Card Grid */}
       <div
         className={
-          useCompactGrid
-            ? 'grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4'
-            : 'grid grid-cols-1 gap-3 sm:grid-cols-2'
+          verticalList
+            ? 'grid grid-cols-1 gap-2.5'
+            : useCompactGrid
+              ? 'grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4'
+              : 'grid grid-cols-1 gap-3 sm:grid-cols-2'
         }
       >
         {visibleIndices.map((idx) => {
@@ -932,7 +945,11 @@ export function FlipGridPracticeView({
                           useCompactGrid ? 'text-sm' : 'text-[15px]'
                         }`}
                       >
-                        <MarkdownMath content={parsed.body} />
+                        <ProblemMathView
+                          content={parsed.body}
+                          verticalHissan={verticalHissan}
+                          size={useCompactGrid ? 'sm' : 'md'}
+                        />
                       </div>
                     </div>
                   </div>
