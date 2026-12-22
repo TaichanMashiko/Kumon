@@ -29,7 +29,9 @@ import {
 } from '../lib/testScopeUtils';
 import type { StepRange, StudentProgress, StudyGoal } from '../types/curriculum';
 import {
+  getFullStageRange,
   getShortStageLabel,
+  MAX_STEP_RANGES,
   WizardRangePicker,
   WizardSubjectPicker,
 } from './StepRangeWizardSteps';
@@ -145,7 +147,7 @@ export function StudyGoalModal({
   ) => {
     const sum = summarizeStepRange({ startStepId, endStepId, label: autoLabel });
     setRanges((prev) => [
-      ...prev.slice(0, 9),
+      ...prev.slice(0, MAX_STEP_RANGES - 1),
       {
         startStepId: sum.startStepId,
         endStepId: sum.endStepId,
@@ -153,6 +155,38 @@ export function StudyGoalModal({
       },
     ]);
     setStep('more');
+  };
+
+  const handleToggleWholeStage = (stage: StageGroup) => {
+    const full = getFullStageRange(stage);
+    if (!full) return;
+    setRanges((prev) => {
+      const hasStage = prev.some(
+        (r) => summarizeStepRange(r).startStage === stage
+      );
+      if (hasStage) {
+        return prev.filter((r) => summarizeStepRange(r).startStage !== stage);
+      }
+      return [...prev, full].slice(0, MAX_STEP_RANGES);
+    });
+  };
+
+  const handleQuickAddWholeStages = (stages: StageGroup[]) => {
+    setRanges((prev) => {
+      const existingStages = new Set(
+        prev.map((r) => summarizeStepRange(r).startStage as StageGroup)
+      );
+      const next = [...prev];
+      for (const st of stages) {
+        if (existingStages.has(st)) continue;
+        const full = getFullStageRange(st);
+        if (full && next.length < MAX_STEP_RANGES) {
+          next.push(full);
+          existingStages.add(st);
+        }
+      }
+      return next;
+    });
   };
 
   const handleRemoveRange = (idx: number) => {
@@ -359,19 +393,31 @@ export function StudyGoalModal({
           {step === 'subject' && (
             <div className="space-y-4">
               {ranges.length > 0 && (
-                <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-teal-200 bg-teal-50/70 px-3.5 py-2 text-xs">
-                  <span className="font-black text-teal-900">追加済み：</span>
-                  {ranges.map((r, i) => {
-                    const s = summarizeStepRange(r);
-                    return (
-                      <span
-                        key={i}
-                        className="rounded-md bg-white px-2 py-0.5 font-bold text-slate-800 ring-1 ring-teal-200"
-                      >
-                        {s.label}（S{s.startStepNumber}〜{s.endStepNumber}）
-                      </span>
-                    );
-                  })}
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-teal-200 bg-teal-50/80 px-3.5 py-2.5 text-xs">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-black text-teal-900">
+                      選択済み（{ranges.length}範囲）：
+                    </span>
+                    {ranges.map((r, i) => {
+                      const s = summarizeStepRange(r);
+                      return (
+                        <span
+                          key={i}
+                          className="rounded-md bg-white px-2 py-0.5 font-bold text-slate-800 ring-1 ring-teal-200"
+                        >
+                          {s.label}（S{s.startStepNumber}〜{s.endStepNumber}）
+                        </span>
+                      );
+                    })}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setStep('more')}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-teal-700 px-3.5 py-1.5 text-xs font-black text-white shadow-2xs transition hover:bg-teal-800"
+                  >
+                    <span>確認・保存へ進む</span>
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </button>
                 </div>
               )}
 
@@ -383,6 +429,8 @@ export function StudyGoalModal({
                   setSelectedSubject(stage);
                   setStep('range');
                 }}
+                onToggleWholeStage={handleToggleWholeStage}
+                onQuickAddWholeStages={handleQuickAddWholeStages}
               />
             </div>
           )}
@@ -534,7 +582,7 @@ export function StudyGoalModal({
               <div className="grid gap-3 pt-1 sm:grid-cols-2">
                 <button
                   type="button"
-                  disabled={ranges.length >= 10}
+                  disabled={ranges.length >= MAX_STEP_RANGES}
                   onClick={() => setStep('subject')}
                   className="flex items-center justify-center gap-2 rounded-2xl border-2 border-teal-600 bg-white px-4 py-3.5 text-sm font-black text-teal-800 transition hover:bg-teal-50 disabled:opacity-40"
                 >

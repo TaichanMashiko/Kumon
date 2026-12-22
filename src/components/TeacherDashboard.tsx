@@ -109,6 +109,7 @@ interface TeacherDashboardProps {
   onToggleFollowUpAck: (studentId: string, acknowledged: boolean) => void;
   onBulkUpdateTestScope: (studentIds: string[], scope: TestScope | null) => void;
   onUpdateStudentProfile: (updated: UserAccount) => Promise<void>;
+  onPromoteStudentToTeacher: (student: UserAccount) => Promise<void>;
   onBatchPurgeDateRecords: (targetDateJst: string, studentIds: string[]) => Promise<void>;
   onResetDemo: () => void;
 }
@@ -163,6 +164,7 @@ export function TeacherDashboard({
   onToggleFollowUpAck,
   onBulkUpdateTestScope,
   onUpdateStudentProfile,
+  onPromoteStudentToTeacher,
   onBatchPurgeDateRecords,
 }: TeacherDashboardProps) {
   // Default landing screen = Dashboard Overview, with NO pre-selected student!
@@ -2590,6 +2592,12 @@ export function TeacherDashboard({
           onSave={async (updated) => {
             await onUpdateStudentProfile(updated);
             showToast(`${updated.name} のプロフィールを更新しました`);
+          }}
+          onPromoteToTeacher={async (stu) => {
+            await onPromoteStudentToTeacher(stu);
+            setSelectedStudentId('');
+            setMainView('overview');
+            showToast(`${stu.name} を教員アカウントへ昇格しました`);
           }}
           onClose={() => setEditingProfile(false)}
         />

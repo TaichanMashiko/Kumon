@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Loader2, UserCog, X } from 'lucide-react';
+import { GraduationCap, Loader2, ShieldAlert, UserCog, X } from 'lucide-react';
 import {
   CLASS_NUMBERS,
   GRADE_OPTIONS,
@@ -18,6 +18,8 @@ interface StudentProfileModalProps {
   lockedGoogleKanaName?: string;
   editorRole: 'student' | 'teacher';
   onSave: (updated: UserAccount) => Promise<void>;
+  /** 教員専用：この生徒アカウントを教員アカウントへ昇格する */
+  onPromoteToTeacher?: (student: UserAccount) => Promise<void>;
   onClose: () => void;
 }
 
@@ -27,6 +29,7 @@ export function StudentProfileModal({
   lockedGoogleKanaName,
   editorRole,
   onSave,
+  onPromoteToTeacher,
   onClose,
 }: StudentProfileModalProps) {
   const defaults = parseStudentProfileDefaults(student);
@@ -37,7 +40,26 @@ export function StudentProfileModal({
   const [classNumber, setClassNumber] = useState(defaults.classNumber);
   const [studentNumber, setStudentNumber] = useState(defaults.studentNumber);
   const [saving, setSaving] = useState(false);
+  const [promoteConfirmOpen, setPromoteConfirmOpen] = useState(false);
+  const [promoting, setPromoting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const handlePromote = async () => {
+    if (!onPromoteToTeacher || promoting || saving) return;
+    setPromoting(true);
+    setError(null);
+    try {
+      await onPromoteToTeacher(student);
+      onClose();
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : '教員アカウントへの昇格に失敗しました。権限を確認してください。'
+      );
+      setPromoting(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -196,7 +218,7 @@ export function StudentProfileModal({
             </button>
             <button
               type="submit"
-              disabled={saving}
+              disabled={saving || promoting}
               className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-5 py-2 text-xs font-bold text-white transition hover:bg-teal-800 disabled:opacity-50"
             >
               {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
@@ -204,6 +226,66 @@ export function StudentProfileModal({
             </button>
           </div>
         </form>
+
+        {/* 教員専用：生徒アカウントを教員アカウントへ昇格 */}
+        {editorRole === 'teacher' && student.role === 'student' && onPromoteToTeacher && (
+          <div className="mt-5 border-t border-slate-200 pt-4">
+            {!promoteConfirmOpen ? (
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50/70 px-3.5 py-2.5">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 text-xs font-bold text-amber-950">
+                    <GraduationCap className="h-3.5 w-3.5 text-amber-700" />
+                    <span>アカウント権限の変更</span>
+                  </div>
+                  <p className="mt-0.5 text-[10.5px] text-amber-800">
+                    誤って生徒登録した先生を教員アカウントへ変更します
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={saving || promoting}
+                  onClick={() => setPromoteConfirmOpen(true)}
+                  className="shrink-0 rounded-lg border border-amber-400 bg-white px-3 py-1.5 text-[11px] font-black text-amber-900 transition hover:bg-amber-500 hover:text-white disabled:opacity-50"
+                >
+                  教員へ昇格
+                </button>
+              </div>
+            ) : (
+              <div className="rounded-xl border-2 border-amber-400 bg-amber-50 p-3.5">
+                <div className="flex items-start gap-2">
+                  <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+                  <div className="text-xs leading-relaxed text-amber-950">
+                    <p className="font-black">
+                      「{student.name}」（{student.email || 'メール未設定'}）を教員アカウントに変更しますか？
+                    </p>
+                    <p className="mt-1 text-[11px] text-amber-900">
+                      変更すると、このアカウントは教員用ダッシュボード（全生徒の進捗閲覧・テスト範囲設定等）を利用できるようになり、生徒名簿・ランキング・フレンド欄から除外されます。
+                    </p>
+                  </div>
+                </div>
+                <div className="mt-3 flex justify-end gap-2">
+                  <button
+                    type="button"
+                    disabled={promoting}
+                    onClick={() => setPromoteConfirmOpen(false)}
+                    className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-[11px] font-bold text-slate-600 hover:bg-slate-50"
+                  >
+                    やめる
+                  </button>
+                  <button
+                    type="button"
+                    disabled={promoting}
+                    onClick={handlePromote}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3.5 py-1.5 text-[11px] font-black text-white shadow-2xs transition hover:bg-amber-700 disabled:opacity-50"
+                  >
+                    {promoting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                    <span>確定して教員アカウントへ変更</span>
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

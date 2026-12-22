@@ -202,6 +202,39 @@ export async function ensureUserInFirestore(user: UserAccount): Promise<void> {
   }
 }
 
+/**
+ * 既存の生徒アカウントを教員アカウントへ昇格する（教員のみ実行可能）
+ * ・kumon_users の role を 'teacher' に更新
+ * ・生徒用ランキング／フレンド欄（kumon_leaderboard_entries）から削除
+ */
+export async function promoteStudentToTeacherInFirestore(
+  student: UserAccount,
+  departmentLabel = '数学科'
+): Promise<UserAccount> {
+  const promoted: UserAccount = {
+    id: student.id,
+    name: (student.name || '教員').slice(0, 100),
+    email: student.email || '',
+    role: 'teacher',
+    classLabel: (departmentLabel || '数学科').slice(0, 100),
+    initials: (student.initials || student.name?.slice(0, 1) || 'T').slice(0, 10).toUpperCase(),
+  };
+
+  if (isFirebaseConfigured && db) {
+    await setDoc(doc(db, COL_USERS, student.id), {
+      ...promoted,
+      updatedAt: new Date().toISOString(),
+    });
+    // 生徒のフレンド欄・ランキングから除外（ドキュメントが存在しない場合のエラーは無視）
+    try {
+      await deleteDoc(doc(db, COL_LEADERBOARD, student.id));
+    } catch {
+      // ignore if leaderboard doc didn't exist
+    }
+  }
+  return promoted;
+}
+
 function stripUndefined<T>(value: T): T {
   if (Array.isArray(value)) {
     return value.map((item) => stripUndefined(item)) as unknown as T;

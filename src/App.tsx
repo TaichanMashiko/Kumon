@@ -24,6 +24,7 @@ import {
   createDefaultStudentProgress,
   ensureUserInFirestore,
   fetchUserProfileFromFirestore,
+  promoteStudentToTeacherInFirestore,
   removeFriendNiceFromFirestore,
   saveAnonymousStandingToFirestore,
   saveRemediationOutcomeToFirestore,
@@ -864,6 +865,11 @@ export default function App() {
             });
           }}
           onUpdateStudentProfile={handleUpdateUserProfile}
+          onPromoteStudentToTeacher={async (stu) => {
+            await promoteStudentToTeacherInFirestore(stu);
+            setStudents((prev) => prev.filter((s) => s.id !== stu.id));
+            setStandingEntries((prev) => prev.filter((e) => e.studentId !== stu.id));
+          }}
           onBatchPurgeDateRecords={async (targetDateJst, studentIds) => {
             const nextStore: ProgressMap = { ...progressStore };
             const writes: Array<Promise<void>> = [];

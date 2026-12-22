@@ -15,8 +15,10 @@ import {
   type StageGroup,
 } from '../lib/contentLoader';
 import { getPrimeStepIndex } from '../lib/primeSearch';
+import type { StepRange } from '../types/curriculum';
 
 export type WizardAccent = 'teal' | 'indigo';
+export const MAX_STEP_RANGES = 30;
 
 const HIGH_SCHOOL_STAGES: StageGroup[] = [
   '高校 数学Ⅰ',
@@ -47,19 +49,33 @@ function getStageMeta(stage: StageGroup) {
   return { count: list.length, startNum, endNum };
 }
 
+export function getFullStageRange(stage: StageGroup): StepRange | null {
+  const list = MICRO_STEPS_BY_STAGE[stage] ?? [];
+  if (list.length === 0) return null;
+  return {
+    startStepId: list[0].id,
+    endStepId: list[list.length - 1].id,
+    label: getShortStageLabel(stage),
+  };
+}
+
 export function getShortStageLabel(stage: StageGroup): string {
   if (stage === '大学入試（茨城大・筑波大）') return '大学入試';
   return stage.replace(/^高校\s*/, '');
 }
 
 // =============================================================================
-// Q2: どの教科を行いますか？（カードボタンで1タップ選択）
+// Q2: どの学年・教科を行いますか？（「学年まるごと」1クリック or 「単元・STEPを選ぶ」）
 // =============================================================================
 interface WizardSubjectPickerProps {
   accent?: WizardAccent;
   addedStages?: Set<StageGroup>;
   highlightStage?: StageGroup;
   onSelectSubject: (stage: StageGroup) => void;
+  /** 学年・教科を1クリックでまるごと追加／解除 */
+  onToggleWholeStage?: (stage: StageGroup) => void;
+  /** 複数の学年・教科を一括でまるごと追加 */
+  onQuickAddWholeStages?: (stages: StageGroup[]) => void;
 }
 
 export function WizardSubjectPicker({
@@ -67,16 +83,26 @@ export function WizardSubjectPicker({
   addedStages,
   highlightStage,
   onSelectSubject,
+  onToggleWholeStage,
+  onQuickAddWholeStages,
 }: WizardSubjectPickerProps) {
   const isIndigo = accent === 'indigo';
-  const cardHover = isIndigo
-    ? 'hover:border-indigo-500 hover:bg-indigo-50/70'
-    : 'hover:border-teal-600 hover:bg-teal-50/70';
+  const primaryBtn = isIndigo
+    ? 'bg-indigo-600 text-white hover:bg-indigo-700'
+    : 'bg-teal-700 text-white hover:bg-teal-800';
+  const quickOutlineBtn = isIndigo
+    ? 'border-indigo-200 bg-indigo-50/70 text-indigo-800 hover:bg-indigo-600 hover:text-white'
+    : 'border-teal-200 bg-teal-50/70 text-teal-800 hover:bg-teal-700 hover:text-white';
   const badgeActive = isIndigo
     ? 'bg-indigo-600 text-white'
     : 'bg-teal-700 text-white';
 
-  const renderCard = (stage: StageGroup, large = false) => {
+  const allAvailableStages = useMemo(
+    () => STAGE_GROUPS.filter((st) => (MICRO_STEPS_BY_STAGE[st]?.length ?? 0) > 0),
+    []
+  );
+
+  const renderCard = (stage: StageGroup) => {
     if (!STAGE_GROUPS.includes(stage)) return null;
     const meta = getStageMeta(stage);
     const isAdded = Boolean(addedStages?.has(stage));
@@ -84,75 +110,150 @@ export function WizardSubjectPicker({
     const shortName = getShortStageLabel(stage);
 
     return (
-      <button
+      <div
         key={stage}
-        type="button"
-        onClick={() => onSelectSubject(stage)}
-        className={`group relative flex flex-col items-start justify-between rounded-2xl border-2 text-left transition ${
-          large ? 'p-4' : 'px-3.5 py-3'
-        } ${
+        className={`flex flex-col justify-between rounded-2xl border-2 p-3 transition ${
           isAdded
             ? isIndigo
-              ? 'border-indigo-300 bg-indigo-50/50 hover:border-indigo-500'
-              : 'border-teal-300 bg-teal-50/50 hover:border-teal-600'
-            : `border-slate-200 bg-white ${cardHover}`
+              ? 'border-indigo-400 bg-indigo-50/60'
+              : 'border-teal-500 bg-teal-50/60'
+            : 'border-slate-200 bg-white hover:border-slate-300'
         }`}
       >
-        <div className="flex w-full items-center justify-between gap-2">
-          <span
-            className={`font-black tracking-tight text-slate-900 ${
-              large ? 'text-base' : 'text-sm'
-            }`}
-          >
-            {shortName}
-          </span>
-          <div className="flex items-center gap-1">
-            {isAdded && (
-              <span className={`rounded-full px-2 py-0.5 text-[10px] font-black ${badgeActive}`}>
+        <div>
+          <div className="flex items-center justify-between gap-1.5">
+            <span className="text-sm font-black tracking-tight text-slate-900">
+              {shortName}
+            </span>
+            {isAdded ? (
+              <span className={`inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-[10px] font-black ${badgeActive}`}>
+                <Check className="h-2.5 w-2.5" />
                 選択済
               </span>
-            )}
-            {isCurrent && !isAdded && (
+            ) : isCurrent ? (
               <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-black text-amber-900">
                 現在
               </span>
-            )}
-            <ArrowRight className="h-4 w-4 text-slate-300 transition group-hover:translate-x-0.5 group-hover:text-slate-700" />
+            ) : null}
+          </div>
+          <div className="mt-1 font-mono text-[10.5px] font-semibold text-slate-500">
+            STEP {meta.startNum}〜{meta.endNum}（{meta.count}S）
           </div>
         </div>
-        <div className="mt-1.5 font-mono text-[11px] font-semibold text-slate-500">
-          STEP {meta.startNum}〜{meta.endNum}（{meta.count} STEP）
+
+        <div className="mt-2.5 grid grid-cols-2 gap-1.5">
+          {onToggleWholeStage && (
+            <button
+              type="button"
+              onClick={() => onToggleWholeStage(stage)}
+              className={`inline-flex items-center justify-center gap-1 rounded-xl px-2 py-1.5 text-[11px] font-black transition ${
+                isAdded
+                  ? 'border border-slate-300 bg-white text-slate-700 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700'
+                  : primaryBtn
+              }`}
+              title={
+                isAdded
+                  ? `${shortName}の範囲を解除`
+                  : `${shortName}（全${meta.count}STEP）をまるごと追加`
+              }
+            >
+              {isAdded ? (
+                <span>外す</span>
+              ) : (
+                <span>まるごと</span>
+              )}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => onSelectSubject(stage)}
+            className={`inline-flex items-center justify-center gap-0.5 rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5 text-[11px] font-bold text-slate-700 transition hover:border-slate-400 hover:bg-white ${
+              onToggleWholeStage ? '' : 'col-span-2'
+            }`}
+            title={`${shortName}の中の単元・STEPを細かく選ぶ`}
+          >
+            <span>単元を選ぶ</span>
+            <ArrowRight className="h-3 w-3" />
+          </button>
         </div>
-      </button>
+      </div>
     );
   };
 
   return (
     <div className="space-y-4">
+      {/* 全学年まとめて選択ショートカット */}
+      {onQuickAddWholeStages && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-slate-50/90 px-3.5 py-2.5">
+          <div className="text-[11px] font-bold text-slate-600">
+            <strong className="text-slate-900">まるごと</strong>で1学年全部を即追加 ／{' '}
+            <strong className="text-slate-900">単元を選ぶ</strong>で細かい範囲を指定できます
+          </div>
+          <button
+            type="button"
+            onClick={() => onQuickAddWholeStages(allAvailableStages)}
+            className={`inline-flex items-center gap-1 rounded-xl border px-3 py-1.5 text-[11px] font-black transition ${quickOutlineBtn}`}
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            <span>全学年すべて追加（{allAvailableStages.length}区分）</span>
+          </button>
+        </div>
+      )}
+
       {/* 小学校（常時表示） */}
       <div>
-        <div className="mb-2 flex items-center justify-between">
+        <div className="mb-2 flex items-center justify-between gap-2">
           <span className="text-xs font-black text-slate-700">小学校の算数（小1〜小6）</span>
-          <span className="text-[11px] text-slate-400">タップして範囲選択へ</span>
+          {onQuickAddWholeStages && (
+            <button
+              type="button"
+              onClick={() => onQuickAddWholeStages(ELEMENTARY_STAGES)}
+              className={`rounded-lg border px-2.5 py-1 text-[10.5px] font-black transition ${quickOutlineBtn}`}
+            >
+              小学校ぜんぶ追加
+            </button>
+          )}
         </div>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-          {ELEMENTARY_STAGES.map((st) => renderCard(st, false))}
+          {ELEMENTARY_STAGES.map((st) => renderCard(st))}
         </div>
       </div>
 
       {/* 中学校（常時表示） */}
       <div>
-        <div className="mb-2 text-xs font-black text-slate-700">中学校の数学（中1〜中3）</div>
-        <div className="grid grid-cols-3 gap-2">
-          {JUNIOR_HIGH_STAGES.map((st) => renderCard(st, false))}
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <span className="text-xs font-black text-slate-700">中学校の数学（中1〜中3）</span>
+          {onQuickAddWholeStages && (
+            <button
+              type="button"
+              onClick={() => onQuickAddWholeStages(JUNIOR_HIGH_STAGES)}
+              className={`rounded-lg border px-2.5 py-1 text-[10.5px] font-black transition ${quickOutlineBtn}`}
+            >
+              中学校ぜんぶ追加
+            </button>
+          )}
+        </div>
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+          {JUNIOR_HIGH_STAGES.map((st) => renderCard(st))}
         </div>
       </div>
 
       {/* 高校数学・大学入試（常時表示） */}
       <div>
-        <div className="mb-2 text-xs font-black text-slate-700">高校数学・大学入試</div>
-        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-          {HIGH_SCHOOL_STAGES.map((st) => renderCard(st, true))}
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <span className="text-xs font-black text-slate-700">高校数学・大学入試</span>
+          {onQuickAddWholeStages && (
+            <button
+              type="button"
+              onClick={() => onQuickAddWholeStages(HIGH_SCHOOL_STAGES)}
+              className={`rounded-lg border px-2.5 py-1 text-[10.5px] font-black transition ${quickOutlineBtn}`}
+            >
+              高校・入試ぜんぶ追加
+            </button>
+          )}
+        </div>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+          {HIGH_SCHOOL_STAGES.map((st) => renderCard(st))}
         </div>
       </div>
     </div>
@@ -247,10 +348,13 @@ export function WizardRangePicker({
     }
   };
 
-  const handleSelectAllInStage = () => {
+  const handleSelectAllInStageAndConfirm = () => {
     if (stageSteps.length === 0) return;
-    setStartIdx(stageSteps[0].globalIdx);
-    setEndIdx(stageSteps[stageSteps.length - 1].globalIdx);
+    onConfirmRange(
+      stageSteps[0].step.id,
+      stageSteps[stageSteps.length - 1].step.id,
+      getShortStageLabel(stage)
+    );
   };
 
   const handleSelectCategory = (items: typeof stageSteps) => {
@@ -258,6 +362,20 @@ export function WizardRangePicker({
     setStartIdx(items[0].globalIdx);
     setEndIdx(items[items.length - 1].globalIdx);
   };
+
+  // 全単元リスト（絞り込みなし）をクイック選択チップ用に保持
+  const allCategoriesInStage = useMemo(() => {
+    const groups: Array<{ category: string; items: typeof stageSteps }> = [];
+    for (const item of stageSteps) {
+      const last = groups[groups.length - 1];
+      if (last && last.category === item.step.category) {
+        last.items.push(item);
+      } else {
+        groups.push({ category: item.step.category, items: [item] });
+      }
+    }
+    return groups;
+  }, [stageSteps]);
 
   const effectiveStartIdx = startIdx;
   const effectiveEndIdx = endIdx ?? startIdx;
@@ -286,6 +404,68 @@ export function WizardRangePicker({
 
   return (
     <div className="flex flex-col gap-3">
+      {/* 1クリックで「学年・教科まるごと全部」を確定できるショートカット */}
+      {stageSteps.length > 0 && (
+        <button
+          type="button"
+          onClick={handleSelectAllInStageAndConfirm}
+          className={`flex w-full items-center justify-between gap-3 rounded-2xl border-2 px-4 py-3 text-left transition ${
+            isIndigo
+              ? 'border-indigo-300 bg-indigo-50/80 hover:border-indigo-600 hover:bg-indigo-100/70'
+              : 'border-teal-300 bg-teal-50/80 hover:border-teal-600 hover:bg-teal-100/70'
+          }`}
+        >
+          <div className="flex items-center gap-2.5">
+            <Sparkles className="h-4 w-4 shrink-0 text-amber-500" />
+            <div>
+              <div className="text-xs font-black text-slate-900">
+                {getShortStageLabel(stage)} をまるごと全部選択して次へ
+              </div>
+              <div className="font-mono text-[11px] font-semibold text-slate-600">
+                STEP {stageSteps[0].globalIdx + 1}〜{stageSteps[stageSteps.length - 1].globalIdx + 1}（全 {stageSteps.length} STEP）
+              </div>
+            </div>
+          </div>
+          <span
+            className={`inline-flex shrink-0 items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-black text-white ${primaryBg}`}
+          >
+            <span>まるごと決定</span>
+            <ArrowRight className="h-3.5 w-3.5" />
+          </span>
+        </button>
+      )}
+
+      {/* 単元（カテゴリ）1クリック選択チップ */}
+      {allCategoriesInStage.length > 1 && (
+        <div className="rounded-xl border border-slate-200 bg-white px-3 py-2.5">
+          <div className="mb-1.5 text-[10.5px] font-black text-slate-500">
+            単元まるごと選択（タップでその単元の開始〜終了を自動セット）
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {allCategoriesInStage.map((cat) => {
+              const firstIdx = cat.items[0].globalIdx;
+              const lastIdx = cat.items[cat.items.length - 1].globalIdx;
+              const isCatSelected =
+                effectiveStartIdx === firstIdx && effectiveEndIdx === lastIdx;
+              return (
+                <button
+                  key={cat.category}
+                  type="button"
+                  onClick={() => handleSelectCategory(cat.items)}
+                  className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold transition ${
+                    isCatSelected
+                      ? `${primaryBg} border-transparent text-white shadow-2xs`
+                      : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-teal-500 hover:bg-teal-50'
+                  }`}
+                >
+                  {cat.category}（{cat.items.length}）
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {/* 2ステップ案内バー（①開始 → ②終了） */}
       <div className="grid grid-cols-2 gap-2">
         <div
@@ -359,37 +539,26 @@ export function WizardRangePicker({
         </div>
       </div>
 
-      {/* 絞り込み検索＆教科すべて選択ショートカット */}
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="relative min-w-[200px] flex-1">
-          <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-          <input
-            type="text"
-            value={filterText}
-            onChange={(e) => setFilterText(e.target.value)}
-            placeholder="単元名・STEP番号・PRIME番号で絞り込み（例：二次関数、45）"
-            className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pr-8 pl-8 text-xs font-semibold text-slate-900 placeholder:text-slate-400 focus:border-teal-600 focus:bg-white focus:outline-none"
-          />
-          {filterText && (
-            <button
-              type="button"
-              onClick={() => setFilterText('')}
-              className="absolute top-1/2 right-2.5 -translate-y-1/2 text-slate-400 hover:text-slate-700"
-              aria-label="絞り込みクリア"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          )}
-        </div>
-
-        <button
-          type="button"
-          onClick={handleSelectAllInStage}
-          className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 transition hover:border-teal-500 hover:bg-teal-50"
-        >
-          <Sparkles className="h-3.5 w-3.5 text-amber-500" />
-          <span>{getShortStageLabel(stage)}をすべて選択（{stageSteps.length}）</span>
-        </button>
+      {/* 絞り込み検索 */}
+      <div className="relative">
+        <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+        <input
+          type="text"
+          value={filterText}
+          onChange={(e) => setFilterText(e.target.value)}
+          placeholder="単元名・STEP番号・PRIME番号で絞り込み（例：二次関数、45）"
+          className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pr-8 pl-8 text-xs font-semibold text-slate-900 placeholder:text-slate-400 focus:border-teal-600 focus:bg-white focus:outline-none"
+        />
+        {filterText && (
+          <button
+            type="button"
+            onClick={() => setFilterText('')}
+            className="absolute top-1/2 right-2.5 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+            aria-label="絞り込みクリア"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        )}
       </div>
 
       {/* 単元別ステップ一覧（2タップ選択） */}

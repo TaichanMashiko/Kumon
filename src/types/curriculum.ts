@@ -148,7 +148,7 @@ export interface TestScope {
   title: string;
   /** テスト日（任意、YYYY-MM-DD） */
   examDate?: string;
-  /** 複数単元を跨げるテスト範囲区間（最大10区間） */
+  /** 複数単元を跨げるテスト範囲区間（最大30区間） */
   ranges: StepRange[];
   updatedBy: string;
   updatedAt: string;
@@ -161,7 +161,7 @@ export interface StudyGoal {
   targetDate: string;
   /** 任意の目標メモ（例：中間テストまで、数Ⅰ＋数A） */
   label?: string;
-  /** 複数単元を跨ぐ目標範囲（任意・最大10区間。未指定時は従来通り現在位置〜targetStepId） */
+  /** 複数単元を跨ぐ目標範囲（任意・最大30区間。未指定時は従来通り現在位置〜targetStepId） */
   ranges?: StepRange[];
   setBy: 'student' | 'teacher';
   updatedAt: string;
