@@ -23,6 +23,9 @@ import { isFirebaseConfigured } from './lib/firebase';
 import {
   createDefaultStudentProgress,
   ensureUserInFirestore,
+  fetchAnonymousStandingsOnce,
+  fetchFriendNicesOnce,
+  fetchSharedVariantsOnce,
   fetchUserProfileWithStatus,
   promoteStudentToTeacherInFirestore,
   removeFriendNiceFromFirestore,
@@ -30,9 +33,6 @@ import {
   saveRemediationOutcomeToFirestore,
   saveStudentProgressToFirestore,
   sendFriendNiceToFirestore,
-  subscribeAnonymousStandings,
-  subscribeFriendNices,
-  subscribeSharedVariantsFromFirestore,
   subscribeSingleStudentProgress,
   subscribeTeacherDashboardData,
   type SyncConnectionStatus,
@@ -76,7 +76,7 @@ import type {
 const TEACHER_PREVIEW_STORAGE_KEY = 'mathstep_teacher_preview_progress_v1';
 const USER_PROFILE_CACHE_PREFIX = 'mathstep_user_profile_v1:';
 const STUDENT_PROGRESS_CACHE_PREFIX = 'mathstep_student_progress_v1:';
-const TEACHER_SNAPSHOT_CACHE_PREFIX = 'mathstep_teacher_snapshot_v1:';
+const LEGACY_TEACHER_SNAPSHOT_CACHE_PREFIX = 'mathstep_teacher_snapshot_v1:';
 
 function loadCachedUserProfile(uid: string): UserAccount | null {
   try {
@@ -125,46 +125,12 @@ function saveCachedStudentProgress(progress: StudentProgress): void {
   }
 }
 
-function loadCachedTeacherSnapshot(
-  teacherUid: string
-): { students: UserAccount[]; progressStore: ProgressMap } | null {
-  try {
-    const raw = localStorage.getItem(`${TEACHER_SNAPSHOT_CACHE_PREFIX}${teacherUid}`);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as {
-      students?: UserAccount[];
-      progressStore?: ProgressMap;
-    };
-    if (Array.isArray(parsed?.students) && parsed.progressStore && typeof parsed.progressStore === 'object') {
-      return { students: parsed.students, progressStore: parsed.progressStore };
-    }
-  } catch {
-    // ignore
-  }
-  return null;
-}
-
-function saveCachedTeacherSnapshot(
-  teacherUid: string,
-  students: UserAccount[],
-  progressStore: ProgressMap
-): void {
-  try {
-    localStorage.setItem(
-      `${TEACHER_SNAPSHOT_CACHE_PREFIX}${teacherUid}`,
-      JSON.stringify({ students, progressStore })
-    );
-  } catch {
-    // 容量超過時は無視（Firestore IndexedDBキャッシュが別途機能する）
-  }
-}
-
 function clearCachedDataForUser(uid: string | undefined): void {
   if (!uid) return;
   try {
     localStorage.removeItem(`${USER_PROFILE_CACHE_PREFIX}${uid}`);
     localStorage.removeItem(`${STUDENT_PROGRESS_CACHE_PREFIX}${uid}`);
-    localStorage.removeItem(`${TEACHER_SNAPSHOT_CACHE_PREFIX}${uid}`);
+    localStorage.removeItem(`${LEGACY_TEACHER_SNAPSHOT_CACHE_PREFIX}${uid}`);
   } catch {
     // ignore
   }
@@ -359,23 +325,13 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [listenerSyncStatus.reconnecting, listenerSyncStatus.stalled]);
 
-  // Subscribe to Firestore real-time data based on role (user.id / user.role が変わったときだけ再購読)
+  // Subscribe to Firestore real-time data based on role (通信量・動作負荷を徹底最適化)
   const userId = user?.id ?? null;
   const userRole = user?.role ?? null;
   useEffect(() => {
     if (!isFirebaseConfigured || !userId || !userRole) return;
     setStandingEntriesLoaded(false);
     setListenerSyncStatus({ reconnecting: false });
-
-    const mergeStatus = (
-      a: SyncConnectionStatus,
-      b: SyncConnectionStatus
-    ): SyncConnectionStatus => {
-      const reconnecting = Boolean(a.reconnecting || b.reconnecting);
-      const stalled = !reconnecting && Boolean(a.stalled || b.stalled);
-      const errorCode = a.errorCode || b.errorCode;
-      return { reconnecting, stalled, errorCode };
-    };
 
     if (userRole === 'student') {
       // キャッシュ済み進捗があれば0msで即復元し、STEP1への一瞬の巻き戻りを完全に防ぐ
@@ -385,11 +341,7 @@ export default function App() {
       }
       setStudentProgressLoaded(Boolean(cachedProg));
 
-      let progStatus: SyncConnectionStatus = { reconnecting: false };
-      let standingsStatus: SyncConnectionStatus = { reconnecting: false };
-      const syncConn = () => setListenerSyncStatus(mergeStatus(progStatus, standingsStatus));
-
-      // ※ 生徒は共有類題コレクション全件を購読しない（必要な1ステップ分だけ variantStore がオンデマンド取得）
+      // 自分の進捗（1ドキュメントのみ）をリアルタイム購読
       const unsubProg = subscribeSingleStudentProgress(
         userId,
         (prog) => {
@@ -398,88 +350,90 @@ export default function App() {
           setStudentProgressLoaded(true);
         },
         (status) => {
-          progStatus = status;
-          syncConn();
+          setListenerSyncStatus(status);
         }
       );
-      const unsubStandings = subscribeAnonymousStandings(
-        (entries) => {
-          setStandingEntries(entries);
-          setStandingEntriesLoaded(true);
-        },
-        (status) => {
-          standingsStatus = status;
-          syncConn();
-        }
-      );
-      const unsubNices = subscribeFriendNices((nices) => {
-        setFriendNices(nices);
-      });
+
+      // 立ち位置・フレンド一覧とナイスは常時 onSnapshot を廃止（N^2 fan-out 読み取りを完全削減）
+      // ログイン時に1回取得＋アクティブ時のみ5分間隔で緩やかに更新する
+      let cancelled = false;
+      const loadSocialOnce = () => {
+        if (cancelled) return;
+        void fetchAnonymousStandingsOnce()
+          .then((entries) => {
+            if (cancelled) return;
+            setStandingEntries(entries);
+            setStandingEntriesLoaded(true);
+          })
+          .catch(() => {});
+        void fetchFriendNicesOnce()
+          .then((nices) => {
+            if (cancelled) return;
+            setFriendNices(nices);
+          })
+          .catch(() => {});
+      };
+      loadSocialOnce();
+      const socialTimer = setInterval(() => {
+        if (typeof document !== 'undefined' && document.hidden) return;
+        loadSocialOnce();
+      }, 5 * 60 * 1000);
+
       return () => {
+        cancelled = true;
+        clearInterval(socialTimer);
         unsubProg();
-        unsubStandings();
-        unsubNices();
         setListenerSyncStatus({ reconnecting: false });
       };
     }
 
-    // 教員：キャッシュ済み名簿・進捗があれば即復元し、読み込み中の「生徒0人」表示を完全に防ぐ
-    const cachedTeacher = loadCachedTeacherSnapshot(userId);
-    if (cachedTeacher) {
-      setStudents((prev) => (prev.length > 0 ? prev : cachedTeacher.students));
-      setProgressStore((prev) =>
-        Object.keys(prev).length > 0 ? prev : cachedTeacher.progressStore
-      );
+    // 教員：旧バージョンの重い localStorage スナップショットがあれば掃除し、
+    // 非同期・高速な Firestore IndexedDB 永続キャッシュに一本化する
+    try {
+      localStorage.removeItem(`${LEGACY_TEACHER_SNAPSHOT_CACHE_PREFIX}${userId}`);
+    } catch {
+      // ignore
     }
-    setTeacherDataLoaded(Boolean(cachedTeacher));
 
-    let teacherStatus: SyncConnectionStatus = { reconnecting: false };
-    let standingsStatus: SyncConnectionStatus = { reconnecting: false };
-    const syncConn = () => setListenerSyncStatus(mergeStatus(teacherStatus, standingsStatus));
-
-    // 教員のみ共有類題一覧＋全生徒データ＋立ち位置を購読
-    const unsubVariants = subscribeSharedVariantsFromFirestore((remoteVariants) => {
-      setVariantPool(remoteVariants);
-      saveSharedVariantPool(remoteVariants);
-    });
+    // 教員は生徒一覧＋進捗のみ購読（共有類題はタブを開いたときだけオンデマンド取得・ランキング二重購読は廃止）
     const unsubTeacher = subscribeTeacherDashboardData(
       (remoteStudents, remoteProgress) => {
-        saveCachedTeacherSnapshot(userId, remoteStudents, remoteProgress);
         setStudents(remoteStudents);
         setProgressStore(remoteProgress);
         setTeacherDataLoaded(true);
       },
       (status) => {
-        teacherStatus = status;
-        syncConn();
-      }
-    );
-    const unsubStandings = subscribeAnonymousStandings(
-      (entries) => {
-        setStandingEntries(entries);
-        setStandingEntriesLoaded(true);
-      },
-      (status) => {
-        standingsStatus = status;
-        syncConn();
+        setListenerSyncStatus(status);
       }
     );
     return () => {
-      unsubVariants();
       unsubTeacher();
-      unsubStandings();
       setListenerSyncStatus({ reconnecting: false });
     };
   }, [userId, userRole, syncRetryNonce]);
 
-  // 教員が「生徒体験モード」を開いている間だけフレンドのナイス一覧を購読
+  // 教員が「生徒体験モード」を開いたときだけ立ち位置・ナイス一覧を1回取得（常時購読しない）
   useEffect(() => {
     if (!isFirebaseConfigured || !userId || userRole !== 'teacher' || teacherViewMode !== 'student') {
       return;
     }
-    return subscribeFriendNices((nices) => {
-      setFriendNices(nices);
-    });
+    let cancelled = false;
+    void fetchAnonymousStandingsOnce()
+      .then((entries) => {
+        if (!cancelled) {
+          setStandingEntries(entries);
+          setStandingEntriesLoaded(true);
+        }
+      })
+      .catch(() => {});
+    void fetchFriendNicesOnce()
+      .then((nices) => {
+        if (!cancelled) setFriendNices(nices);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
   }, [userId, userRole, teacherViewMode]);
 
   // 生徒本人の立ち位置・直近クリア吹き出しを自動同期（既存と同一なら書き込みスキップ）
@@ -503,38 +457,30 @@ export default function App() {
       : '';
     if (existingSig === sig || syncedStandingHashRef.current.get(user.id) === sig) return;
     syncedStandingHashRef.current.set(user.id, sig);
+    setStandingEntries((prev) => [
+      ...prev.filter((e) => e.studentId !== entry.studentId),
+      entry,
+    ]);
     void saveAnonymousStandingToFirestore(entry);
   }, [user, activeStudentProgressForSync, standingEntries, standingEntriesLoaded]);
 
-  // 教員がダッシュボードを開いた際、未同期または差分がある生徒だけバックフィル同期（無駄な書き込みゼロ）
-  useEffect(() => {
-    if (
-      !isFirebaseConfigured ||
-      !user ||
-      user.role !== 'teacher' ||
-      students.length === 0 ||
-      !standingEntriesLoaded
-    ) {
-      return;
-    }
-    const existingById = new Map(standingEntries.map((e) => [e.studentId, e]));
-    for (const stu of students) {
-      const prog = progressStore[stu.id];
-      if (!prog) continue;
-      const entry = buildAnonymousStandingEntry(stu, prog);
-      const sig = `${entry.displayName || ''}|${entry.classGroup}|${entry.completedCount}|${entry.currentStepNumber}|${entry.weeklyClearedCount}|${entry.weeklySolvedCount}|${entry.totalSolvedProblems}|${entry.recentClear?.clearedAt || ''}`;
-      const existing = existingById.get(stu.id);
-      const existingSig = existing
-        ? `${existing.displayName || ''}|${existing.classGroup}|${existing.completedCount}|${existing.currentStepNumber}|${existing.weeklyClearedCount}|${existing.weeklySolvedCount}|${existing.totalSolvedProblems}|${existing.recentClear?.clearedAt || ''}`
-        : '';
-      if (existingSig === sig || syncedStandingHashRef.current.get(stu.id) === sig) continue;
-      syncedStandingHashRef.current.set(stu.id, sig);
-      void saveAnonymousStandingToFirestore(entry);
-    }
-  }, [user, students, progressStore, standingEntries, standingEntriesLoaded]);
-
   const refreshVariantPool = useCallback(() => {
     setVariantPool(loadSharedVariantPool());
+  }, []);
+
+  // 教員が「共有類題バンク」タブを開いたときだけオンデマンドで1回取得する
+  const loadSharedVariantsForTeacher = useCallback(async () => {
+    if (!isFirebaseConfigured) {
+      setVariantPool(loadSharedVariantPool());
+      return;
+    }
+    try {
+      const remoteVariants = await fetchSharedVariantsOnce();
+      setVariantPool(remoteVariants);
+      saveSharedVariantPool(remoteVariants);
+    } catch (err) {
+      console.warn('[Firestore] 共有類題一覧の取得に失敗しました:', err);
+    }
   }, []);
 
   const persistIfFirebase = (prog: StudentProgress | undefined) => {
@@ -843,9 +789,11 @@ export default function App() {
         <div className="border-b border-amber-200 bg-amber-50/95 px-4 py-1.5 text-xs font-semibold text-amber-950">
           <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-center gap-2.5">
             <span>
-              {listenerSyncStatus.stalled
-                ? 'クラウドとの自動再接続を停止しました（現在バックグラウンド通信は行っていません・表示中のデータは保持されています）'
-                : 'クラウドへ再接続しています…（自動再試行中・表示中のデータは保持されます）'}
+              {listenerSyncStatus.errorCode === 'resource-exhausted'
+                ? '本日のクラウド通信上限（Firebase無料枠）に達したため自動通信を停止中です（表示中のデータは保持されます・毎日16〜17時頃に自動リセット）'
+                : listenerSyncStatus.stalled
+                  ? 'クラウドとの自動再接続を停止しました（現在バックグラウンド通信は行っていません・表示中のデータは保持されています）'
+                  : 'クラウドへ再接続しています…（自動再試行中・表示中のデータは保持されます）'}
             </span>
             {listenerSyncStatus.errorCode && (
               <span className="rounded bg-amber-100 px-1.5 py-0.5 font-mono text-[10px] text-amber-800">
@@ -1113,6 +1061,7 @@ export default function App() {
           students={students}
           progressStore={progressStore}
           variantPool={variantPool}
+          onLoadSharedVariants={loadSharedVariantsForTeacher}
           notificationsOpen={teacherNotificationsOpen}
           onNotificationsOpenChange={setTeacherNotificationsOpen}
           onOpenFeedbackCountChange={setTeacherOpenFeedbackCount}

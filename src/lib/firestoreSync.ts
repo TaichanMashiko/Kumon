@@ -4,6 +4,7 @@ import {
   doc,
   getDoc,
   getDocFromServer,
+  getDocs,
   onSnapshot,
   query,
   setDoc,
@@ -45,6 +46,7 @@ const NON_RETRYABLE_FIRESTORE_CODES = new Set([
   'unauthenticated',
   'failed-precondition',
   'invalid-argument',
+  'resource-exhausted',
 ]);
 
 function extractFirestoreErrorCode(err: unknown): string {
@@ -338,6 +340,10 @@ export async function fetchUserProfileWithStatus(
       return { status: 'not_found' };
     } catch (err) {
       lastError = err;
+      const code = extractFirestoreErrorCode(err);
+      if (NON_RETRYABLE_FIRESTORE_CODES.has(code)) {
+        break;
+      }
     }
   }
 
@@ -748,4 +754,67 @@ export async function removeFriendNiceFromFirestore(niceId: string): Promise<voi
   } catch (err) {
     console.error('[Firestore] ナイス！の取消に失敗しました:', err);
   }
+}
+
+/**
+ * ご意見・要望一覧を1回だけ取得（常時 onSnapshot を廃止し通信量・メモリ負荷を削減）
+ */
+export async function fetchAppFeedbacksOnce(): Promise<AppFeedbackRecord[]> {
+  if (!isFirebaseConfigured || !db) {
+    try {
+      const local = JSON.parse(
+        localStorage.getItem('mathstep_app_feedback_v1') || '[]'
+      ) as AppFeedbackRecord[];
+      return Array.isArray(local) ? local : [];
+    } catch {
+      return [];
+    }
+  }
+  const snap = await getDocs(collection(db, COL_APP_FEEDBACK));
+  return snap.docs
+    .map((d) => d.data() as AppFeedbackRecord)
+    .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+}
+
+/**
+ * 共有類題バンクをオンデマンドで1回だけ取得（教員が類題タブを開いたときのみ使用）
+ */
+export async function fetchSharedVariantsOnce(): Promise<VariantProblemSet[]> {
+  if (!isFirebaseConfigured || !db) return [];
+  const snap = await getDocs(collection(db, COL_VARIANTS));
+  return snap.docs
+    .map((d) => d.data() as VariantProblemSet)
+    .sort((a, b) => a.id.localeCompare(b.id));
+}
+
+/**
+ * 匿名立ち位置・フレンド一覧を1回だけ取得（生徒全員へのリアルタイム fan-out 課金をゼロ化）
+ */
+export async function fetchAnonymousStandingsOnce(): Promise<AnonymousStandingEntry[]> {
+  if (!isFirebaseConfigured || !db) return [];
+  const snap = await getDocs(collection(db, COL_LEADERBOARD));
+  return snap.docs.map((d) => d.data() as AnonymousStandingEntry);
+}
+
+/**
+ * 過去14日分のフレンド「ナイス！」を1回だけ取得（リアルタイム fan-out 課金をゼロ化）
+ */
+export async function fetchFriendNicesOnce(): Promise<FriendNiceReaction[]> {
+  if (!isFirebaseConfigured || !db) {
+    try {
+      const local = JSON.parse(localStorage.getItem(LOCAL_NICES_KEY) || '[]') as FriendNiceReaction[];
+      return Array.isArray(local) ? local : [];
+    } catch {
+      return [];
+    }
+  }
+  const cutoffIso = new Date(
+    Date.now() - NICE_LOOKBACK_DAYS * 24 * 60 * 60 * 1000
+  ).toISOString();
+  const recentNicesQuery = query(
+    collection(db, COL_FRIEND_NICES),
+    where('createdAt', '>=', cutoffIso)
+  );
+  const snap = await getDocs(recentNicesQuery);
+  return snap.docs.map((d) => d.data() as FriendNiceReaction);
 }

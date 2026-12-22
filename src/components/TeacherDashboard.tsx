@@ -62,7 +62,7 @@ import {
 } from '../lib/testScopeUtils';
 import { buildAuthJsonHeaders } from '../lib/apiClient';
 import {
-  subscribeAppFeedbacks,
+  fetchAppFeedbacksOnce,
   updateAppFeedbackImplementRequest,
   updateAppFeedbackStatus,
   type AppFeedbackRecord,
@@ -84,6 +84,7 @@ interface TeacherDashboardProps {
   students: UserAccount[];
   progressStore: ProgressMap;
   variantPool: VariantProblemSet[];
+  onLoadSharedVariants?: () => Promise<void>;
   notificationsOpen?: boolean;
   onNotificationsOpenChange?: (open: boolean) => void;
   onOpenFeedbackCountChange?: (count: number) => void;
@@ -149,6 +150,7 @@ export function TeacherDashboard({
   students,
   progressStore,
   variantPool,
+  onLoadSharedVariants,
   notificationsOpen,
   onNotificationsOpenChange,
   onOpenFeedbackCountChange,
@@ -226,11 +228,37 @@ export function TeacherDashboard({
     }
   }, [notificationsOpen, mainView]);
 
+  const [feedbackLoading, setFeedbackLoading] = useState(false);
+  const [variantsLoadedOnce, setVariantsLoadedOnce] = useState(false);
+  const [variantsLoading, setVariantsLoading] = useState(false);
+
+  const reloadFeedbacks = () => {
+    setFeedbackLoading(true);
+    void fetchAppFeedbacksOnce()
+      .then((items) => setFeedbackItems(items))
+      .catch(() => {})
+      .finally(() => setFeedbackLoading(false));
+  };
+
   useEffect(() => {
-    return subscribeAppFeedbacks((items) => {
-      setFeedbackItems(items);
-    });
+    let cancelled = false;
+    void fetchAppFeedbacksOnce()
+      .then((items) => {
+        if (!cancelled) setFeedbackItems(items);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
   }, []);
+
+  // 共有類題バンクは「共有類題バンク」タブを開いたときだけオンデマンド取得（普段の通信量・負荷をゼロ化）
+  useEffect(() => {
+    if (mainView !== 'variants' || variantsLoadedOnce || !onLoadSharedVariants) return;
+    setVariantsLoadedOnce(true);
+    setVariantsLoading(true);
+    void onLoadSharedVariants().finally(() => setVariantsLoading(false));
+  }, [mainView, variantsLoadedOnce, onLoadSharedVariants]);
 
   useEffect(() => {
     fetch('/auto-fix-changelog.json')
@@ -562,13 +590,19 @@ export function TeacherDashboard({
         return;
       }
 
-      await updateAppFeedbackImplementRequest(fb, {
+      const implementReq = {
         requestedAt: new Date().toISOString(),
         requestedBy: teacher.name,
         ...(teacherComment ? { teacherComment } : {}),
         ...(data.issueNumber ? { issueNumber: String(data.issueNumber) } : {}),
         ...(data.issueUrl ? { issueUrl: String(data.issueUrl) } : {}),
-      });
+      };
+      await updateAppFeedbackImplementRequest(fb, implementReq);
+      setFeedbackItems((prev) =>
+        prev.map((item) =>
+          item.id === fb.id ? { ...item, implementRequest: implementReq } : item
+        )
+      );
 
       setImplementPanelId(null);
       setImplementComments((prev) => {
@@ -2084,14 +2118,24 @@ export function TeacherDashboard({
                     </span>
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={handleExportFeedbacks}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 px-3 py-1.5 text-xs font-semibold text-neutral-700 hover:bg-neutral-50"
-                >
-                  <Download className="h-3.5 w-3.5" />
-                  <span>JSON出力</span>
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={feedbackLoading}
+                    onClick={reloadFeedbacks}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-teal-200 bg-teal-50 px-3 py-1.5 text-xs font-semibold text-teal-800 hover:bg-teal-100 disabled:opacity-50"
+                  >
+                    <span>{feedbackLoading ? '読込中...' : '最新を取得'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleExportFeedbacks}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 px-3 py-1.5 text-xs font-semibold text-neutral-700 hover:bg-neutral-50"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    <span>JSON出力</span>
+                  </button>
+                </div>
               </div>
 
               {feedbackItems.length === 0 ? (
@@ -2176,10 +2220,15 @@ export function TeacherDashboard({
                             <button
                               type="button"
                               onClick={async () => {
-                                await updateAppFeedbackStatus(
-                                  fb,
-                                  isResolved ? 'open' : 'resolved'
+                                const nextStatus: 'open' | 'resolved' = isResolved
+                                  ? 'open'
+                                  : 'resolved';
+                                setFeedbackItems((prev) =>
+                                  prev.map((item) =>
+                                    item.id === fb.id ? { ...item, status: nextStatus } : item
+                                  )
                                 );
+                                await updateAppFeedbackStatus(fb, nextStatus);
                                 showToast(
                                   isResolved ? '未対応に戻しました' : '対応済みにしました'
                                 );
@@ -2405,14 +2454,29 @@ export function TeacherDashboard({
                     生成された類題は保存され、別生徒の再挑戦時にも自動再利用されます。
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={handleExportVariants}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 px-3 py-1.5 text-xs font-semibold text-neutral-700 hover:bg-neutral-50"
-                >
-                  <Download className="h-3.5 w-3.5" />
-                  <span>JSON出力</span>
-                </button>
+                <div className="flex items-center gap-2">
+                  {onLoadSharedVariants && (
+                    <button
+                      type="button"
+                      disabled={variantsLoading}
+                      onClick={() => {
+                        setVariantsLoading(true);
+                        void onLoadSharedVariants().finally(() => setVariantsLoading(false));
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-teal-200 bg-teal-50 px-3 py-1.5 text-xs font-semibold text-teal-800 hover:bg-teal-100 disabled:opacity-50"
+                    >
+                      <span>{variantsLoading ? '読込中...' : '最新を取得'}</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleExportVariants}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 px-3 py-1.5 text-xs font-semibold text-neutral-700 hover:bg-neutral-50"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    <span>JSON出力</span>
+                  </button>
+                </div>
               </div>
 
               <div className="divide-y divide-neutral-100 rounded-xl border border-neutral-200">
