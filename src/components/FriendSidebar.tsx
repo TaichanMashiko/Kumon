@@ -33,7 +33,6 @@ interface FriendSidebarProps {
   onOpenChange: (open: boolean) => void;
 }
 
-const ONE_HOUR_MS = 60 * 60 * 1000;
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 
 /** ひらがな・全角カタカナ・半角カタカナ・空白・大文字小文字を吸収して検索キー化 */
@@ -73,11 +72,16 @@ function getActivityMeta(updatedAt: string, nowMs: number): {
 function formatClearAgo(clearedAt: string, nowMs: number): string | null {
   const ts = Date.parse(clearedAt);
   if (Number.isNaN(ts)) return null;
-  const diffMs = nowMs - ts;
-  if (diffMs < -60_000 || diffMs > ONE_HOUR_MS) return null;
-  const mins = Math.max(0, Math.floor(diffMs / 60_000));
+  const diffMs = Math.max(0, nowMs - ts);
+  const mins = Math.floor(diffMs / 60_000);
   if (mins < 1) return 'たった今';
-  return `${mins}分前`;
+  if (mins < 60) return `${mins}分前`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs}時間前`;
+  const days = Math.floor(hrs / 24);
+  if (days < 7) return `${days}日前`;
+  const d = new Date(ts);
+  return `${d.getMonth() + 1}/${d.getDate()}`;
 }
 
 function getStepTitleByNumber(stepNumber: number): string {
@@ -100,8 +104,9 @@ export function FriendSidebar({
   const [selectedFriendId, setSelectedFriendId] = useState<string | null>(null);
   const [showClassmates, setShowClassmates] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  // 「🔥ナイス！」を押した直後だけ2.2秒ほど完了表示を残してから吹き出しを閉じる
+  const [justNicedKeys, setJustNicedKeys] = useState<Record<string, boolean>>({});
 
-  // 1分ごとに現在時刻を更新し、1時間を過ぎたクリア吹き出しを自動でフェードアウト
   useEffect(() => {
     const id = window.setInterval(() => setNowMs(Date.now()), 60_000);
     return () => window.clearInterval(id);
@@ -161,7 +166,18 @@ export function FriendSidebar({
       .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
   }, [nices, currentUserId, nowMs]);
 
-  // お気に入りフレンド（過去1時間クリアがあるフレンドを最優先で上位表示！）
+  const hasPendingNiceBubble = (friend: AnonymousStandingEntry): boolean => {
+    if (!friend.recentClear) return false;
+    if (formatClearAgo(friend.recentClear.clearedAt, nowMs) === null) return false;
+    const myNiceId = buildFriendNiceId(
+      friend.studentId,
+      currentUserId,
+      friend.recentClear.clearedAt
+    );
+    return !mySentNiceIds.has(myNiceId);
+  };
+
+  // お気に入りフレンド（まだナイスしていないクリア吹き出しがあるフレンドを最優先で上位表示！）
   const favoriteFriends = useMemo(() => {
     const list: AnonymousStandingEntry[] = [];
     for (const id of favoriteIds) {
@@ -169,15 +185,15 @@ export function FriendSidebar({
       if (found) list.push(found);
     }
     return list.sort((a, b) => {
-      const aBubble = a.recentClear && formatClearAgo(a.recentClear.clearedAt, nowMs) ? 1 : 0;
-      const bBubble = b.recentClear && formatClearAgo(b.recentClear.clearedAt, nowMs) ? 1 : 0;
+      const aBubble = hasPendingNiceBubble(a) ? 1 : 0;
+      const bBubble = hasPendingNiceBubble(b) ? 1 : 0;
       if (bBubble !== aBubble) return bBubble - aBubble;
       const aRecent = getActivityMeta(a.updatedAt, nowMs).isRecent ? 1 : 0;
       const bRecent = getActivityMeta(b.updatedAt, nowMs).isRecent ? 1 : 0;
       if (bRecent !== aRecent) return bRecent - aRecent;
       return b.completedCount - a.completedCount;
     });
-  }, [favoriteIds, entryById, nowMs]);
+  }, [favoriteIds, entryById, mySentNiceIds, currentUserId, nowMs]);
 
   // 同じクラスの仲間（まだお気に入りに入っていない生徒）
   const classmates = useMemo(() => {
@@ -212,9 +228,24 @@ export function FriendSidebar({
   const activeTodayFavCount = favoriteFriends.filter(
     (f) => getActivityMeta(f.updatedAt, nowMs).isRecent
   ).length;
-  const recentBubbleFavCount = favoriteFriends.filter(
-    (f) => f.recentClear && formatClearAgo(f.recentClear.clearedAt, nowMs) !== null
+  const recentBubbleFavCount = favoriteFriends.filter((f) =>
+    hasPendingNiceBubble(f)
   ).length;
+
+  const handleClickNice = (friend: AnonymousStandingEntry, clearKey: string, alreadySent: boolean) => {
+    if (!onToggleNice) return;
+    if (!alreadySent && clearKey) {
+      setJustNicedKeys((prev) => ({ ...prev, [clearKey]: true }));
+      window.setTimeout(() => {
+        setJustNicedKeys((prev) => {
+          const next = { ...prev };
+          delete next[clearKey];
+          return next;
+        });
+      }, 2200);
+    }
+    onToggleNice(friend);
+  };
 
   const renderFriendRow = (friend: AnonymousStandingEntry) => {
     const rankInfo = computeStudentRankBySteps(friend.completedCount);
@@ -222,7 +253,7 @@ export function FriendSidebar({
     const isFav = favoriteSet.has(friend.studentId);
     const isSelected = selectedFriendId === friend.studentId;
 
-    // 過去1時間以内のクリア吹き出し判定
+    // いいね（🔥ナイス！）を押すまでずっとクリア吹き出しを表示する
     const clearAgo = friend.recentClear
       ? formatClearAgo(friend.recentClear.clearedAt, nowMs)
       : null;
@@ -234,6 +265,9 @@ export function FriendSidebar({
       ? buildFriendNiceId(friend.studentId, currentUserId, friend.recentClear.clearedAt)
       : '';
     const iSentNice = myNiceId ? mySentNiceIds.has(myNiceId) : false;
+    const showBubble = Boolean(
+      friend.recentClear && clearAgo && (!iSentNice || justNicedKeys[clearKey])
+    );
 
     return (
       <div
@@ -297,8 +331,8 @@ export function FriendSidebar({
           </button>
         </div>
 
-        {/* 過去1時間以内のステップクリア吹き出し ＋ 🔥ナイス！ボタン */}
-        {friend.recentClear && clearAgo && (
+        {/* いいね（🔥ナイス！）を押すまで常時表示されるステップクリア吹き出し */}
+        {friend.recentClear && clearAgo && showBubble && (
           <div className="relative mt-2 ml-3 rounded-xl border border-amber-300/35 bg-gradient-to-r from-amber-400/15 via-teal-500/10 to-slate-900/80 px-2.5 py-2 text-[11px] shadow-xs">
             {/* Speech bubble upward pointer */}
             <span
@@ -318,16 +352,16 @@ export function FriendSidebar({
               <div className="mt-1.5 flex items-center justify-between gap-2">
                 <button
                   type="button"
-                  onClick={() => onToggleNice(friend)}
+                  onClick={() => handleClickNice(friend, clearKey, iSentNice)}
                   className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-black transition active:scale-95 ${
                     iSentNice
                       ? 'bg-gradient-to-r from-orange-500 to-amber-400 text-slate-950 shadow-[0_0_10px_rgba(251,146,60,0.55)]'
                       : 'border border-amber-300/45 bg-amber-400/10 text-amber-200 hover:bg-amber-400/25'
                   }`}
-                  title={iSentNice ? 'ナイス！を取り消す' : 'このクリアに「ナイス！」を送る'}
+                  title={iSentNice ? 'ナイス！送信済み' : 'このクリアに「ナイス！」を送る'}
                 >
                   <Flame className="h-3 w-3" />
-                  <span>{iSentNice ? 'ナイス済み！' : 'ナイス！'}</span>
+                  <span>{iSentNice ? 'ナイス送信済み！' : 'ナイス！'}</span>
                   {clearNices.length > 0 && (
                     <span className="ml-0.5 font-mono">{clearNices.length}</span>
                   )}
@@ -368,7 +402,7 @@ export function FriendSidebar({
             </div>
             <div className="text-[10px] font-medium text-slate-400">
               {recentBubbleFavCount > 0
-                ? `🔥 1時間以内に ${recentBubbleFavCount}人がクリア！`
+                ? `🔥 ${recentBubbleFavCount}人のクリアにナイスを送ろう！`
                 : activeTodayFavCount > 0
                   ? `今日 ${activeTodayFavCount}人が学習中`
                   : `登録生徒 ${namedPeers.length}人`}
@@ -553,7 +587,7 @@ export function FriendSidebar({
                 <div className="mx-1 rounded-xl border border-dashed border-amber-300/20 bg-white/3 px-3 py-4 text-center text-[11px] leading-relaxed text-slate-400">
                   上の検索欄から友達の名前を探して{' '}
                   <span className="font-bold text-amber-300">★</span>{' '}
-                  を押すと、ここにアイコンと進度・過去1時間のクリア吹き出しが常時表示されます。
+                  を押すと、ここにアイコンと進度・クリア吹き出しが常時表示されます。
                 </div>
               ) : (
                 <div className="space-y-1">
@@ -593,7 +627,7 @@ export function FriendSidebar({
 
       {/* Subtle Footer Note */}
       <div className="border-t border-white/8 px-3 py-2 text-center text-[10px] text-slate-500">
-        氏名・アイコン・ステップ・1時間内クリアのみ表示
+        氏名・アイコン・ステップ・最新クリアを表示
       </div>
     </div>
   );
@@ -609,7 +643,7 @@ export function FriendSidebar({
           {sidebarBody}
         </aside>
       ) : (
-        /* Desktop Collapsed Slim Vertical Rail (Shows mini friend icons + 1h clear 🔥 badge!) */
+        /* Desktop Collapsed Slim Vertical Rail (Shows mini friend icons + un-niced 🔥 badge!) */
         <aside
           aria-label="フレンドサイドバー（縮小中）"
           className="fixed top-14 right-0 bottom-0 z-20 hidden w-12 flex-col items-center border-l border-amber-300/20 bg-[#0B1220] py-3 text-slate-200 shadow-lg lg:flex"
@@ -633,6 +667,7 @@ export function FriendSidebar({
             {favoriteFriends.slice(0, 10).map((friend) => {
               const rankInfo = computeStudentRankBySteps(friend.completedCount);
               const activity = getActivityMeta(friend.updatedAt, nowMs);
+              const pendingBubble = hasPendingNiceBubble(friend);
               const clearAgo = friend.recentClear
                 ? formatClearAgo(friend.recentClear.clearedAt, nowMs)
                 : null;
@@ -646,7 +681,7 @@ export function FriendSidebar({
                   }}
                   className="relative rounded-full p-0.5 transition hover:scale-105 hover:ring-2 hover:ring-amber-300/60"
                   title={
-                    clearAgo && friend.recentClear
+                    pendingBubble && clearAgo && friend.recentClear
                       ? `${friend.displayName} — STEP ${friend.recentClear.stepNumber} クリア！（${clearAgo}）`
                       : `${friend.displayName} — STEP ${friend.currentStepNumber}（${friend.completedCount}S完了）`
                   }
@@ -656,7 +691,7 @@ export function FriendSidebar({
                     solvedSteps={friend.completedCount}
                     className="h-9 w-9"
                   />
-                  {clearAgo ? (
+                  {pendingBubble ? (
                     <span className="absolute -top-0.5 -right-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-orange-500 text-[9px] text-white ring-2 ring-[#0B1220]">
                       🔥
                     </span>
