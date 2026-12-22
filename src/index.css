@@ -395,7 +395,35 @@
   animation: ms-pop-burst 2.6s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
+/* ==================== 3D Flip Card Utilities (Flip-Grid & Flashcard Mode) ==================== */
+.ms-flip-scene {
+  perspective: 1200px;
+}
+
+.ms-flip-inner {
+  display: grid;
+  transform-style: preserve-3d;
+  transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ms-flip-inner.is-flipped {
+  transform: rotateY(180deg);
+}
+
+.ms-flip-face {
+  grid-area: 1 / 1;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.ms-flip-back {
+  transform: rotateY(180deg);
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .ms-flip-inner {
+    transition: none !important;
+  }
   .ms-shimmer::after,
   .ms-spin-slow,
   .ms-spin-fast,

@@ -9,10 +9,13 @@ import {
   Eye,
   EyeOff,
   FlaskConical,
+  Layers,
+  LayoutGrid,
   Loader2,
   Minus,
   PenLine,
   Plus,
+  RotateCw,
   Sparkles,
   X,
 } from 'lucide-react';
@@ -47,6 +50,11 @@ import type {
 } from '../types/curriculum';
 import { FriendSidebar } from './FriendSidebar';
 import { GeometryFigureSvg } from './GeometryFigureSvg';
+import {
+  FlashcardPracticeView,
+  FlipGridPracticeView,
+  type ProblemMark,
+} from './InteractivePracticeViews';
 import { MarkdownMath } from './MarkdownMath';
 import { RemediationDiagnosisModal } from './RemediationDiagnosisModal';
 import {
@@ -301,6 +309,28 @@ export function StudentDashboard({
     }
   }, [answerLayout]);
 
+  // Practice display mode: 'list' (標準一覧) | 'flip-grid' (めくり一覧) | 'flashcard' (1問ずつフラッシュカード)
+  const [practiceMode, setPracticeMode] = useState<'list' | 'flip-grid' | 'flashcard'>(() => {
+    try {
+      const saved = localStorage.getItem('mathstep_practice_mode_v1');
+      if (saved === 'list' || saved === 'flip-grid' || saved === 'flashcard') return saved;
+    } catch {
+      // ignore
+    }
+    return 'list';
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('mathstep_practice_mode_v1', practiceMode);
+    } catch {
+      // ignore
+    }
+  }, [practiceMode]);
+
+  // Per-question 〇/× marks shared between Flashcard & Flip-Grid modes (syncs with correctCount)
+  const [problemMarks, setProblemMarks] = useState<Record<number, ProblemMark>>({});
+
   // Compact / Standard grid density toggle (persisted in localStorage; 'auto' compacts short calculation drills)
   const [densityMode, setDensityMode] = useState<'auto' | 'compact' | 'standard'>(() => {
     try {
@@ -421,12 +451,27 @@ export function StudentDashboard({
   // Reset per-sheet UI when step or variant changes
   useEffect(() => {
     setCorrectCount(questionCount);
+    setProblemMarks({});
     setShowExplanation(false);
     setShowAnswers(false);
     setGradingPanelOpen(false);
     setConfirmOpen(false);
     setShowNoteForm(false);
   }, [activeStepId, activeVariantNum, questionCount]);
+
+  const handleMarkProblem = (index: number, mark: ProblemMark) => {
+    setProblemMarks((prev) => {
+      const next = { ...prev, [index]: mark };
+      const nextCorrect = Object.values(next).filter((m) => m === 'correct').length;
+      setCorrectCount(Math.min(questionCount, nextCorrect));
+      return next;
+    });
+  };
+
+  const handleClearMarks = () => {
+    setProblemMarks({});
+    setCorrectCount(questionCount);
+  };
 
   // Build remediation candidates (explicit prerequisites + immediate previous step as fallback)
   const remediationSteps = useMemo(() => {
@@ -990,35 +1035,90 @@ export function StudentDashboard({
                 )}
               </button>
 
-              {/* Compact / Standard Display Mode Switcher */}
-              <div className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 p-0.5 text-[11px] font-bold">
-                {(
-                  [
-                    { id: 'auto', label: '自動' },
-                    { id: 'compact', label: 'コンパクト' },
-                    { id: 'standard', label: '標準' },
-                  ] as const
-                ).map((m) => (
-                  <button
-                    key={m.id}
-                    type="button"
-                    onClick={() => setDensityMode(m.id)}
-                    className={`rounded-lg px-2 py-1 transition ${
-                      densityMode === m.id
-                        ? 'bg-white text-teal-900 shadow-2xs ring-1 ring-slate-200'
-                        : 'text-slate-500 hover:text-slate-800'
-                    }`}
-                    title={
-                      m.id === 'auto'
-                        ? '短い計算問題は自動で3〜4列コンパクト表示、長文問題は2列標準表示にします'
-                        : m.id === 'compact'
-                        ? '余白を抑えて1画面に多く表示します'
-                        : 'ゆったり2列で表示します'
-                    }
-                  >
-                    {m.label}
-                  </button>
-                ))}
+              {/* Practice Mode Switcher + Density Switcher */}
+              <div className="flex flex-wrap items-center gap-2">
+                <div
+                  role="tablist"
+                  aria-label="出題・答え合わせモード"
+                  className="inline-flex items-center gap-0.5 rounded-xl border border-teal-200/90 bg-teal-50/50 p-0.5 text-[11px] font-bold"
+                >
+                  {(
+                    [
+                      {
+                        id: 'list',
+                        label: '一覧',
+                        icon: LayoutGrid,
+                        title: '全問を一覧表示してまとめて解く標準モード',
+                      },
+                      {
+                        id: 'flip-grid',
+                        label: 'めくり一覧',
+                        icon: RotateCw,
+                        title: '一覧のまま問題カードをクリックすると裏返って答えが出るモード',
+                      },
+                      {
+                        id: 'flashcard',
+                        label: 'フラッシュカード',
+                        icon: Layers,
+                        title: '1問ずつ表示して解き、カードをめくって〇×で丸付けするモード',
+                      },
+                    ] as const
+                  ).map((mode) => {
+                    const Icon = mode.icon;
+                    const active = practiceMode === mode.id;
+                    return (
+                      <button
+                        key={mode.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        onClick={() => setPracticeMode(mode.id)}
+                        title={mode.title}
+                        className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 transition ${
+                          active
+                            ? 'bg-teal-700 text-white shadow-2xs'
+                            : 'text-teal-900/75 hover:bg-white/80 hover:text-teal-950'
+                        }`}
+                      >
+                        <Icon className="h-3.5 w-3.5" />
+                        <span>{mode.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Compact / Standard Display Mode Switcher (for Grid Modes) */}
+                {practiceMode !== 'flashcard' && (
+                  <div className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 p-0.5 text-[11px] font-bold">
+                    {(
+                      [
+                        { id: 'auto', label: '自動' },
+                        { id: 'compact', label: 'コンパクト' },
+                        { id: 'standard', label: '標準' },
+                      ] as const
+                    ).map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => setDensityMode(m.id)}
+                        className={`rounded-lg px-2 py-1 transition ${
+                          densityMode === m.id
+                            ? 'bg-white text-teal-900 shadow-2xs ring-1 ring-slate-200'
+                            : 'text-slate-500 hover:text-slate-800'
+                        }`}
+                        title={
+                          m.id === 'auto'
+                            ? '短い計算問題は自動で3〜4列コンパクト表示、長文問題は2列標準表示にします'
+                            : m.id === 'compact'
+                            ? '余白を抑えて1画面に多く表示します'
+                            : 'ゆったり2列で表示します'
+                        }
+                      >
+                        {m.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
 
@@ -1093,7 +1193,7 @@ export function StudentDashboard({
             <div className="mb-2 flex items-center justify-between gap-2">
               <p className="text-xs font-semibold text-slate-500">
                 手元のノートに鉛筆で解きましょう
-                {useCompactGrid && (
+                {practiceMode !== 'flashcard' && useCompactGrid && (
                   <span className="ml-2 rounded bg-teal-50 px-1.5 py-0.5 text-[10px] font-bold text-teal-800">
                     1画面コンパクト表示中
                   </span>
@@ -1145,6 +1245,31 @@ export function StudentDashboard({
                   </p>
                 )}
               </div>
+            ) : practiceMode === 'flashcard' ? (
+              <FlashcardPracticeView
+                problems={worksheet.problems}
+                stepKey={`${activeStepId}-${activeVariantNum}`}
+                marks={problemMarks}
+                passThreshold={passThreshold}
+                selfStudyEnabled={progress.selfStudyEnabled}
+                splitProblemTag={splitProblemTag}
+                onMarkProblem={handleMarkProblem}
+                onClearMarks={handleClearMarks}
+                onRequestSubmitGrade={() => setConfirmOpen(true)}
+              />
+            ) : practiceMode === 'flip-grid' ? (
+              <FlipGridPracticeView
+                problems={worksheet.problems}
+                stepKey={`${activeStepId}-${activeVariantNum}`}
+                useCompactGrid={useCompactGrid}
+                marks={problemMarks}
+                passThreshold={passThreshold}
+                selfStudyEnabled={progress.selfStudyEnabled}
+                splitProblemTag={splitProblemTag}
+                onMarkProblem={handleMarkProblem}
+                onClearMarks={handleClearMarks}
+                onRequestSubmitGrade={() => setConfirmOpen(true)}
+              />
             ) : (
               <div
                 className={
@@ -1538,6 +1663,17 @@ export function StudentDashboard({
             {/* Self-Grading Controls */}
             {progress.selfStudyEnabled ? (
               <div className="space-y-2.5 border-t border-slate-200 bg-white p-3.5">
+                {Object.keys(problemMarks).length > 0 && (
+                  <div className="flex items-center justify-between rounded-lg bg-teal-50 px-2.5 py-1 text-[10px] font-bold text-teal-800">
+                    <span>
+                      カード丸付け連動（{Object.keys(problemMarks).length}/{questionCount}問済）
+                    </span>
+                    <span className="font-mono">
+                      〇{Object.values(problemMarks).filter((m) => m === 'correct').length}・×
+                      {Object.values(problemMarks).filter((m) => m === 'wrong').length}
+                    </span>
+                  </div>
+                )}
                 <div className="flex items-baseline justify-between gap-1">
                   <span className="text-[11px] font-bold text-slate-600">自己採点</span>
                   <div className="flex items-baseline gap-1.5">
