@@ -33,9 +33,32 @@ export type UserProfileFetchResult =
   | { status: 'not_found' }
   | { status: 'error'; error: unknown };
 
+export interface SyncConnectionStatus {
+  reconnecting: boolean;
+  /** 最大リトライ回数に達したか、権限エラー等で自動再試行を停止した状態 */
+  stalled?: boolean;
+  errorCode?: string;
+}
+
+const NON_RETRYABLE_FIRESTORE_CODES = new Set([
+  'permission-denied',
+  'unauthenticated',
+  'failed-precondition',
+  'invalid-argument',
+]);
+
+function extractFirestoreErrorCode(err: unknown): string {
+  if (typeof err === 'object' && err !== null && 'code' in err) {
+    return String((err as { code?: unknown }).code || '');
+  }
+  return '';
+}
+
 /**
  * Firestore のリアルタイム購読を指数バックオフ付きで自動再接続するラッパー。
- * 一時的な通信断やルール反映直後の瞬断が起きても既存データを消さずに復帰する。
+ * ・一時的な通信断やルール反映直後の瞬断が起きても既存データを消さずに復帰する
+ * ・最大5回で自動停止し、無限通信（読み取り課金の増加）を防止する
+ * ・ブラウザがオンライン復帰したときに自動で1回再接続する
  */
 function subscribeWithAutoRetry(
   label: string,
@@ -43,12 +66,14 @@ function subscribeWithAutoRetry(
     onSuccess: () => void,
     onError: (err: unknown) => void
   ) => Unsubscribe,
-  onConnectionStateChange?: (reconnecting: boolean) => void
+  onConnectionStateChange?: (status: SyncConnectionStatus) => void
 ): Unsubscribe {
+  const MAX_RETRIES = 5;
   let disposed = false;
   let currentUnsub: Unsubscribe | null = null;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
   let attempt = 0;
+  let stalled = false;
 
   const cleanupCurrent = () => {
     if (currentUnsub) {
@@ -63,18 +88,41 @@ function subscribeWithAutoRetry(
 
   const connect = () => {
     if (disposed) return;
+    stalled = false;
     cleanupCurrent();
     currentUnsub = startListener(
       () => {
         if (disposed) return;
         attempt = 0;
-        onConnectionStateChange?.(false);
+        stalled = false;
+        onConnectionStateChange?.({ reconnecting: false });
       },
       (err) => {
         if (disposed) return;
-        console.warn(`[Firestore:${label}] 一時的な同期エラー。自動で再接続します:`, err);
+        const code = extractFirestoreErrorCode(err);
         cleanupCurrent();
-        onConnectionStateChange?.(true);
+
+        // 権限エラーなど再試行しても解決しないエラー、または最大回数到達時は通信を停止する
+        if (NON_RETRYABLE_FIRESTORE_CODES.has(code) || attempt >= MAX_RETRIES) {
+          console.warn(`[Firestore:${label}] 自動再接続を停止しました (${code || 'error'}):`, err);
+          stalled = true;
+          onConnectionStateChange?.({
+            reconnecting: false,
+            stalled: true,
+            errorCode: code || 'sync-error',
+          });
+          return;
+        }
+
+        console.warn(
+          `[Firestore:${label}] 一時的な同期エラー (${attempt + 1}/${MAX_RETRIES})。自動で再接続します:`,
+          err
+        );
+        onConnectionStateChange?.({
+          reconnecting: true,
+          stalled: false,
+          errorCode: code || undefined,
+        });
         const delayMs = Math.min(1500 * Math.pow(2, attempt), 15000);
         attempt += 1;
         retryTimer = setTimeout(() => {
@@ -85,10 +133,23 @@ function subscribeWithAutoRetry(
     );
   };
 
+  const handleOnline = () => {
+    if (disposed || !stalled) return;
+    attempt = 0;
+    connect();
+  };
+
+  if (typeof window !== 'undefined') {
+    window.addEventListener('online', handleOnline);
+  }
+
   connect();
 
   return () => {
     disposed = true;
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('online', handleOnline);
+    }
     if (retryTimer !== null) {
       clearTimeout(retryTimer);
       retryTimer = null;
@@ -154,7 +215,7 @@ export async function saveAppFeedbackToFirestore(
 
 export function subscribeAppFeedbacks(
   onUpdate: (items: AppFeedbackRecord[]) => void,
-  onConnectionStateChange?: (reconnecting: boolean) => void
+  onConnectionStateChange?: (status: SyncConnectionStatus) => void
 ): Unsubscribe {
   if (!isFirebaseConfigured || !db) {
     try {
@@ -384,7 +445,7 @@ export async function saveStudentProgressToFirestore(
 export function subscribeSingleStudentProgress(
   studentId: string,
   onUpdate: (progress: StudentProgress) => void,
-  onConnectionStateChange?: (reconnecting: boolean) => void
+  onConnectionStateChange?: (status: SyncConnectionStatus) => void
 ): Unsubscribe {
   if (!isFirebaseConfigured || !db) {
     return () => {};
@@ -413,7 +474,7 @@ export function subscribeSingleStudentProgress(
 
 export function subscribeTeacherDashboardData(
   onUpdate: (students: UserAccount[], progressMap: ProgressMap) => void,
-  onConnectionStateChange?: (reconnecting: boolean) => void
+  onConnectionStateChange?: (status: SyncConnectionStatus) => void
 ): Unsubscribe {
   if (!isFirebaseConfigured || !db) {
     return () => {};
@@ -424,11 +485,14 @@ export function subscribeTeacherDashboardData(
   let latestProgress: ProgressMap = {};
   let usersLoaded = false;
   let progressLoaded = false;
-  let usersReconnecting = false;
-  let progressReconnecting = false;
+  let usersStatus: SyncConnectionStatus = { reconnecting: false };
+  let progressStatus: SyncConnectionStatus = { reconnecting: false };
 
   const notifyConnection = () => {
-    onConnectionStateChange?.(usersReconnecting || progressReconnecting);
+    const reconnecting = Boolean(usersStatus.reconnecting || progressStatus.reconnecting);
+    const stalled = !reconnecting && Boolean(usersStatus.stalled || progressStatus.stalled);
+    const errorCode = usersStatus.errorCode || progressStatus.errorCode;
+    onConnectionStateChange?.({ reconnecting, stalled, errorCode });
   };
 
   const emit = () => {
@@ -473,8 +537,8 @@ export function subscribeTeacherDashboardData(
         },
         onError
       ),
-    (reconnecting) => {
-      usersReconnecting = reconnecting;
+    (status) => {
+      usersStatus = status;
       notifyConnection();
     }
   );
@@ -497,8 +561,8 @@ export function subscribeTeacherDashboardData(
         },
         onError
       ),
-    (reconnecting) => {
-      progressReconnecting = reconnecting;
+    (status) => {
+      progressStatus = status;
       notifyConnection();
     }
   );
@@ -543,7 +607,7 @@ export async function saveSharedVariantToFirestore(
 
 export function subscribeSharedVariantsFromFirestore(
   onUpdate: (variants: VariantProblemSet[]) => void,
-  onConnectionStateChange?: (reconnecting: boolean) => void
+  onConnectionStateChange?: (status: SyncConnectionStatus) => void
 ): Unsubscribe {
   if (!isFirebaseConfigured || !db) {
     return () => {};
@@ -581,7 +645,7 @@ export async function saveAnonymousStandingToFirestore(
 
 export function subscribeAnonymousStandings(
   onUpdate: (entries: AnonymousStandingEntry[]) => void,
-  onConnectionStateChange?: (reconnecting: boolean) => void
+  onConnectionStateChange?: (status: SyncConnectionStatus) => void
 ): Unsubscribe {
   if (!isFirebaseConfigured || !db) {
     onUpdate([]);
@@ -612,7 +676,7 @@ const NICE_LOOKBACK_DAYS = 14;
 
 export function subscribeFriendNices(
   onUpdate: (nices: FriendNiceReaction[]) => void,
-  onConnectionStateChange?: (reconnecting: boolean) => void
+  onConnectionStateChange?: (status: SyncConnectionStatus) => void
 ): Unsubscribe {
   if (!isFirebaseConfigured || !db) {
     try {

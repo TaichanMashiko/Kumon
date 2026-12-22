@@ -278,14 +278,15 @@ export function TeacherDashboard({
     return students.filter((s) => getClassGroupLabel(s) === selectedClassKey);
   }, [students, selectedClassKey]);
 
+  // 左サイドバーの名簿はメイン画面のクラス絞り込みに影響されず、常に全クラスを表示・選択可能にする
   const filteredRosterStudents = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return classScopedStudents.filter((s) => {
+    return students.filter((s) => {
       if (!q) return true;
       const hay = `${s.name} ${s.classLabel} ${getClassGroupLabel(s)} ${s.email} ${s.studentNumber ?? ''}番`.toLowerCase();
       return hay.includes(q);
     });
-  }, [classScopedStudents, searchQuery]);
+  }, [students, searchQuery]);
 
   const allClassGroups = useMemo(() => {
     const map = new Map<string, { label: string; sortKey: string; members: UserAccount[] }>();
@@ -475,9 +476,10 @@ export function TeacherDashboard({
   };
 
   const toggleClassAccordion = (classLabel: string) => {
+    const currentlyExpanded = isClassExpanded(classLabel);
     setExpandedClasses((prev) => ({
       ...prev,
-      [classLabel]: !prev[classLabel],
+      [classLabel]: !currentlyExpanded,
     }));
   };
 
@@ -490,10 +492,13 @@ export function TeacherDashboard({
   };
 
   const isClassExpanded = (classLabel: string) => {
-    if (searchQuery.trim().length > 0 || selectedClassKey !== 'ALL') {
+    if (searchQuery.trim().length > 0) {
       return true;
     }
-    return Boolean(expandedClasses[classLabel]);
+    if (classLabel in expandedClasses) {
+      return Boolean(expandedClasses[classLabel]);
+    }
+    return selectedClassKey !== 'ALL' && selectedClassKey === classLabel;
   };
 
   const handleApprove = (e: React.FormEvent) => {
@@ -895,6 +900,11 @@ export function TeacherDashboard({
                             <ChevronRight className="h-4 w-4 shrink-0 text-slate-500" />
                           )}
                           <span className="truncate text-xs font-bold">{group.label}</span>
+                          {selectedClassKey !== 'ALL' && selectedClassKey === group.label && (
+                            <span className="rounded-full bg-slate-900 px-1.5 py-0.5 text-[9px] font-bold text-white">
+                              表示中
+                            </span>
+                          )}
                           {checkedInClass > 0 && (
                             <span className="rounded-full bg-teal-700 px-1.5 py-0.5 font-mono text-[9px] font-black text-white">
                               {checkedInClass}選択

@@ -35,6 +35,7 @@ import {
   subscribeSharedVariantsFromFirestore,
   subscribeSingleStudentProgress,
   subscribeTeacherDashboardData,
+  type SyncConnectionStatus,
 } from './lib/firestoreSync';
 import {
   buildAnonymousStandingEntry,
@@ -204,7 +205,12 @@ export default function App() {
   const [authReady, setAuthReady] = useState<boolean>(!isFirebaseConfigured);
   const [studentProgressLoaded, setStudentProgressLoaded] = useState<boolean>(!isFirebaseConfigured);
   const [teacherDataLoaded, setTeacherDataLoaded] = useState<boolean>(!isFirebaseConfigured);
-  const [cloudReconnecting, setCloudReconnecting] = useState<boolean>(false);
+  const [listenerSyncStatus, setListenerSyncStatus] = useState<SyncConnectionStatus>({
+    reconnecting: false,
+  });
+  const [syncBannerVisible, setSyncBannerVisible] = useState<boolean>(false);
+  const [syncBannerDismissed, setSyncBannerDismissed] = useState<boolean>(false);
+  const [syncRetryNonce, setSyncRetryNonce] = useState<number>(0);
   const [students, setStudents] = useState<UserAccount[]>(() =>
     isFirebaseConfigured ? [] : getStudentAccounts()
   );
@@ -273,14 +279,12 @@ export default function App() {
           setUser(syncedProfile);
           setPendingIdentity(null);
           setProfileSyncErrorIdentity(null);
-          setCloudReconnecting(false);
           void ensureUserInFirestore(syncedProfile).catch(() => {});
         } else {
           saveCachedUserProfile(profile);
           setUser(profile);
           setPendingIdentity(null);
           setProfileSyncErrorIdentity(null);
-          setCloudReconnecting(false);
         }
       } else if (result.status === 'not_found') {
         // サーバーが明確に「未登録」と返答したときだけアカウント登録画面へ案内する
@@ -288,10 +292,9 @@ export default function App() {
         setUser(null);
         setPendingIdentity(identity);
         setProfileSyncErrorIdentity(null);
-        setCloudReconnecting(false);
       } else {
         // 一時的な通信エラー・アップデート直後の接続揺らぎでは絶対に新規登録画面へ飛ばさない
-        setCloudReconnecting(true);
+        // ※ キャッシュ済みユーザーはそのまま利用継続し、クラウド疎通状態はリアルタイム購読側で正確に監視する
         if (!cachedProfile) {
           setUser(null);
           setPendingIdentity(null);
@@ -315,7 +318,7 @@ export default function App() {
         setPendingIdentity(null);
         setProfileSyncErrorIdentity(null);
         setGoogleDisplayName('');
-        setCloudReconnecting(false);
+        setListenerSyncStatus({ reconnecting: false });
         setStudentProgressLoaded(false);
         setTeacherDataLoaded(false);
         setAuthReady(true);
@@ -339,12 +342,40 @@ export default function App() {
     return () => clearInterval(timer);
   }, [profileSyncErrorIdentity, user, syncUserProfileForIdentity]);
 
+  // 同期バナーのデバウンス制御（3秒未満の一瞬の接続揺らぎではバナーを出さない）
+  useEffect(() => {
+    if (!listenerSyncStatus.reconnecting && !listenerSyncStatus.stalled) {
+      setSyncBannerVisible(false);
+      setSyncBannerDismissed(false);
+      return;
+    }
+    if (listenerSyncStatus.stalled) {
+      setSyncBannerVisible(true);
+      return;
+    }
+    const timer = setTimeout(() => {
+      setSyncBannerVisible(true);
+    }, 3000);
+    return () => clearTimeout(timer);
+  }, [listenerSyncStatus.reconnecting, listenerSyncStatus.stalled]);
+
   // Subscribe to Firestore real-time data based on role (user.id / user.role が変わったときだけ再購読)
   const userId = user?.id ?? null;
   const userRole = user?.role ?? null;
   useEffect(() => {
     if (!isFirebaseConfigured || !userId || !userRole) return;
     setStandingEntriesLoaded(false);
+    setListenerSyncStatus({ reconnecting: false });
+
+    const mergeStatus = (
+      a: SyncConnectionStatus,
+      b: SyncConnectionStatus
+    ): SyncConnectionStatus => {
+      const reconnecting = Boolean(a.reconnecting || b.reconnecting);
+      const stalled = !reconnecting && Boolean(a.stalled || b.stalled);
+      const errorCode = a.errorCode || b.errorCode;
+      return { reconnecting, stalled, errorCode };
+    };
 
     if (userRole === 'student') {
       // キャッシュ済み進捗があれば0msで即復元し、STEP1への一瞬の巻き戻りを完全に防ぐ
@@ -354,9 +385,9 @@ export default function App() {
       }
       setStudentProgressLoaded(Boolean(cachedProg));
 
-      let progReconnecting = false;
-      let standingsReconnecting = false;
-      const syncConn = () => setCloudReconnecting(progReconnecting || standingsReconnecting);
+      let progStatus: SyncConnectionStatus = { reconnecting: false };
+      let standingsStatus: SyncConnectionStatus = { reconnecting: false };
+      const syncConn = () => setListenerSyncStatus(mergeStatus(progStatus, standingsStatus));
 
       // ※ 生徒は共有類題コレクション全件を購読しない（必要な1ステップ分だけ variantStore がオンデマンド取得）
       const unsubProg = subscribeSingleStudentProgress(
@@ -366,8 +397,8 @@ export default function App() {
           setProgressStore((prev) => ({ ...prev, [userId]: prog }));
           setStudentProgressLoaded(true);
         },
-        (reconnecting) => {
-          progReconnecting = reconnecting;
+        (status) => {
+          progStatus = status;
           syncConn();
         }
       );
@@ -376,8 +407,8 @@ export default function App() {
           setStandingEntries(entries);
           setStandingEntriesLoaded(true);
         },
-        (reconnecting) => {
-          standingsReconnecting = reconnecting;
+        (status) => {
+          standingsStatus = status;
           syncConn();
         }
       );
@@ -388,6 +419,7 @@ export default function App() {
         unsubProg();
         unsubStandings();
         unsubNices();
+        setListenerSyncStatus({ reconnecting: false });
       };
     }
 
@@ -401,9 +433,9 @@ export default function App() {
     }
     setTeacherDataLoaded(Boolean(cachedTeacher));
 
-    let teacherReconnecting = false;
-    let standingsReconnecting = false;
-    const syncConn = () => setCloudReconnecting(teacherReconnecting || standingsReconnecting);
+    let teacherStatus: SyncConnectionStatus = { reconnecting: false };
+    let standingsStatus: SyncConnectionStatus = { reconnecting: false };
+    const syncConn = () => setListenerSyncStatus(mergeStatus(teacherStatus, standingsStatus));
 
     // 教員のみ共有類題一覧＋全生徒データ＋立ち位置を購読
     const unsubVariants = subscribeSharedVariantsFromFirestore((remoteVariants) => {
@@ -417,8 +449,8 @@ export default function App() {
         setProgressStore(remoteProgress);
         setTeacherDataLoaded(true);
       },
-      (reconnecting) => {
-        teacherReconnecting = reconnecting;
+      (status) => {
+        teacherStatus = status;
         syncConn();
       }
     );
@@ -427,8 +459,8 @@ export default function App() {
         setStandingEntries(entries);
         setStandingEntriesLoaded(true);
       },
-      (reconnecting) => {
-        standingsReconnecting = reconnecting;
+      (status) => {
+        standingsStatus = status;
         syncConn();
       }
     );
@@ -436,8 +468,9 @@ export default function App() {
       unsubVariants();
       unsubTeacher();
       unsubStandings();
+      setListenerSyncStatus({ reconnecting: false });
     };
-  }, [userId, userRole]);
+  }, [userId, userRole, syncRetryNonce]);
 
   // 教員が「生徒体験モード」を開いている間だけフレンドのナイス一覧を購読
   useEffect(() => {
@@ -552,7 +585,9 @@ export default function App() {
     setProgressStore(isFirebaseConfigured ? {} : loadProgressStore());
     setStudentProgressLoaded(!isFirebaseConfigured);
     setTeacherDataLoaded(!isFirebaseConfigured);
-    setCloudReconnecting(false);
+    setListenerSyncStatus({ reconnecting: false });
+    setSyncBannerVisible(false);
+    setSyncBannerDismissed(false);
     setUser(null);
   };
 
@@ -803,10 +838,39 @@ export default function App() {
         onLogout={handleLogout}
       />
 
-      {/* 一時的なクラウド再接続インジケーター（表示中の進捗・生徒名簿はそのまま保持） */}
-      {cloudReconnecting && (
-        <div className="border-b border-amber-200 bg-amber-50/90 px-4 py-1.5 text-center text-xs font-semibold text-amber-900">
-          クラウドと再同期しています…（アップデート反映中や通信瞬断でも、表示中のデータは保持されます）
+      {/* 一時的なクラウド再接続インジケーター（3秒以上の障害時のみ表示・自動通信の有無を明示） */}
+      {syncBannerVisible && !syncBannerDismissed && (
+        <div className="border-b border-amber-200 bg-amber-50/95 px-4 py-1.5 text-xs font-semibold text-amber-950">
+          <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-center gap-2.5">
+            <span>
+              {listenerSyncStatus.stalled
+                ? 'クラウドとの自動再接続を停止しました（現在バックグラウンド通信は行っていません・表示中のデータは保持されています）'
+                : 'クラウドへ再接続しています…（自動再試行中・表示中のデータは保持されます）'}
+            </span>
+            {listenerSyncStatus.errorCode && (
+              <span className="rounded bg-amber-100 px-1.5 py-0.5 font-mono text-[10px] text-amber-800">
+                {listenerSyncStatus.errorCode}
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setSyncBannerDismissed(false);
+                setListenerSyncStatus({ reconnecting: false });
+                setSyncRetryNonce((n) => n + 1);
+              }}
+              className="rounded-md bg-amber-700 px-2.5 py-0.5 text-[11px] font-bold text-white transition hover:bg-amber-800"
+            >
+              今すぐ再同期
+            </button>
+            <button
+              type="button"
+              onClick={() => setSyncBannerDismissed(true)}
+              className="rounded-md border border-amber-300 bg-white px-2 py-0.5 text-[11px] font-bold text-amber-800 transition hover:bg-amber-100"
+            >
+              閉じる
+            </button>
+          </div>
         </div>
       )}
 
