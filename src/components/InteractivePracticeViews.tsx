@@ -5,6 +5,8 @@ import {
   ChevronLeft,
   ChevronRight,
   Lightbulb,
+  Maximize2,
+  Minimize2,
   RotateCcw,
   RotateCw,
   X,
@@ -25,6 +27,7 @@ export interface ParsedProblemTag {
 interface FlashcardPracticeViewProps {
   problems: VariantProblemItem[];
   stepKey: string;
+  stepLabel?: string;
   verticalHissan?: boolean;
   marks: Record<number, ProblemMark>;
   passThreshold: number;
@@ -40,10 +43,12 @@ interface FlashcardPracticeViewProps {
  * 1問ずつ表示して解き、カードをめくって丸付け（〇/×）するフラッシュカードモード
  * ・「最初の一手」ヒント（答えを見ずに方針だけ確認）
  * ・「×を付けた問題だけ」集中リトライモード搭載
+ * ・キーボード操作（Space / M / X / ← → / F）＆全画面表示対応
  */
 export function FlashcardPracticeView({
   problems,
   stepKey,
+  stepLabel,
   verticalHissan = false,
   marks,
   passThreshold,
@@ -58,6 +63,7 @@ export function FlashcardPracticeView({
   const [isFlipped, setIsFlipped] = useState(false);
   const [showHint, setShowHint] = useState(false);
   const [showSummary, setShowSummary] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
 
   // ×問題だけの集中リトライ状態（元の本番スコアを改ざんせず安全に解き直せる）
   const [retryQueue, setRetryQueue] = useState<number[] | null>(null);
@@ -195,7 +201,59 @@ export function FlashcardPracticeView({
     }
   };
 
-  // キーボードショートカット（入力欄にフォーカス中は無効）
+  const enterFullscreen = () => {
+    setIsFullscreen(true);
+    try {
+      if (document.documentElement.requestFullscreen && !document.fullscreenElement) {
+        void document.documentElement.requestFullscreen().catch(() => {});
+      }
+    } catch {
+      // fallback to full-viewport CSS overlay
+    }
+  };
+
+  const exitFullscreen = () => {
+    setIsFullscreen(false);
+    try {
+      if (document.fullscreenElement && document.exitFullscreen) {
+        void document.exitFullscreen().catch(() => {});
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  const toggleFullscreen = () => {
+    if (isFullscreen) {
+      exitFullscreen();
+    } else {
+      enterFullscreen();
+    }
+  };
+
+  // ブラウザ側の Esc 全画面解除と同期（CSS全画面オーバーレイも同時に解除）
+  useEffect(() => {
+    const onFsChange = () => {
+      if (!document.fullscreenElement) {
+        setIsFullscreen(false);
+      }
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => {
+      document.removeEventListener('fullscreenchange', onFsChange);
+    };
+  }, []);
+
+  // アンマウント時にネイティブ全画面をクリーンに解除
+  useEffect(() => {
+    return () => {
+      if (document.fullscreenElement && document.exitFullscreen) {
+        void document.exitFullscreen().catch(() => {});
+      }
+    };
+  }, []);
+
+  // キーボードショートカット（入力欄にフォーカス中は無効・日本語IME中でも e.code で反応）
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -208,11 +266,53 @@ export function FlashcardPracticeView({
       ) {
         return;
       }
+
+      if (e.key === 'Escape' && isFullscreen) {
+        e.preventDefault();
+        exitFullscreen();
+        return;
+      }
+
+      if (e.code === 'KeyF' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        toggleFullscreen();
+        return;
+      }
+
       if (showSummary) return;
+
+      const isMKey =
+        (e.code === 'KeyM' || e.key === 'm' || e.key === 'M') &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey;
+      const isXKey =
+        (e.code === 'KeyX' || e.key === 'x' || e.key === 'X') &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey;
 
       if (e.code === 'Space') {
         e.preventDefault();
         setIsFlipped((prev) => !prev);
+      } else if (isMKey) {
+        e.preventDefault();
+        if (!isFlipped) {
+          // 表面で M：まずカードをめくる
+          setIsFlipped(true);
+        } else {
+          // 裏面で M：〇として処理して次へ進む
+          handleMarkAndAdvance('correct');
+        }
+      } else if (isXKey) {
+        e.preventDefault();
+        if (!isFlipped) {
+          // 表面で X：まずカードをめくる
+          setIsFlipped(true);
+        } else {
+          // 裏面で X：×として処理して次へ進む
+          handleMarkAndAdvance('wrong');
+        }
       } else if (e.key === 'ArrowLeft') {
         e.preventDefault();
         if (activePos > 0) goToPosition(activePos - 1);
@@ -222,7 +322,7 @@ export function FlashcardPracticeView({
       } else if (isFlipped && (e.key === 'o' || e.key === 'O' || e.key === '1')) {
         e.preventDefault();
         handleMarkAndAdvance('correct');
-      } else if (isFlipped && (e.key === 'x' || e.key === 'X' || e.key === '2')) {
+      } else if (isFlipped && e.key === '2') {
         e.preventDefault();
         handleMarkAndAdvance('wrong');
       }
@@ -239,7 +339,41 @@ export function FlashcardPracticeView({
   const firstMoveHint = getFirstMoveHintForPrompt(parsed.body);
 
   return (
-    <div className="space-y-4">
+    <div
+      className={
+        isFullscreen
+          ? 'fixed inset-0 z-50 flex flex-col overflow-y-auto bg-[#F4F6F4] p-4 sm:p-8'
+          : 'space-y-4'
+      }
+      role={isFullscreen ? 'dialog' : undefined}
+      aria-modal={isFullscreen ? true : undefined}
+      aria-label={isFullscreen ? 'フラッシュカード全画面モード' : undefined}
+    >
+      <div
+        className={
+          isFullscreen
+            ? 'mx-auto flex w-full max-w-4xl flex-1 flex-col gap-5'
+            : 'space-y-4'
+        }
+      >
+        {/* Fullscreen Header Strip */}
+        {isFullscreen && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-2.5 shadow-2xs">
+            <div className="min-w-0 truncate text-sm font-black text-slate-900">
+              {stepLabel || 'フラッシュカード全画面モード'}
+            </div>
+            <button
+              type="button"
+              onClick={exitFullscreen}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700 transition hover:bg-slate-900 hover:text-white"
+              title="全画面表示を終了する（Esc または F）"
+            >
+              <Minimize2 className="h-3.5 w-3.5" />
+              <span>全画面を終了（Esc）</span>
+            </button>
+          </div>
+        )}
+
       {/* Progress & Question Navigator */}
       <div
         className={`rounded-xl border p-3 ${
@@ -322,6 +456,17 @@ export function FlashcardPracticeView({
                   </button>
                 )}
               </>
+            )}
+            {!isFullscreen && (
+              <button
+                type="button"
+                onClick={enterFullscreen}
+                className="inline-flex items-center gap-1 rounded-lg border border-teal-300 bg-white px-2.5 py-1 text-[11px] font-bold text-teal-800 shadow-2xs transition hover:bg-teal-700 hover:text-white"
+                title="フラッシュカードを全画面表示にする（Fキー）"
+              >
+                <Maximize2 className="h-3 w-3" />
+                <span>全画面表示</span>
+              </button>
             )}
           </div>
         </div>
@@ -465,7 +610,10 @@ export function FlashcardPracticeView({
               {selfStudyEnabled ? (
                 <button
                   type="button"
-                  onClick={onRequestSubmitGrade}
+                  onClick={() => {
+                    exitFullscreen();
+                    onRequestSubmitGrade();
+                  }}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-6 py-2.5 text-xs font-black text-white shadow-sm transition hover:bg-teal-800"
                 >
                   <Check className="h-4 w-4" />
@@ -482,7 +630,11 @@ export function FlashcardPracticeView({
       ) : (
         <>
           {/* Single Big 3D Flip Card */}
-          <div className="ms-flip-scene mx-auto max-w-2xl">
+          <div
+            className={`ms-flip-scene mx-auto w-full ${
+              isFullscreen ? 'max-w-3xl' : 'max-w-2xl'
+            }`}
+          >
             <div
               role="button"
               tabIndex={0}
@@ -498,7 +650,9 @@ export function FlashcardPracticeView({
             >
               {/* FRONT: Question */}
               <div
-                className={`ms-flip-face ms-flip-front flex min-h-[240px] flex-col justify-between rounded-2xl border-2 bg-white p-6 shadow-[0_6px_22px_rgba(15,23,42,0.08)] sm:p-8 ${
+                className={`ms-flip-face ms-flip-front flex flex-col justify-between rounded-2xl border-2 bg-white p-6 shadow-[0_6px_22px_rgba(15,23,42,0.08)] sm:p-8 ${
+                  isFullscreen ? 'min-h-[320px] sm:min-h-[380px]' : 'min-h-[240px]'
+                } ${
                   currentMark === 'correct'
                     ? 'border-emerald-400'
                     : currentMark === 'wrong'
@@ -586,12 +740,16 @@ export function FlashcardPracticeView({
 
                 <div className="flex items-center justify-center gap-1.5 text-xs font-bold text-teal-700">
                   <RotateCw className="h-3.5 w-3.5" />
-                  <span>ノートに解いたら、カードをクリック（または Space）で答えを確認</span>
+                  <span>ノートに解いたら、クリック または 【Space】/【M】/【X】 で答えを確認</span>
                 </div>
               </div>
 
               {/* BACK: Answer (Opaque!) */}
-              <div className="ms-flip-face ms-flip-back flex min-h-[240px] flex-col justify-between rounded-2xl border-2 border-teal-600 bg-[#F0FDFA] p-6 shadow-[0_8px_26px_rgba(15,118,110,0.16)] sm:p-8">
+              <div
+                className={`ms-flip-face ms-flip-back flex flex-col justify-between rounded-2xl border-2 border-teal-600 bg-[#F0FDFA] p-6 shadow-[0_8px_26px_rgba(15,118,110,0.16)] sm:p-8 ${
+                  isFullscreen ? 'min-h-[320px] sm:min-h-[380px]' : 'min-h-[240px]'
+                }`}
+              >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <span className="flex h-8 w-8 items-center justify-center rounded-full bg-teal-700 font-mono text-sm font-black text-white">
@@ -629,7 +787,11 @@ export function FlashcardPracticeView({
           </div>
 
           {/* Action Bar Beneath Flashcard */}
-          <div className="mx-auto flex max-w-2xl flex-wrap items-center justify-between gap-2.5">
+          <div
+            className={`mx-auto flex w-full flex-wrap items-center justify-between gap-2.5 ${
+              isFullscreen ? 'max-w-3xl' : 'max-w-2xl'
+            }`}
+          >
             <button
               type="button"
               disabled={activePos === 0}
@@ -644,28 +806,28 @@ export function FlashcardPracticeView({
               <button
                 type="button"
                 onClick={() => setIsFlipped(true)}
-                className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-teal-700 px-5 py-3 text-sm font-black text-white shadow-xs transition hover:bg-teal-800 sm:flex-none sm:min-w-[230px]"
+                className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-teal-700 px-5 py-3 text-sm font-black text-white shadow-xs transition hover:bg-teal-800 sm:flex-none sm:min-w-[260px]"
               >
                 <RotateCw className="h-4 w-4" />
-                <span>答えを見る（めくる）</span>
+                <span>答えを見る（めくる）【Space / M / X】</span>
               </button>
             ) : (
               <div className="flex flex-1 items-center justify-center gap-2.5 sm:flex-none">
                 <button
                   type="button"
                   onClick={() => handleMarkAndAdvance('wrong')}
-                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border-2 border-rose-500 bg-rose-50 px-5 py-2.5 text-sm font-black text-rose-700 transition hover:bg-rose-600 hover:text-white sm:flex-none sm:min-w-[140px]"
+                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border-2 border-rose-500 bg-rose-50 px-5 py-2.5 text-sm font-black text-rose-700 transition hover:bg-rose-600 hover:text-white sm:flex-none sm:min-w-[160px]"
                 >
                   <XCircle className="h-4 w-4" />
-                  <span>× 間違えた</span>
+                  <span>× 間違えた【X】</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => handleMarkAndAdvance('correct')}
-                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border-2 border-emerald-600 bg-emerald-600 px-5 py-2.5 text-sm font-black text-white shadow-xs transition hover:bg-emerald-700 sm:flex-none sm:min-w-[140px]"
+                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border-2 border-emerald-600 bg-emerald-600 px-5 py-2.5 text-sm font-black text-white shadow-xs transition hover:bg-emerald-700 sm:flex-none sm:min-w-[160px]"
                 >
                   <CheckCircle2 className="h-4 w-4" />
-                  <span>〇 正解した</span>
+                  <span>〇 正解した【M】</span>
                 </button>
               </div>
             )}
@@ -681,11 +843,12 @@ export function FlashcardPracticeView({
             </button>
           </div>
 
-          <p className="text-center text-[10px] text-slate-400">
-            ショートカット：Space でめくる ／ ← → で移動 ／ 裏面で 1(O)=正解・2(X)=間違い
+          <p className="text-center text-[11px] font-medium text-slate-500">
+            ショートカット：【Space】めくる ／ 【M】めくる→〇正解で次へ ／ 【X】めくる→×間違いで次へ ／ 【←】【→】移動 ／ 【F】全画面
           </p>
         </>
       )}
+      </div>
     </div>
   );
 }

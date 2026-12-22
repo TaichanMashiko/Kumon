@@ -1412,6 +1412,7 @@ export function StudentDashboard({
               <FlashcardPracticeView
                 problems={worksheet.problems}
                 stepKey={`${activeStepId}-${activeVariantNum}`}
+                stepLabel={`STEP ${stepIndex + 1}：${activeStep.frontmatter.title}`}
                 verticalHissan={showVerticalHissan}
                 marks={problemMarks}
                 passThreshold={passThreshold}
