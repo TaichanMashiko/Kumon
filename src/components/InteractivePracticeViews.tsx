@@ -321,7 +321,7 @@ export function FlashcardPracticeView({
             >
               {/* FRONT: Question */}
               <div
-                className={`ms-flip-face flex min-h-[240px] flex-col justify-between rounded-2xl border-2 bg-white p-6 shadow-[0_6px_22px_rgba(15,23,42,0.08)] sm:p-8 ${
+                className={`ms-flip-face ms-flip-front flex min-h-[240px] flex-col justify-between rounded-2xl border-2 bg-white p-6 shadow-[0_6px_22px_rgba(15,23,42,0.08)] sm:p-8 ${
                   currentMark === 'correct'
                     ? 'border-emerald-400'
                     : currentMark === 'wrong'
@@ -376,7 +376,7 @@ export function FlashcardPracticeView({
               </div>
 
               {/* BACK: Answer */}
-              <div className="ms-flip-face ms-flip-back flex min-h-[240px] flex-col justify-between rounded-2xl border-2 border-teal-600 bg-gradient-to-br from-teal-50/90 via-white to-emerald-50/70 p-6 shadow-[0_8px_26px_rgba(15,118,110,0.16)] sm:p-8">
+              <div className="ms-flip-face ms-flip-back flex min-h-[240px] flex-col justify-between rounded-2xl border-2 border-teal-600 bg-[#F0FDFA] p-6 shadow-[0_8px_26px_rgba(15,118,110,0.16)] sm:p-8">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <span className="flex h-8 w-8 items-center justify-center rounded-full bg-teal-700 font-mono text-sm font-black text-white">
@@ -608,12 +608,12 @@ export function FlipGridPracticeView({
               >
                 {/* FRONT: Problem */}
                 <div
-                  className={`ms-flip-face flex flex-col justify-between rounded-xl border-[1.5px] bg-white shadow-[0_1px_3px_rgba(15,23,42,0.07)] transition hover:border-teal-700 ${
+                  className={`ms-flip-face ms-flip-front flex flex-col justify-between rounded-xl border-[1.5px] shadow-[0_1px_3px_rgba(15,23,42,0.07)] transition hover:border-teal-700 ${
                     mark === 'correct'
-                      ? 'border-emerald-500 bg-emerald-50/20'
+                      ? 'border-emerald-500 bg-[#F4FDF9]'
                       : mark === 'wrong'
-                        ? 'border-rose-400 bg-rose-50/20'
-                        : 'border-slate-400/90'
+                        ? 'border-rose-400 bg-[#FFF7F8]'
+                        : 'border-slate-400/90 bg-white'
                   } ${useCompactGrid ? 'px-3 py-2.5' : 'px-4 py-3'}`}
                 >
                   <div className={`flex items-start ${useCompactGrid ? 'gap-2' : 'gap-3'}`}>
@@ -670,7 +670,7 @@ export function FlipGridPracticeView({
 
                 {/* BACK: Answer + Inline 〇/× Marking */}
                 <div
-                  className={`ms-flip-face ms-flip-back flex flex-col justify-between rounded-xl border-2 border-teal-600 bg-gradient-to-br from-teal-50 via-white to-emerald-50/70 shadow-sm ${
+                  className={`ms-flip-face ms-flip-back flex flex-col justify-between rounded-xl border-2 border-teal-600 bg-[#F0FDFA] shadow-sm ${
                     useCompactGrid ? 'px-3 py-2.5' : 'px-4 py-3'
                   }`}
                 >
