@@ -3,6 +3,7 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocFromServer,
   onSnapshot,
   query,
   setDoc,
@@ -26,6 +27,75 @@ const COL_REMEDIATION_ANALYTICS = 'kumon_remediation_analytics';
 const COL_APP_FEEDBACK = 'kumon_app_feedback';
 const COL_LEADERBOARD = 'kumon_leaderboard_entries';
 const COL_FRIEND_NICES = 'kumon_friend_nices';
+
+export type UserProfileFetchResult =
+  | { status: 'found'; user: UserAccount }
+  | { status: 'not_found' }
+  | { status: 'error'; error: unknown };
+
+/**
+ * Firestore のリアルタイム購読を指数バックオフ付きで自動再接続するラッパー。
+ * 一時的な通信断やルール反映直後の瞬断が起きても既存データを消さずに復帰する。
+ */
+function subscribeWithAutoRetry(
+  label: string,
+  startListener: (
+    onSuccess: () => void,
+    onError: (err: unknown) => void
+  ) => Unsubscribe,
+  onConnectionStateChange?: (reconnecting: boolean) => void
+): Unsubscribe {
+  let disposed = false;
+  let currentUnsub: Unsubscribe | null = null;
+  let retryTimer: ReturnType<typeof setTimeout> | null = null;
+  let attempt = 0;
+
+  const cleanupCurrent = () => {
+    if (currentUnsub) {
+      try {
+        currentUnsub();
+      } catch {
+        // ignore
+      }
+      currentUnsub = null;
+    }
+  };
+
+  const connect = () => {
+    if (disposed) return;
+    cleanupCurrent();
+    currentUnsub = startListener(
+      () => {
+        if (disposed) return;
+        attempt = 0;
+        onConnectionStateChange?.(false);
+      },
+      (err) => {
+        if (disposed) return;
+        console.warn(`[Firestore:${label}] 一時的な同期エラー。自動で再接続します:`, err);
+        cleanupCurrent();
+        onConnectionStateChange?.(true);
+        const delayMs = Math.min(1500 * Math.pow(2, attempt), 15000);
+        attempt += 1;
+        retryTimer = setTimeout(() => {
+          retryTimer = null;
+          connect();
+        }, delayMs);
+      }
+    );
+  };
+
+  connect();
+
+  return () => {
+    disposed = true;
+    if (retryTimer !== null) {
+      clearTimeout(retryTimer);
+      retryTimer = null;
+    }
+    cleanupCurrent();
+  };
+}
 
 export interface FeedbackAITriage {
   decision: 'adopted' | 'pending_corroboration' | 'rejected' | 'ignored';
@@ -83,7 +153,8 @@ export async function saveAppFeedbackToFirestore(
 }
 
 export function subscribeAppFeedbacks(
-  onUpdate: (items: AppFeedbackRecord[]) => void
+  onUpdate: (items: AppFeedbackRecord[]) => void,
+  onConnectionStateChange?: (reconnecting: boolean) => void
 ): Unsubscribe {
   if (!isFirebaseConfigured || !db) {
     try {
@@ -97,18 +168,22 @@ export function subscribeAppFeedbacks(
     return () => {};
   }
 
-  return onSnapshot(
-    collection(db, COL_APP_FEEDBACK),
-    (snap) => {
-      const list = snap.docs
-        .map((d) => d.data() as AppFeedbackRecord)
-        .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
-      onUpdate(list);
-    },
-    (err) => {
-      console.error('[Firestore] フィードバック一覧の取得に失敗しました:', err);
-      onUpdate([]);
-    }
+  const firestore = db;
+  return subscribeWithAutoRetry(
+    'feedbacks',
+    (onSuccess, onError) =>
+      onSnapshot(
+        collection(firestore, COL_APP_FEEDBACK),
+        (snap) => {
+          onSuccess();
+          const list = snap.docs
+            .map((d) => d.data() as AppFeedbackRecord)
+            .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+          onUpdate(list);
+        },
+        onError
+      ),
+    onConnectionStateChange
   );
 }
 
@@ -172,13 +247,49 @@ export function createDefaultStudentProgress(studentId: string): StudentProgress
   };
 }
 
+export async function fetchUserProfileWithStatus(
+  uid: string
+): Promise<UserProfileFetchResult> {
+  if (!isFirebaseConfigured || !db) {
+    return { status: 'error', error: new Error('Firebase未設定') };
+  }
+  const userRef = doc(db, COL_USERS, uid);
+  const retryDelays = [0, 500, 1200, 2500];
+  let lastError: unknown = null;
+
+  for (let i = 0; i < retryDelays.length; i += 1) {
+    if (retryDelays[i] > 0) {
+      await new Promise((r) => setTimeout(r, retryDelays[i]));
+    }
+    try {
+      // 1回目は永続キャッシュも含め高速確認。キャッシュに無い場合のみサーバーへ直接問い合わせる
+      const snap = i === 0 ? await getDoc(userRef) : await getDocFromServer(userRef);
+      if (snap.exists()) {
+        return { status: 'found', user: snap.data() as UserAccount };
+      }
+      if (snap.metadata.fromCache) {
+        const serverSnap = await getDocFromServer(userRef);
+        if (serverSnap.exists()) {
+          return { status: 'found', user: serverSnap.data() as UserAccount };
+        }
+        return { status: 'not_found' };
+      }
+      return { status: 'not_found' };
+    } catch (err) {
+      lastError = err;
+    }
+  }
+
+  return { status: 'error', error: lastError };
+}
+
 export async function fetchUserProfileFromFirestore(
   uid: string
 ): Promise<UserAccount | null> {
-  if (!isFirebaseConfigured || !db) return null;
-  const snap = await getDoc(doc(db, COL_USERS, uid));
-  if (!snap.exists()) return null;
-  return snap.data() as UserAccount;
+  const result = await fetchUserProfileWithStatus(uid);
+  if (result.status === 'found') return result.user;
+  if (result.status === 'error') throw result.error;
+  return null;
 }
 
 export async function ensureUserInFirestore(user: UserAccount): Promise<void> {
@@ -195,9 +306,14 @@ export async function ensureUserInFirestore(user: UserAccount): Promise<void> {
 
   if (user.role === 'student') {
     const progRef = doc(db, COL_PROGRESS, user.id);
-    const snap = await getDoc(progRef);
-    if (!snap.exists()) {
-      await setDoc(progRef, createDefaultStudentProgress(user.id));
+    try {
+      // キャッシュのみを見て既存進捗を上書きしないよう、必ずサーバー上で未作成を確認する
+      const snap = await getDocFromServer(progRef);
+      if (!snap.exists()) {
+        await setDoc(progRef, createDefaultStudentProgress(user.id));
+      }
+    } catch (err) {
+      console.warn('[Firestore] 初期進捗の存在確認をスキップしました（既存データ保護）:', err);
     }
   }
 }
@@ -267,32 +383,53 @@ export async function saveStudentProgressToFirestore(
 
 export function subscribeSingleStudentProgress(
   studentId: string,
-  onUpdate: (progress: StudentProgress) => void
+  onUpdate: (progress: StudentProgress) => void,
+  onConnectionStateChange?: (reconnecting: boolean) => void
 ): Unsubscribe {
   if (!isFirebaseConfigured || !db) {
     return () => {};
   }
-  const ref = doc(db, COL_PROGRESS, studentId);
-  return onSnapshot(ref, (snap) => {
-    if (snap.exists()) {
-      onUpdate(snap.data() as StudentProgress);
-    } else {
-      onUpdate(createDefaultStudentProgress(studentId));
-    }
-  });
+  const firestore = db;
+  const ref = doc(firestore, COL_PROGRESS, studentId);
+  return subscribeWithAutoRetry(
+    'studentProgress',
+    (onSuccess, onError) =>
+      onSnapshot(
+        ref,
+        (snap) => {
+          onSuccess();
+          if (snap.exists()) {
+            onUpdate(snap.data() as StudentProgress);
+          } else if (!snap.metadata.fromCache) {
+            // キャッシュ未保持の瞬間ではなく、サーバー側で本当に未作成と確定したときだけ初期進捗を使う
+            onUpdate(createDefaultStudentProgress(studentId));
+          }
+        },
+        onError
+      ),
+    onConnectionStateChange
+  );
 }
 
 export function subscribeTeacherDashboardData(
-  onUpdate: (students: UserAccount[], progressMap: ProgressMap) => void
+  onUpdate: (students: UserAccount[], progressMap: ProgressMap) => void,
+  onConnectionStateChange?: (reconnecting: boolean) => void
 ): Unsubscribe {
   if (!isFirebaseConfigured || !db) {
     return () => {};
   }
 
+  const firestore = db;
   let latestStudents: UserAccount[] = [];
   let latestProgress: ProgressMap = {};
   let usersLoaded = false;
   let progressLoaded = false;
+  let usersReconnecting = false;
+  let progressReconnecting = false;
+
+  const notifyConnection = () => {
+    onConnectionStateChange?.(usersReconnecting || progressReconnecting);
+  };
 
   const emit = () => {
     // 生徒一覧と進捗コレクションの両方が初回取得完了するまで反映しない
@@ -308,34 +445,63 @@ export function subscribeTeacherDashboardData(
   };
 
   const studentsQuery = query(
-    collection(db, COL_USERS),
+    collection(firestore, COL_USERS),
     where('role', '==', 'student')
   );
-  const unsubUsers = onSnapshot(studentsQuery, (snap) => {
-    latestStudents = snap.docs
-      .map((d) => d.data() as UserAccount)
-      .sort((a, b) => {
-        const gCmp = (a.grade || '').localeCompare(b.grade || '', 'ja');
-        if (gCmp !== 0) return gCmp;
-        const cCmp = (a.classNumber ?? 99) - (b.classNumber ?? 99);
-        if (cCmp !== 0) return cCmp;
-        const nCmp = (a.studentNumber ?? 999) - (b.studentNumber ?? 999);
-        if (nCmp !== 0) return nCmp;
-        return a.name.localeCompare(b.name, 'ja');
-      });
-    usersLoaded = true;
-    emit();
-  });
-
-  const unsubProgress = onSnapshot(collection(db, COL_PROGRESS), (snap) => {
-    const map: ProgressMap = {};
-    for (const d of snap.docs) {
-      map[d.id] = d.data() as StudentProgress;
+  const unsubUsers = subscribeWithAutoRetry(
+    'teacherStudents',
+    (onSuccess, onError) =>
+      onSnapshot(
+        studentsQuery,
+        (snap) => {
+          onSuccess();
+          // 初回キャッシュ空スナップショットで「生徒0人」と誤判定しない
+          if (snap.metadata.fromCache && snap.empty && !usersLoaded) return;
+          latestStudents = snap.docs
+            .map((d) => d.data() as UserAccount)
+            .sort((a, b) => {
+              const gCmp = (a.grade || '').localeCompare(b.grade || '', 'ja');
+              if (gCmp !== 0) return gCmp;
+              const cCmp = (a.classNumber ?? 99) - (b.classNumber ?? 99);
+              if (cCmp !== 0) return cCmp;
+              const nCmp = (a.studentNumber ?? 999) - (b.studentNumber ?? 999);
+              if (nCmp !== 0) return nCmp;
+              return a.name.localeCompare(b.name, 'ja');
+            });
+          usersLoaded = true;
+          emit();
+        },
+        onError
+      ),
+    (reconnecting) => {
+      usersReconnecting = reconnecting;
+      notifyConnection();
     }
-    latestProgress = map;
-    progressLoaded = true;
-    emit();
-  });
+  );
+
+  const unsubProgress = subscribeWithAutoRetry(
+    'teacherProgress',
+    (onSuccess, onError) =>
+      onSnapshot(
+        collection(firestore, COL_PROGRESS),
+        (snap) => {
+          onSuccess();
+          if (snap.metadata.fromCache && snap.empty && !progressLoaded) return;
+          const map: ProgressMap = {};
+          for (const d of snap.docs) {
+            map[d.id] = d.data() as StudentProgress;
+          }
+          latestProgress = map;
+          progressLoaded = true;
+          emit();
+        },
+        onError
+      ),
+    (reconnecting) => {
+      progressReconnecting = reconnecting;
+      notifyConnection();
+    }
+  );
 
   return () => {
     unsubUsers();
@@ -376,17 +542,30 @@ export async function saveSharedVariantToFirestore(
 }
 
 export function subscribeSharedVariantsFromFirestore(
-  onUpdate: (variants: VariantProblemSet[]) => void
+  onUpdate: (variants: VariantProblemSet[]) => void,
+  onConnectionStateChange?: (reconnecting: boolean) => void
 ): Unsubscribe {
   if (!isFirebaseConfigured || !db) {
     return () => {};
   }
-  return onSnapshot(collection(db, COL_VARIANTS), (snap) => {
-    const list = snap.docs
-      .map((d) => d.data() as VariantProblemSet)
-      .sort((a, b) => a.id.localeCompare(b.id));
-    onUpdate(list);
-  });
+  const firestore = db;
+  return subscribeWithAutoRetry(
+    'sharedVariants',
+    (onSuccess, onError) =>
+      onSnapshot(
+        collection(firestore, COL_VARIANTS),
+        (snap) => {
+          onSuccess();
+          if (snap.metadata.fromCache && snap.empty) return;
+          const list = snap.docs
+            .map((d) => d.data() as VariantProblemSet)
+            .sort((a, b) => a.id.localeCompare(b.id));
+          onUpdate(list);
+        },
+        onError
+      ),
+    onConnectionStateChange
+  );
 }
 
 export async function saveAnonymousStandingToFirestore(
@@ -401,22 +580,30 @@ export async function saveAnonymousStandingToFirestore(
 }
 
 export function subscribeAnonymousStandings(
-  onUpdate: (entries: AnonymousStandingEntry[]) => void
+  onUpdate: (entries: AnonymousStandingEntry[]) => void,
+  onConnectionStateChange?: (reconnecting: boolean) => void
 ): Unsubscribe {
   if (!isFirebaseConfigured || !db) {
     onUpdate([]);
     return () => {};
   }
-  return onSnapshot(
-    collection(db, COL_LEADERBOARD),
-    (snap) => {
-      const list = snap.docs.map((d) => d.data() as AnonymousStandingEntry);
-      onUpdate(list);
-    },
-    (err) => {
-      console.error('[Firestore] 匿名立ち位置データの取得に失敗しました:', err);
-      onUpdate([]);
-    }
+  const firestore = db;
+  let hasDelivered = false;
+  return subscribeWithAutoRetry(
+    'standings',
+    (onSuccess, onError) =>
+      onSnapshot(
+        collection(firestore, COL_LEADERBOARD),
+        (snap) => {
+          onSuccess();
+          if (snap.metadata.fromCache && snap.empty && !hasDelivered) return;
+          hasDelivered = true;
+          const list = snap.docs.map((d) => d.data() as AnonymousStandingEntry);
+          onUpdate(list);
+        },
+        onError
+      ),
+    onConnectionStateChange
   );
 }
 
@@ -424,7 +611,8 @@ const LOCAL_NICES_KEY = 'mathstep_friend_nices_v1';
 const NICE_LOOKBACK_DAYS = 14;
 
 export function subscribeFriendNices(
-  onUpdate: (nices: FriendNiceReaction[]) => void
+  onUpdate: (nices: FriendNiceReaction[]) => void,
+  onConnectionStateChange?: (reconnecting: boolean) => void
 ): Unsubscribe {
   if (!isFirebaseConfigured || !db) {
     try {
@@ -435,24 +623,28 @@ export function subscribeFriendNices(
     }
     return () => {};
   }
+  const firestore = db;
   // 過去14日分のみ購読（長期運用しても読み取り件数が無制限に増えないように最適化）
   const cutoffIso = new Date(
     Date.now() - NICE_LOOKBACK_DAYS * 24 * 60 * 60 * 1000
   ).toISOString();
   const recentNicesQuery = query(
-    collection(db, COL_FRIEND_NICES),
+    collection(firestore, COL_FRIEND_NICES),
     where('createdAt', '>=', cutoffIso)
   );
-  return onSnapshot(
-    recentNicesQuery,
-    (snap) => {
-      const list = snap.docs.map((d) => d.data() as FriendNiceReaction);
-      onUpdate(list);
-    },
-    (err) => {
-      console.error('[Firestore] フレンド「ナイス！」の取得に失敗しました:', err);
-      onUpdate([]);
-    }
+  return subscribeWithAutoRetry(
+    'friendNices',
+    (onSuccess, onError) =>
+      onSnapshot(
+        recentNicesQuery,
+        (snap) => {
+          onSuccess();
+          const list = snap.docs.map((d) => d.data() as FriendNiceReaction);
+          onUpdate(list);
+        },
+        onError
+      ),
+    onConnectionStateChange
   );
 }
 

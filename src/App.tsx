@@ -23,7 +23,7 @@ import { isFirebaseConfigured } from './lib/firebase';
 import {
   createDefaultStudentProgress,
   ensureUserInFirestore,
-  fetchUserProfileFromFirestore,
+  fetchUserProfileWithStatus,
   promoteStudentToTeacherInFirestore,
   removeFriendNiceFromFirestore,
   saveAnonymousStandingToFirestore,
@@ -73,6 +73,101 @@ import type {
 } from './types/curriculum';
 
 const TEACHER_PREVIEW_STORAGE_KEY = 'mathstep_teacher_preview_progress_v1';
+const USER_PROFILE_CACHE_PREFIX = 'mathstep_user_profile_v1:';
+const STUDENT_PROGRESS_CACHE_PREFIX = 'mathstep_student_progress_v1:';
+const TEACHER_SNAPSHOT_CACHE_PREFIX = 'mathstep_teacher_snapshot_v1:';
+
+function loadCachedUserProfile(uid: string): UserAccount | null {
+  try {
+    const raw = localStorage.getItem(`${USER_PROFILE_CACHE_PREFIX}${uid}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as UserAccount;
+    if (parsed && parsed.id === uid && (parsed.role === 'student' || parsed.role === 'teacher')) {
+      return parsed;
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+function saveCachedUserProfile(profile: UserAccount): void {
+  try {
+    localStorage.setItem(`${USER_PROFILE_CACHE_PREFIX}${profile.id}`, JSON.stringify(profile));
+  } catch {
+    // ignore
+  }
+}
+
+function loadCachedStudentProgress(uid: string): StudentProgress | null {
+  try {
+    const raw = localStorage.getItem(`${STUDENT_PROGRESS_CACHE_PREFIX}${uid}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as StudentProgress;
+    if (parsed && parsed.studentId === uid && typeof parsed.currentStepId === 'string') {
+      return parsed;
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+function saveCachedStudentProgress(progress: StudentProgress): void {
+  try {
+    localStorage.setItem(
+      `${STUDENT_PROGRESS_CACHE_PREFIX}${progress.studentId}`,
+      JSON.stringify(progress)
+    );
+  } catch {
+    // ignore
+  }
+}
+
+function loadCachedTeacherSnapshot(
+  teacherUid: string
+): { students: UserAccount[]; progressStore: ProgressMap } | null {
+  try {
+    const raw = localStorage.getItem(`${TEACHER_SNAPSHOT_CACHE_PREFIX}${teacherUid}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as {
+      students?: UserAccount[];
+      progressStore?: ProgressMap;
+    };
+    if (Array.isArray(parsed?.students) && parsed.progressStore && typeof parsed.progressStore === 'object') {
+      return { students: parsed.students, progressStore: parsed.progressStore };
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+function saveCachedTeacherSnapshot(
+  teacherUid: string,
+  students: UserAccount[],
+  progressStore: ProgressMap
+): void {
+  try {
+    localStorage.setItem(
+      `${TEACHER_SNAPSHOT_CACHE_PREFIX}${teacherUid}`,
+      JSON.stringify({ students, progressStore })
+    );
+  } catch {
+    // 容量超過時は無視（Firestore IndexedDBキャッシュが別途機能する）
+  }
+}
+
+function clearCachedDataForUser(uid: string | undefined): void {
+  if (!uid) return;
+  try {
+    localStorage.removeItem(`${USER_PROFILE_CACHE_PREFIX}${uid}`);
+    localStorage.removeItem(`${STUDENT_PROGRESS_CACHE_PREFIX}${uid}`);
+    localStorage.removeItem(`${TEACHER_SNAPSHOT_CACHE_PREFIX}${uid}`);
+  } catch {
+    // ignore
+  }
+}
 
 function createTeacherPreviewProgress(uid: string): StudentProgress {
   const base = createDefaultStudentProgress(uid);
@@ -104,7 +199,12 @@ export default function App() {
     isFirebaseConfigured ? null : getSavedUser()
   );
   const [pendingIdentity, setPendingIdentity] = useState<FirebaseIdentity | null>(null);
+  const [profileSyncErrorIdentity, setProfileSyncErrorIdentity] =
+    useState<FirebaseIdentity | null>(null);
   const [authReady, setAuthReady] = useState<boolean>(!isFirebaseConfigured);
+  const [studentProgressLoaded, setStudentProgressLoaded] = useState<boolean>(!isFirebaseConfigured);
+  const [teacherDataLoaded, setTeacherDataLoaded] = useState<boolean>(!isFirebaseConfigured);
+  const [cloudReconnecting, setCloudReconnecting] = useState<boolean>(false);
   const [students, setStudents] = useState<UserAccount[]>(() =>
     isFirebaseConfigured ? [] : getStudentAccounts()
   );
@@ -130,6 +230,7 @@ export default function App() {
     loadTeacherPreviewProgress('teacher-preview')
   );
   const syncedStandingHashRef = useRef<Map<string, string>>(new Map());
+  const authRequestSeqRef = useRef<number>(0);
 
   const saveTeacherPreview = useCallback((next: StudentProgress) => {
     setTeacherPreviewProgress(next);
@@ -140,72 +241,146 @@ export default function App() {
     }
   }, []);
 
+  const syncUserProfileForIdentity = useCallback(
+    async (identity: FirebaseIdentity, requestSeq: number) => {
+      const cachedProfile = loadCachedUserProfile(identity.uid);
+      if (cachedProfile) {
+        // キャッシュ済みユーザーは即座にログイン状態を復元し、登録画面への誤遷移や待ち時間を無くす
+        setUser(cachedProfile);
+        setPendingIdentity(null);
+        setProfileSyncErrorIdentity(null);
+        setAuthReady(true);
+      }
+
+      const result = await fetchUserProfileWithStatus(identity.uid);
+      if (authRequestSeqRef.current !== requestSeq) return;
+
+      if (result.status === 'found') {
+        const profile = result.user;
+        // 既存生徒でもGoogleアカウントに紐づく半角カタカナ名があれば自動で最新同期する
+        const normalizedKana = toHalfWidthKatakana(identity.name || '');
+        if (
+          profile.role === 'student' &&
+          isHalfWidthKatakanaName(normalizedKana) &&
+          profile.name !== normalizedKana
+        ) {
+          const syncedProfile: UserAccount = {
+            ...profile,
+            name: normalizedKana,
+            initials: normalizedKana.slice(0, 1).toUpperCase(),
+          };
+          saveCachedUserProfile(syncedProfile);
+          setUser(syncedProfile);
+          setPendingIdentity(null);
+          setProfileSyncErrorIdentity(null);
+          setCloudReconnecting(false);
+          void ensureUserInFirestore(syncedProfile).catch(() => {});
+        } else {
+          saveCachedUserProfile(profile);
+          setUser(profile);
+          setPendingIdentity(null);
+          setProfileSyncErrorIdentity(null);
+          setCloudReconnecting(false);
+        }
+      } else if (result.status === 'not_found') {
+        // サーバーが明確に「未登録」と返答したときだけアカウント登録画面へ案内する
+        clearCachedDataForUser(identity.uid);
+        setUser(null);
+        setPendingIdentity(identity);
+        setProfileSyncErrorIdentity(null);
+        setCloudReconnecting(false);
+      } else {
+        // 一時的な通信エラー・アップデート直後の接続揺らぎでは絶対に新規登録画面へ飛ばさない
+        setCloudReconnecting(true);
+        if (!cachedProfile) {
+          setUser(null);
+          setPendingIdentity(null);
+          setProfileSyncErrorIdentity(identity);
+        }
+      }
+      setAuthReady(true);
+    },
+    []
+  );
+
   // Subscribe to Firebase Auth state
   useEffect(() => {
     if (!isFirebaseConfigured) return;
     const unsub = subscribeFirebaseAuth((identity) => {
+      const seq = authRequestSeqRef.current + 1;
+      authRequestSeqRef.current = seq;
+
       if (!identity) {
         setUser(null);
         setPendingIdentity(null);
+        setProfileSyncErrorIdentity(null);
         setGoogleDisplayName('');
+        setCloudReconnecting(false);
+        setStudentProgressLoaded(false);
+        setTeacherDataLoaded(false);
         setAuthReady(true);
         return;
       }
 
       setGoogleDisplayName(identity.name || '');
-
-      fetchUserProfileFromFirestore(identity.uid)
-        .then(async (profile) => {
-          if (profile) {
-            // 既存生徒でもGoogleアカウントに紐づく半角カタカナ名があれば自動で最新同期する
-            const normalizedKana = toHalfWidthKatakana(identity.name || '');
-            if (
-              profile.role === 'student' &&
-              isHalfWidthKatakanaName(normalizedKana) &&
-              profile.name !== normalizedKana
-            ) {
-              const syncedProfile: UserAccount = {
-                ...profile,
-                name: normalizedKana,
-                initials: normalizedKana.slice(0, 1).toUpperCase(),
-              };
-              setUser(syncedProfile);
-              setPendingIdentity(null);
-              void ensureUserInFirestore(syncedProfile).catch(() => {});
-            } else {
-              setUser(profile);
-              setPendingIdentity(null);
-            }
-          } else {
-            setUser(null);
-            setPendingIdentity(identity);
-          }
-        })
-        .catch(() => {
-          setUser(null);
-          setPendingIdentity(identity);
-        })
-        .finally(() => {
-          setAuthReady(true);
-        });
+      void syncUserProfileForIdentity(identity, seq);
     });
     return unsub;
-  }, []);
+  }, [syncUserProfileForIdentity]);
 
-  // Subscribe to Firestore real-time data based on role (optimized to minimize Firestore reads)
+  // 初回プロフィール取得エラー時のみ4秒ごとに自動再接続（登録画面には絶対に飛ばさない）
   useEffect(() => {
-    if (!isFirebaseConfigured || !user) return;
+    if (!profileSyncErrorIdentity || user) return;
+    const timer = setInterval(() => {
+      const seq = authRequestSeqRef.current + 1;
+      authRequestSeqRef.current = seq;
+      void syncUserProfileForIdentity(profileSyncErrorIdentity, seq);
+    }, 4000);
+    return () => clearInterval(timer);
+  }, [profileSyncErrorIdentity, user, syncUserProfileForIdentity]);
+
+  // Subscribe to Firestore real-time data based on role (user.id / user.role が変わったときだけ再購読)
+  const userId = user?.id ?? null;
+  const userRole = user?.role ?? null;
+  useEffect(() => {
+    if (!isFirebaseConfigured || !userId || !userRole) return;
     setStandingEntriesLoaded(false);
 
-    if (user.role === 'student') {
+    if (userRole === 'student') {
+      // キャッシュ済み進捗があれば0msで即復元し、STEP1への一瞬の巻き戻りを完全に防ぐ
+      const cachedProg = loadCachedStudentProgress(userId);
+      if (cachedProg) {
+        setProgressStore((prev) => (prev[userId] ? prev : { ...prev, [userId]: cachedProg }));
+      }
+      setStudentProgressLoaded(Boolean(cachedProg));
+
+      let progReconnecting = false;
+      let standingsReconnecting = false;
+      const syncConn = () => setCloudReconnecting(progReconnecting || standingsReconnecting);
+
       // ※ 生徒は共有類題コレクション全件を購読しない（必要な1ステップ分だけ variantStore がオンデマンド取得）
-      const unsubProg = subscribeSingleStudentProgress(user.id, (prog) => {
-        setProgressStore((prev) => ({ ...prev, [user.id]: prog }));
-      });
-      const unsubStandings = subscribeAnonymousStandings((entries) => {
-        setStandingEntries(entries);
-        setStandingEntriesLoaded(true);
-      });
+      const unsubProg = subscribeSingleStudentProgress(
+        userId,
+        (prog) => {
+          saveCachedStudentProgress(prog);
+          setProgressStore((prev) => ({ ...prev, [userId]: prog }));
+          setStudentProgressLoaded(true);
+        },
+        (reconnecting) => {
+          progReconnecting = reconnecting;
+          syncConn();
+        }
+      );
+      const unsubStandings = subscribeAnonymousStandings(
+        (entries) => {
+          setStandingEntries(entries);
+          setStandingEntriesLoaded(true);
+        },
+        (reconnecting) => {
+          standingsReconnecting = reconnecting;
+          syncConn();
+        }
+      );
       const unsubNices = subscribeFriendNices((nices) => {
         setFriendNices(nices);
       });
@@ -216,35 +391,63 @@ export default function App() {
       };
     }
 
+    // 教員：キャッシュ済み名簿・進捗があれば即復元し、読み込み中の「生徒0人」表示を完全に防ぐ
+    const cachedTeacher = loadCachedTeacherSnapshot(userId);
+    if (cachedTeacher) {
+      setStudents((prev) => (prev.length > 0 ? prev : cachedTeacher.students));
+      setProgressStore((prev) =>
+        Object.keys(prev).length > 0 ? prev : cachedTeacher.progressStore
+      );
+    }
+    setTeacherDataLoaded(Boolean(cachedTeacher));
+
+    let teacherReconnecting = false;
+    let standingsReconnecting = false;
+    const syncConn = () => setCloudReconnecting(teacherReconnecting || standingsReconnecting);
+
     // 教員のみ共有類題一覧＋全生徒データ＋立ち位置を購読
     const unsubVariants = subscribeSharedVariantsFromFirestore((remoteVariants) => {
       setVariantPool(remoteVariants);
       saveSharedVariantPool(remoteVariants);
     });
-    const unsubTeacher = subscribeTeacherDashboardData((remoteStudents, remoteProgress) => {
-      setStudents(remoteStudents);
-      setProgressStore(remoteProgress);
-    });
-    const unsubStandings = subscribeAnonymousStandings((entries) => {
-      setStandingEntries(entries);
-      setStandingEntriesLoaded(true);
-    });
+    const unsubTeacher = subscribeTeacherDashboardData(
+      (remoteStudents, remoteProgress) => {
+        saveCachedTeacherSnapshot(userId, remoteStudents, remoteProgress);
+        setStudents(remoteStudents);
+        setProgressStore(remoteProgress);
+        setTeacherDataLoaded(true);
+      },
+      (reconnecting) => {
+        teacherReconnecting = reconnecting;
+        syncConn();
+      }
+    );
+    const unsubStandings = subscribeAnonymousStandings(
+      (entries) => {
+        setStandingEntries(entries);
+        setStandingEntriesLoaded(true);
+      },
+      (reconnecting) => {
+        standingsReconnecting = reconnecting;
+        syncConn();
+      }
+    );
     return () => {
       unsubVariants();
       unsubTeacher();
       unsubStandings();
     };
-  }, [user]);
+  }, [userId, userRole]);
 
   // 教員が「生徒体験モード」を開いている間だけフレンドのナイス一覧を購読
   useEffect(() => {
-    if (!isFirebaseConfigured || !user || user.role !== 'teacher' || teacherViewMode !== 'student') {
+    if (!isFirebaseConfigured || !userId || userRole !== 'teacher' || teacherViewMode !== 'student') {
       return;
     }
     return subscribeFriendNices((nices) => {
       setFriendNices(nices);
     });
-  }, [user, teacherViewMode]);
+  }, [userId, userRole, teacherViewMode]);
 
   // 生徒本人の立ち位置・直近クリア吹き出しを自動同期（既存と同一なら書き込みスキップ）
   const activeStudentProgressForSync =
@@ -303,6 +506,7 @@ export default function App() {
 
   const persistIfFirebase = (prog: StudentProgress | undefined) => {
     if (isFirebaseConfigured && prog) {
+      saveCachedStudentProgress(prog);
       void saveStudentProgressToFirestore(prog);
     }
   };
@@ -328,11 +532,14 @@ export default function App() {
       initials: payload.displayName.slice(0, 1).toUpperCase(),
     };
     await ensureUserInFirestore(newAccount);
+    saveCachedUserProfile(newAccount);
     setPendingIdentity(null);
+    setProfileSyncErrorIdentity(null);
     setUser(newAccount);
   };
 
   const handleLogout = () => {
+    clearCachedDataForUser(user?.id ?? profileSyncErrorIdentity?.uid);
     if (isFirebaseConfigured) {
       void signOutFirebase();
     } else {
@@ -340,6 +547,12 @@ export default function App() {
     }
     setTeacherViewMode('teacher');
     setPendingIdentity(null);
+    setProfileSyncErrorIdentity(null);
+    setStudents([]);
+    setProgressStore(isFirebaseConfigured ? {} : loadProgressStore());
+    setStudentProgressLoaded(!isFirebaseConfigured);
+    setTeacherDataLoaded(!isFirebaseConfigured);
+    setCloudReconnecting(false);
     setUser(null);
   };
 
@@ -368,7 +581,8 @@ export default function App() {
   const currentStudentStandings = useMemo(() => {
     if (!user) return null;
     if (user.role === 'student') {
-      const stuProg = progressStore[user.id] ?? createDefaultStudentProgress(user.id);
+      const stuProg = progressStore[user.id];
+      if (!stuProg) return null;
       const myEntry = buildAnonymousStandingEntry(user, stuProg);
       return computeStudentStandings(myEntry, friendDirectoryEntries);
     }
@@ -381,8 +595,47 @@ export default function App() {
 
   if (!authReady) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#F7F8FA] text-xs font-medium text-neutral-500">
-        読み込み中...
+      <div className="flex min-h-screen flex-col items-center justify-center gap-2 bg-[#F4F6F4] text-xs font-medium text-slate-600">
+        <div className="h-6 w-6 animate-spin rounded-full border-2 border-teal-700 border-t-transparent" />
+        <span>アカウント情報を確認しています...</span>
+      </div>
+    );
+  }
+
+  if (profileSyncErrorIdentity && !user) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center bg-[#F4F6F4] px-4">
+        <div className="w-full max-w-md rounded-2xl border border-amber-200 bg-white p-6 text-center shadow-sm">
+          <div className="mx-auto mb-3 h-7 w-7 animate-spin rounded-full border-2 border-teal-700 border-t-transparent" />
+          <h1 className="text-base font-bold text-slate-900">
+            クラウドと接続しています…
+          </h1>
+          <p className="mt-2 text-xs leading-relaxed text-slate-600">
+            アップデート反映や通信の一時的な遅延により、アカウント情報の読み込みに時間がかかっています。
+            <br />
+            学習データや生徒名簿は安全に保存されています。自動で再接続しています。
+          </p>
+          <div className="mt-5 flex items-center justify-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                const seq = authRequestSeqRef.current + 1;
+                authRequestSeqRef.current = seq;
+                void syncUserProfileForIdentity(profileSyncErrorIdentity, seq);
+              }}
+              className="rounded-xl bg-teal-700 px-4 py-2 text-xs font-bold text-white transition hover:bg-teal-800"
+            >
+              今すぐ再接続する
+            </button>
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-slate-600 transition hover:bg-slate-50"
+            >
+              ログアウト
+            </button>
+          </div>
+        </div>
       </div>
     );
   }
@@ -400,6 +653,35 @@ export default function App() {
 
   if (!user) {
     return <LoginView onDemoLogin={handleDemoLogin} />;
+  }
+
+  // 初回同期完了前（ローカルキャッシュも未保持）に空の進捗(STEP1)や空の生徒名簿(0人)を表示しない
+  const waitingForStudentData =
+    isFirebaseConfigured &&
+    user.role === 'student' &&
+    !studentProgressLoaded &&
+    !progressStore[user.id];
+
+  const waitingForTeacherData =
+    isFirebaseConfigured &&
+    user.role === 'teacher' &&
+    !teacherDataLoaded &&
+    students.length === 0;
+
+  if (waitingForStudentData || waitingForTeacherData) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-[#F4F6F4] px-4 text-center">
+        <div className="h-7 w-7 animate-spin rounded-full border-2 border-teal-700 border-t-transparent" />
+        <div className="text-sm font-bold text-slate-800">
+          {waitingForTeacherData
+            ? '生徒名簿と進捗データを同期しています...'
+            : '学習データと進捗を読み込んでいます...'}
+        </div>
+        <p className="text-xs text-slate-500">
+          データの準備ができ次第、自動で画面が表示されます。
+        </p>
+      </div>
+    );
   }
 
   const effectiveRole: 'student' | 'teacher' = isTeacherPreviewingStudent
@@ -439,6 +721,9 @@ export default function App() {
       }
       return;
     }
+    if (isFirebaseConfigured && !studentProgressLoaded && !progressStore[user.id]) {
+      return;
+    }
     setProgressStore((prev) => {
       const base = prev[user.id]
         ? prev
@@ -454,6 +739,7 @@ export default function App() {
       await ensureUserInFirestore(updated);
     }
     if (user && user.id === updated.id) {
+      saveCachedUserProfile(updated);
       setUser(updated);
       if (!isFirebaseConfigured) {
         saveUserSession(updated);
@@ -516,6 +802,13 @@ export default function App() {
         }
         onLogout={handleLogout}
       />
+
+      {/* 一時的なクラウド再接続インジケーター（表示中の進捗・生徒名簿はそのまま保持） */}
+      {cloudReconnecting && (
+        <div className="border-b border-amber-200 bg-amber-50/90 px-4 py-1.5 text-center text-xs font-semibold text-amber-900">
+          クラウドと再同期しています…（アップデート反映中や通信瞬断でも、表示中のデータは保持されます）
+        </div>
+      )}
 
       {/* 教員アカウントの「生徒モード体験中」コントロールバー（本番データに影響せずテスト可能） */}
       {isTeacherPreviewingStudent && currentStudentProgress && (

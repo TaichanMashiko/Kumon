@@ -1,6 +1,12 @@
 import { initializeApp, type FirebaseApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider, type Auth } from 'firebase/auth';
-import { getFirestore, type Firestore } from 'firebase/firestore';
+import {
+  getFirestore,
+  initializeFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager,
+  type Firestore,
+} from 'firebase/firestore';
 
 // Firebase Web SDK の公開識別設定（環境変数 VITE_FIREBASE_* で上書き可能）
 const firebaseConfig = {
@@ -38,7 +44,22 @@ let googleProvider: GoogleAuthProvider | null = null;
 if (isFirebaseConfigured) {
   app = initializeApp(firebaseConfig);
   auth = getAuth(app);
-  db = getFirestore(app, firestoreDatabaseId);
+  try {
+    // IndexedDB 永続キャッシュ＋マルチタブ共有を有効化し、アップデート再読込時や瞬断時でも
+    // 進捗・生徒名簿が即座に表示され消えないようにする
+    db = initializeFirestore(
+      app,
+      {
+        localCache: persistentLocalCache({
+          tabManager: persistentMultipleTabManager(),
+        }),
+      },
+      firestoreDatabaseId
+    );
+  } catch {
+    // シークレットモードやIndexedDB非対応ブラウザでは標準インスタンスへフォールバック
+    db = getFirestore(app, firestoreDatabaseId);
+  }
   googleProvider = new GoogleAuthProvider();
   googleProvider.setCustomParameters({ prompt: 'select_account' });
 }
