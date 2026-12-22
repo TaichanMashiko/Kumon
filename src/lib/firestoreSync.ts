@@ -388,6 +388,7 @@ export function subscribeAnonymousStandings(
 }
 
 const LOCAL_NICES_KEY = 'mathstep_friend_nices_v1';
+const NICE_LOOKBACK_DAYS = 14;
 
 export function subscribeFriendNices(
   onUpdate: (nices: FriendNiceReaction[]) => void
@@ -401,8 +402,16 @@ export function subscribeFriendNices(
     }
     return () => {};
   }
-  return onSnapshot(
+  // 過去14日分のみ購読（長期運用しても読み取り件数が無制限に増えないように最適化）
+  const cutoffIso = new Date(
+    Date.now() - NICE_LOOKBACK_DAYS * 24 * 60 * 60 * 1000
+  ).toISOString();
+  const recentNicesQuery = query(
     collection(db, COL_FRIEND_NICES),
+    where('createdAt', '>=', cutoffIso)
+  );
+  return onSnapshot(
+    recentNicesQuery,
     (snap) => {
       const list = snap.docs.map((d) => d.data() as FriendNiceReaction);
       onUpdate(list);

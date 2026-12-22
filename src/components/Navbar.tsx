@@ -7,6 +7,7 @@ import {
   ChevronDown,
   Compass,
   FlaskConical,
+  GraduationCap,
   LogOut,
   MessageSquarePlus,
   Pencil,
@@ -45,6 +46,9 @@ interface NavbarProps {
   teacherNotificationCount?: number;
   teacherNotificationActive?: boolean;
   onToggleTeacherNotifications?: () => void;
+  /** 教員アカウントが生徒モードを体験表示しているときの現在の表示ロール */
+  effectiveRole?: 'student' | 'teacher';
+  onSwitchTeacherViewMode?: (mode: 'teacher' | 'student') => void;
   onLogout: () => void;
 }
 
@@ -61,10 +65,14 @@ export function Navbar({
   teacherNotificationCount = 0,
   teacherNotificationActive = false,
   onToggleTeacherNotifications,
+  effectiveRole,
+  onSwitchTeacherViewMode,
   onLogout,
 }: NavbarProps) {
-  const isTeacher = user.role === 'teacher';
-  const isStudent = user.role === 'student';
+  const isActualTeacher = user.role === 'teacher';
+  const viewRole = effectiveRole ?? user.role;
+  const isTeacher = viewRole === 'teacher';
+  const isStudent = viewRole === 'student';
 
   const [stepPickerOpen, setStepPickerOpen] = useState(false);
   const [pickerTab, setPickerTab] = useState<'all' | 'test'>('all');
@@ -181,6 +189,44 @@ export function Navbar({
           <span className="shrink-0 text-sm font-bold tracking-tight text-slate-900">
             マスステップ
           </span>
+          {isActualTeacher && onSwitchTeacherViewMode && (
+            <div
+              role="tablist"
+              aria-label="教員・生徒モード切替"
+              className="ml-1 inline-flex shrink-0 items-center rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-[11px] font-bold"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={isTeacher}
+                onClick={() => onSwitchTeacherViewMode('teacher')}
+                className={`inline-flex items-center gap-1 rounded-md px-2 py-1 transition ${
+                  isTeacher
+                    ? 'bg-slate-900 text-white shadow-2xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+                title="教員用ダッシュボードを表示"
+              >
+                <GraduationCap className="h-3.5 w-3.5" />
+                <span>教員</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={isStudent}
+                onClick={() => onSwitchTeacherViewMode('student')}
+                className={`inline-flex items-center gap-1 rounded-md px-2 py-1 transition ${
+                  isStudent
+                    ? 'bg-teal-700 text-white shadow-2xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+                title="生徒画面に切り替えて操作感やバグを確認する（本番データには影響しません）"
+              >
+                <BookOpen className="h-3.5 w-3.5" />
+                <span>生徒体験</span>
+              </button>
+            </div>
+          )}
           {stepSubtitle && isTeacher && (
             <>
               <span className="hidden text-slate-300 sm:inline">/</span>

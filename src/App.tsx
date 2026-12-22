@@ -71,6 +71,33 @@ import type {
   VariantProblemSet,
 } from './types/curriculum';
 
+const TEACHER_PREVIEW_STORAGE_KEY = 'mathstep_teacher_preview_progress_v1';
+
+function createTeacherPreviewProgress(uid: string): StudentProgress {
+  const base = createDefaultStudentProgress(uid);
+  return {
+    ...base,
+    selfStudyEnabled: true,
+    freeSelectEnabled: true,
+    freeSelectReviewPending: false,
+  };
+}
+
+function loadTeacherPreviewProgress(uid: string): StudentProgress {
+  try {
+    const raw = localStorage.getItem(TEACHER_PREVIEW_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as StudentProgress;
+      if (parsed && typeof parsed.currentStepId === 'string') {
+        return { ...createTeacherPreviewProgress(uid), ...parsed, studentId: uid };
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return createTeacherPreviewProgress(uid);
+}
+
 export default function App() {
   const [user, setUser] = useState<UserAccount | null>(() =>
     isFirebaseConfigured ? null : getSavedUser()
@@ -95,8 +122,22 @@ export default function App() {
   const [teacherOpenFeedbackCount, setTeacherOpenFeedbackCount] = useState<number>(0);
   const [teacherNotificationsOpen, setTeacherNotificationsOpen] = useState<boolean>(false);
   const [standingEntries, setStandingEntries] = useState<AnonymousStandingEntry[]>([]);
+  const [standingEntriesLoaded, setStandingEntriesLoaded] = useState<boolean>(false);
   const [friendNices, setFriendNices] = useState<FriendNiceReaction[]>([]);
+  const [teacherViewMode, setTeacherViewMode] = useState<'teacher' | 'student'>('teacher');
+  const [teacherPreviewProgress, setTeacherPreviewProgress] = useState<StudentProgress>(() =>
+    loadTeacherPreviewProgress('teacher-preview')
+  );
   const syncedStandingHashRef = useRef<Map<string, string>>(new Map());
+
+  const saveTeacherPreview = useCallback((next: StudentProgress) => {
+    setTeacherPreviewProgress(next);
+    try {
+      localStorage.setItem(TEACHER_PREVIEW_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // ignore
+    }
+  }, []);
 
   // Subscribe to Firebase Auth state
   useEffect(() => {
@@ -150,72 +191,110 @@ export default function App() {
     return unsub;
   }, []);
 
-  // Subscribe to Firestore real-time data based on role
+  // Subscribe to Firestore real-time data based on role (optimized to minimize Firestore reads)
   useEffect(() => {
     if (!isFirebaseConfigured || !user) return;
-
-    const unsubVariants = subscribeSharedVariantsFromFirestore((remoteVariants) => {
-      setVariantPool(remoteVariants);
-      saveSharedVariantPool(remoteVariants);
-    });
+    setStandingEntriesLoaded(false);
 
     if (user.role === 'student') {
+      // ※ 生徒は共有類題コレクション全件を購読しない（必要な1ステップ分だけ variantStore がオンデマンド取得）
       const unsubProg = subscribeSingleStudentProgress(user.id, (prog) => {
         setProgressStore((prev) => ({ ...prev, [user.id]: prog }));
       });
       const unsubStandings = subscribeAnonymousStandings((entries) => {
         setStandingEntries(entries);
+        setStandingEntriesLoaded(true);
       });
       const unsubNices = subscribeFriendNices((nices) => {
         setFriendNices(nices);
       });
       return () => {
-        unsubVariants();
         unsubProg();
         unsubStandings();
         unsubNices();
       };
     }
 
+    // 教員のみ共有類題一覧＋全生徒データ＋立ち位置を購読
+    const unsubVariants = subscribeSharedVariantsFromFirestore((remoteVariants) => {
+      setVariantPool(remoteVariants);
+      saveSharedVariantPool(remoteVariants);
+    });
     const unsubTeacher = subscribeTeacherDashboardData((remoteStudents, remoteProgress) => {
       setStudents(remoteStudents);
       setProgressStore(remoteProgress);
     });
+    const unsubStandings = subscribeAnonymousStandings((entries) => {
+      setStandingEntries(entries);
+      setStandingEntriesLoaded(true);
+    });
     return () => {
       unsubVariants();
       unsubTeacher();
+      unsubStandings();
     };
   }, [user]);
 
-  // 生徒本人の匿名立ち位置・直近クリア吹き出しを自動同期
+  // 教員が「生徒体験モード」を開いている間だけフレンドのナイス一覧を購読
+  useEffect(() => {
+    if (!isFirebaseConfigured || !user || user.role !== 'teacher' || teacherViewMode !== 'student') {
+      return;
+    }
+    return subscribeFriendNices((nices) => {
+      setFriendNices(nices);
+    });
+  }, [user, teacherViewMode]);
+
+  // 生徒本人の立ち位置・直近クリア吹き出しを自動同期（既存と同一なら書き込みスキップ）
   const activeStudentProgressForSync =
     user?.role === 'student' ? progressStore[user.id] : undefined;
   useEffect(() => {
-    if (!isFirebaseConfigured || !user || user.role !== 'student' || !activeStudentProgressForSync) {
+    if (
+      !isFirebaseConfigured ||
+      !user ||
+      user.role !== 'student' ||
+      !activeStudentProgressForSync ||
+      !standingEntriesLoaded
+    ) {
       return;
     }
     const entry = buildAnonymousStandingEntry(user, activeStudentProgressForSync);
     const sig = `${entry.displayName || ''}|${entry.classGroup}|${entry.completedCount}|${entry.currentStepNumber}|${entry.weeklyClearedCount}|${entry.weeklySolvedCount}|${entry.totalSolvedProblems}|${entry.recentClear?.clearedAt || ''}`;
-    if (syncedStandingHashRef.current.get(user.id) === sig) return;
+    const existing = standingEntries.find((e) => e.studentId === user.id);
+    const existingSig = existing
+      ? `${existing.displayName || ''}|${existing.classGroup}|${existing.completedCount}|${existing.currentStepNumber}|${existing.weeklyClearedCount}|${existing.weeklySolvedCount}|${existing.totalSolvedProblems}|${existing.recentClear?.clearedAt || ''}`
+      : '';
+    if (existingSig === sig || syncedStandingHashRef.current.get(user.id) === sig) return;
     syncedStandingHashRef.current.set(user.id, sig);
     void saveAnonymousStandingToFirestore(entry);
-  }, [user, activeStudentProgressForSync]);
+  }, [user, activeStudentProgressForSync, standingEntries, standingEntriesLoaded]);
 
-  // 教員がダッシュボードを開いた際、既存生徒全員の立ち位置・フレンド情報をバックフィル同期
+  // 教員がダッシュボードを開いた際、未同期または差分がある生徒だけバックフィル同期（無駄な書き込みゼロ）
   useEffect(() => {
-    if (!isFirebaseConfigured || !user || user.role !== 'teacher' || students.length === 0) {
+    if (
+      !isFirebaseConfigured ||
+      !user ||
+      user.role !== 'teacher' ||
+      students.length === 0 ||
+      !standingEntriesLoaded
+    ) {
       return;
     }
+    const existingById = new Map(standingEntries.map((e) => [e.studentId, e]));
     for (const stu of students) {
       const prog = progressStore[stu.id];
       if (!prog) continue;
       const entry = buildAnonymousStandingEntry(stu, prog);
       const sig = `${entry.displayName || ''}|${entry.classGroup}|${entry.completedCount}|${entry.currentStepNumber}|${entry.weeklyClearedCount}|${entry.weeklySolvedCount}|${entry.totalSolvedProblems}|${entry.recentClear?.clearedAt || ''}`;
-      if (syncedStandingHashRef.current.get(stu.id) === sig) continue;
+      const existing = existingById.get(stu.id);
+      const existingSig = existing
+        ? `${existing.displayName || ''}|${existing.classGroup}|${existing.completedCount}|${existing.currentStepNumber}|${existing.weeklyClearedCount}|${existing.weeklySolvedCount}|${existing.totalSolvedProblems}|${existing.recentClear?.clearedAt || ''}`
+        : '';
+      if (existingSig === sig || syncedStandingHashRef.current.get(stu.id) === sig) continue;
       syncedStandingHashRef.current.set(stu.id, sig);
       void saveAnonymousStandingToFirestore(entry);
     }
-  }, [user, students, progressStore]);
+  }, [user, students, progressStore, standingEntries, standingEntriesLoaded]);
 
   const refreshVariantPool = useCallback(() => {
     setVariantPool(loadSharedVariantPool());
@@ -258,6 +337,7 @@ export default function App() {
     } else {
       clearUserSession();
     }
+    setTeacherViewMode('teacher');
     setPendingIdentity(null);
     setUser(null);
   };
@@ -271,12 +351,32 @@ export default function App() {
       .map((s) => buildAnonymousStandingEntry(s, progressStore[s.id]));
   }, [standingEntries, students, progressStore]);
 
+  // 教員が生徒体験モードのとき、クラスのテスト範囲があれば自動引き継ぎしてテストできるようにする
+  const sampleTeacherTestScope = useMemo(() => {
+    if (!user || user.role !== 'teacher') return undefined;
+    for (const s of students) {
+      const ts = progressStore[s.id]?.testScope;
+      if (ts && ts.ranges?.length > 0) return ts;
+    }
+    return undefined;
+  }, [user, students, progressStore]);
+
+  const isTeacherPreviewingStudent =
+    user?.role === 'teacher' && teacherViewMode === 'student';
+
   const currentStudentStandings = useMemo(() => {
-    if (!user || user.role !== 'student') return null;
-    const stuProg = progressStore[user.id] ?? createDefaultStudentProgress(user.id);
-    const myEntry = buildAnonymousStandingEntry(user, stuProg);
-    return computeStudentStandings(myEntry, friendDirectoryEntries);
-  }, [user, friendDirectoryEntries, progressStore]);
+    if (!user) return null;
+    if (user.role === 'student') {
+      const stuProg = progressStore[user.id] ?? createDefaultStudentProgress(user.id);
+      const myEntry = buildAnonymousStandingEntry(user, stuProg);
+      return computeStudentStandings(myEntry, friendDirectoryEntries);
+    }
+    if (teacherViewMode === 'student') {
+      const myEntry = buildAnonymousStandingEntry(user, teacherPreviewProgress);
+      return computeStudentStandings(myEntry, friendDirectoryEntries);
+    }
+    return null;
+  }, [user, teacherViewMode, teacherPreviewProgress, friendDirectoryEntries, progressStore]);
 
   if (!authReady) {
     return (
@@ -301,15 +401,52 @@ export default function App() {
     return <LoginView onDemoLogin={handleDemoLogin} />;
   }
 
-  const currentStudentProgress =
+  const effectiveRole: 'student' | 'teacher' = isTeacherPreviewingStudent
+    ? 'student'
+    : user.role;
+  const isStudentView = effectiveRole === 'student';
+
+  const currentStudentProgress: StudentProgress | null =
     user.role === 'student'
       ? progressStore[user.id] ?? createDefaultStudentProgress(user.id)
-      : null;
+      : isTeacherPreviewingStudent
+        ? {
+            ...teacherPreviewProgress,
+            studentId: user.id,
+            ...(teacherPreviewProgress.testScope
+              ? {}
+              : sampleTeacherTestScope
+                ? { testScope: sampleTeacherTestScope }
+                : {}),
+          }
+        : null;
 
   const currentStepTitle =
-    user.role === 'student' && currentStudentProgress
+    isStudentView && currentStudentProgress
       ? getStepSummary(currentStudentProgress.currentStepId).title
       : '教員管理';
+
+  const applyStudentStoreMutation = (
+    mutate: (base: ProgressMap, targetId: string) => ProgressMap
+  ) => {
+    if (!currentStudentProgress) return;
+    if (isTeacherPreviewingStudent) {
+      const tempBase: ProgressMap = { [user.id]: currentStudentProgress };
+      const next = mutate(tempBase, user.id);
+      if (next[user.id]) {
+        saveTeacherPreview(next[user.id]);
+      }
+      return;
+    }
+    setProgressStore((prev) => {
+      const base = prev[user.id]
+        ? prev
+        : { ...prev, [user.id]: currentStudentProgress };
+      const next = mutate(base, user.id);
+      persistIfFirebase(next[user.id]);
+      return next;
+    });
+  };
 
   const handleUpdateUserProfile = async (updated: UserAccount) => {
     if (isFirebaseConfigured) {
@@ -334,17 +471,10 @@ export default function App() {
   const handleStudentSelectStep = (stepId: string | null) => {
     if (
       stepId &&
-      user.role === 'student' &&
+      isStudentView &&
       currentStudentProgress?.freeSelectEnabled
     ) {
-      setProgressStore((prev) => {
-        const base = prev[user.id]
-          ? prev
-          : { ...prev, [user.id]: currentStudentProgress };
-        const next = assignStudentStep(base, user.id, stepId);
-        persistIfFirebase(next[user.id]);
-        return next;
-      });
+      applyStudentStoreMutation((base, uid) => assignStudentStep(base, uid, stepId));
       setStudentSelectedViewStepId(null);
     } else {
       setStudentSelectedViewStepId(stepId);
@@ -355,6 +485,15 @@ export default function App() {
     <div className="min-h-screen bg-[#F4F6F4]">
       <Navbar
         user={user}
+        effectiveRole={effectiveRole}
+        onSwitchTeacherViewMode={
+          user.role === 'teacher'
+            ? (mode) => {
+                setTeacherViewMode(mode);
+                setStudentSelectedViewStepId(null);
+              }
+            : undefined
+        }
         stepSubtitle={currentStepTitle}
         onOpenFeedback={() => setFeedbackOpen(true)}
         onOpenPrimeSearch={() => setPrimeSearchOpen(true)}
@@ -365,41 +504,106 @@ export default function App() {
         studentSelectedViewStepId={studentSelectedViewStepId}
         onStudentSelectViewStepId={handleStudentSelectStep}
         onOpenStudentGoalModal={
-          user.role === 'student' ? () => setStudentGoalModalOpen(true) : undefined
+          isStudentView ? () => setStudentGoalModalOpen(true) : undefined
         }
         teacherNotificationCount={teacherOpenFeedbackCount}
         teacherNotificationActive={teacherNotificationsOpen}
         onToggleTeacherNotifications={
-          user.role === 'teacher'
+          user.role === 'teacher' && !isTeacherPreviewingStudent
             ? () => setTeacherNotificationsOpen((prev) => !prev)
             : undefined
         }
         onLogout={handleLogout}
       />
 
+      {/* 教員アカウントの「生徒モード体験中」コントロールバー（本番データに影響せずテスト可能） */}
+      {isTeacherPreviewingStudent && currentStudentProgress && (
+        <div className="border-b border-amber-300 bg-amber-50 px-4 py-2 text-xs text-amber-950">
+          <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="rounded-md bg-amber-500 px-2 py-0.5 text-[10px] font-black text-white">
+                生徒体験モード
+              </span>
+              <span className="font-semibold">
+                教員テスト用サンドボックス（ここでの解答・進捗は本番の生徒データやランキングには反映されません）
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() =>
+                  saveTeacherPreview({
+                    ...currentStudentProgress,
+                    freeSelectEnabled: !currentStudentProgress.freeSelectEnabled,
+                  })
+                }
+                className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold transition ${
+                  currentStudentProgress.freeSelectEnabled
+                    ? 'border-teal-600 bg-teal-700 text-white'
+                    : 'border-amber-300 bg-white text-amber-900 hover:bg-amber-100'
+                }`}
+              >
+                自由選択: {currentStudentProgress.freeSelectEnabled ? 'ON' : 'OFF'}
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  saveTeacherPreview({
+                    ...currentStudentProgress,
+                    selfStudyEnabled: !currentStudentProgress.selfStudyEnabled,
+                  })
+                }
+                className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold transition ${
+                  currentStudentProgress.selfStudyEnabled
+                    ? 'border-teal-600 bg-teal-700 text-white'
+                    : 'border-amber-300 bg-white text-amber-900 hover:bg-amber-100'
+                }`}
+              >
+                自習モード: {currentStudentProgress.selfStudyEnabled ? 'ON' : 'OFF'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  saveTeacherPreview(createTeacherPreviewProgress(user.id));
+                  setStudentSelectedViewStepId(null);
+                }}
+                className="rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-[11px] font-bold text-amber-900 hover:bg-amber-100"
+              >
+                テスト進捗リセット
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setTeacherViewMode('teacher');
+                  setStudentSelectedViewStepId(null);
+                }}
+                className="rounded-lg bg-slate-900 px-3 py-1 text-[11px] font-black text-white hover:bg-slate-800"
+              >
+                教員モードへ戻る
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {primeSearchOpen && (
         <PrimeSearchModal
-          role={user.role}
+          role={effectiveRole}
           studentProgress={currentStudentProgress}
-          onSelectStep={user.role === 'student' ? handleStudentSelectStep : undefined}
+          onSelectStep={isStudentView ? handleStudentSelectStep : undefined}
           onClose={() => setPrimeSearchOpen(false)}
         />
       )}
 
-      {studentGoalModalOpen && user.role === 'student' && currentStudentProgress && (
+      {studentGoalModalOpen && isStudentView && currentStudentProgress && (
         <StudyGoalModal
           studentName={user.name}
           progress={currentStudentProgress}
           editorRole="student"
           onSave={(goal) => {
-            setProgressStore((prev) => {
-              const base = prev[user.id]
-                ? prev
-                : { ...prev, [user.id]: currentStudentProgress };
-              const next = updateStudentStudyGoal(base, user.id, goal);
-              persistIfFirebase(next[user.id]);
-              return next;
-            });
+            applyStudentStoreMutation((base, uid) =>
+              updateStudentStudyGoal(base, uid, goal)
+            );
           }}
           onClose={() => setStudentGoalModalOpen(false)}
         />
@@ -425,7 +629,7 @@ export default function App() {
         />
       )}
 
-      {user.role === 'student' && currentStudentProgress ? (
+      {isStudentView && currentStudentProgress ? (
         <StudentDashboard
           user={user}
           progress={currentStudentProgress}
@@ -433,14 +637,9 @@ export default function App() {
           friendEntries={friendDirectoryEntries}
           friendNices={friendNices}
           onToggleFavoriteFriend={(friendId) => {
-            setProgressStore((prev) => {
-              const base = prev[user.id]
-                ? prev
-                : { ...prev, [user.id]: currentStudentProgress };
-              const next = toggleFavoriteFriend(base, user.id, friendId);
-              persistIfFirebase(next[user.id]);
-              return next;
-            });
+            applyStudentStoreMutation((base, uid) =>
+              toggleFavoriteFriend(base, uid, friendId)
+            );
           }}
           onToggleFriendNice={(friend) => {
             if (!friend.recentClear || friend.studentId === user.id) return;
@@ -452,7 +651,9 @@ export default function App() {
             const already = friendNices.some((n) => n.id === niceId);
             if (already) {
               setFriendNices((prev) => prev.filter((n) => n.id !== niceId));
-              void removeFriendNiceFromFirestore(niceId);
+              if (!isTeacherPreviewingStudent) {
+                void removeFriendNiceFromFirestore(niceId);
+              }
             } else {
               const reaction: FriendNiceReaction = {
                 id: niceId,
@@ -464,33 +665,42 @@ export default function App() {
                 createdAt: new Date().toISOString(),
               };
               setFriendNices((prev) => [...prev.filter((n) => n.id !== niceId), reaction]);
-              void sendFriendNiceToFirestore(reaction);
+              if (!isTeacherPreviewingStudent) {
+                void sendFriendNiceToFirestore(reaction);
+              }
             }
           }}
           selectedViewStepId={studentSelectedViewStepId}
           onSelectViewStepId={setStudentSelectedViewStepId}
           onRateClarity={(stepId, score) => {
-            setProgressStore((prev) => {
-              const base = prev[user.id]
-                ? prev
-                : { ...prev, [user.id]: currentStudentProgress };
-              const next = recordClarityRating(base, user.id, stepId, score);
-              persistIfFirebase(next[user.id]);
-              return next;
-            });
+            applyStudentStoreMutation((base, uid) =>
+              recordClarityRating(base, uid, stepId, score)
+            );
           }}
           onAddConfusionNote={(stepId, note) => {
-            setProgressStore((prev) => {
-              const base = prev[user.id]
-                ? prev
-                : { ...prev, [user.id]: currentStudentProgress };
-              const next = recordConfusionNote(base, user.id, stepId, note);
-              persistIfFirebase(next[user.id]);
-              return next;
-            });
+            applyStudentStoreMutation((base, uid) =>
+              recordConfusionNote(base, uid, stepId, note)
+            );
           }}
           onSelfGradeSubmit={(stepId, correctCount, totalCount, variantId) => {
             const accuracyPercent = Math.round((correctCount / totalCount) * 100);
+            if (isTeacherPreviewingStudent) {
+              const tempBase: ProgressMap = { [user.id]: currentStudentProgress };
+              const result = submitStepAttempt(tempBase, {
+                studentId: user.id,
+                stepId,
+                accuracyPercent,
+                correctCount,
+                totalCount,
+                mode: 'self-study',
+                approvedBy: `${user.name}（生徒体験テスト）`,
+                variantId,
+              });
+              if (result.store[user.id]) {
+                saveTeacherPreview(result.store[user.id]);
+              }
+              return { passed: result.passed, nextStepId: result.nextStepId };
+            }
             const base = progressStore[user.id]
               ? progressStore
               : { ...progressStore, [user.id]: currentStudentProgress };
@@ -517,30 +727,25 @@ export default function App() {
             lastAccuracy,
             studentReason
           ) => {
-            setProgressStore((prev) => {
-              const base = prev[user.id]
-                ? prev
-                : { ...prev, [user.id]: currentStudentProgress };
+            applyStudentStoreMutation((base, uid) => {
               const withNote = studentReason
-                ? recordConfusionNote(base, user.id, fromTargetStepId, `[つまずき診断] ${studentReason}`)
+                ? recordConfusionNote(
+                    base,
+                    uid,
+                    fromTargetStepId,
+                    `[つまずき診断] ${studentReason}`
+                  )
                 : base;
-              const next = assignStudentStep(withNote, user.id, remediationStepId, {
+              return assignStudentStep(withNote, uid, remediationStepId, {
                 fromTargetStepId,
                 lastAccuracy,
               });
-              persistIfFirebase(next[user.id]);
-              return next;
             });
           }}
           onSelectVariantNumber={(stepId, variantNumber) => {
-            setProgressStore((prev) => {
-              const base = prev[user.id]
-                ? prev
-                : { ...prev, [user.id]: currentStudentProgress };
-              const next = setActiveVariantForStep(base, user.id, stepId, variantNumber);
-              persistIfFirebase(next[user.id]);
-              return next;
-            });
+            applyStudentStoreMutation((base, uid) =>
+              setActiveVariantForStep(base, uid, stepId, variantNumber)
+            );
           }}
           onVariantPoolChanged={refreshVariantPool}
         />
