@@ -6,6 +6,7 @@ import { PrimeSearchModal } from './components/PrimeSearchModal';
 import { RoleSetupView, type RoleSetupPayload } from './components/RoleSetupView';
 import { StudentDashboard } from './components/StudentDashboard';
 import { StudentProfileModal } from './components/StudentProfileModal';
+import { StudentStepPickerModal } from './components/StudentStepPickerModal';
 import { StudyGoalModal } from './components/StudyGoalModal';
 import { TeacherDashboard } from './components/TeacherDashboard';
 import { isHalfWidthKatakanaName, toHalfWidthKatakana } from './lib/kanaUtils';
@@ -18,25 +19,29 @@ import {
   subscribeFirebaseAuth,
   type FirebaseIdentity,
 } from './lib/auth';
-import { getStepSummary } from './lib/contentLoader';
+import { getStepSummary, resolveStepId } from './lib/contentLoader';
 import { isFirebaseConfigured } from './lib/firebase';
 import {
   createDefaultStudentProgress,
+  deleteTeacherGroupFromFirestore,
   ensureUserInFirestore,
   fetchAnonymousStandingsOnce,
   fetchFriendNicesOnce,
   fetchSharedVariantsOnce,
+  fetchTeacherGroupsOnce,
   fetchUserProfileWithStatus,
   promoteStudentToTeacherInFirestore,
   removeFriendNiceFromFirestore,
   saveAnonymousStandingToFirestore,
   saveRemediationOutcomeToFirestore,
   saveStudentProgressToFirestore,
+  saveTeacherGroupToFirestore,
   sendFriendNiceToFirestore,
   subscribeSingleStudentProgress,
   subscribeTeacherDashboardData,
   type SyncConnectionStatus,
 } from './lib/firestoreSync';
+import { getStudentAssignments } from './lib/testScopeUtils';
 import {
   buildAnonymousStandingEntry,
   buildFriendNiceId,
@@ -76,6 +81,7 @@ import {
 } from './lib/variantStore';
 import type {
   StudentProgress,
+  TeacherGroup,
   UserAccount,
   VariantProblemSet,
 } from './types/curriculum';
@@ -204,7 +210,9 @@ export default function App() {
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [profileEditOpen, setProfileEditOpen] = useState(false);
   const [studentGoalModalOpen, setStudentGoalModalOpen] = useState(false);
+  const [stepPickerOpen, setStepPickerOpen] = useState(false);
   const [primeSearchOpen, setPrimeSearchOpen] = useState(false);
+  const [teacherGroups, setTeacherGroups] = useState<TeacherGroup[]>([]);
   const [studentSelectedViewStepId, setStudentSelectedViewStepId] = useState<string | null>(null);
   const [googleDisplayName, setGoogleDisplayName] = useState<string>('');
   const [teacherOpenFeedbackCount, setTeacherOpenFeedbackCount] = useState<number>(0);
@@ -496,6 +504,39 @@ export default function App() {
       setListenerSyncStatus({ reconnecting: false });
     };
   }, [userId, userRole, syncRetryNonce, flushPendingStudentProgress]);
+
+  // 教員グループ（複数所属・色分け課題）をログイン時に1回取得（ファンアウト課金ゼロ）
+  useEffect(() => {
+    if (!userId) {
+      setTeacherGroups([]);
+      return;
+    }
+    let cancelled = false;
+    void fetchTeacherGroupsOnce()
+      .then((list) => {
+        if (!cancelled) setTeacherGroups(list);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, syncRetryNonce]);
+
+  const handleSaveTeacherGroup = useCallback(async (group: TeacherGroup) => {
+    await saveTeacherGroupToFirestore(group);
+    setTeacherGroups((prev) => {
+      const exists = prev.some((g) => g.id === group.id);
+      if (exists) {
+        return prev.map((g) => (g.id === group.id ? group : g));
+      }
+      return [...prev, group];
+    });
+  }, []);
+
+  const handleDeleteTeacherGroup = useCallback(async (groupId: string) => {
+    await deleteTeacherGroupFromFirestore(groupId);
+    setTeacherGroups((prev) => prev.filter((g) => g.id !== groupId));
+  }, []);
 
   // 生徒に未送信の保護進捗がある場合、オンライン復帰やタブ再表示時に自動でクラウド再送信を試みる
   useEffect(() => {
@@ -876,6 +917,16 @@ export default function App() {
     }
   };
 
+  const currentStudentAssignments =
+    isStudentView && currentStudentProgress
+      ? getStudentAssignments(
+          currentStudentProgress,
+          teacherGroups,
+          studentSelectedViewStepId ?? resolveStepId(currentStudentProgress.currentStepId),
+          isTeacherPreviewingStudent
+        )
+      : [];
+
   return (
     <div className="min-h-screen bg-[#F4F6F4]">
       <Navbar
@@ -896,8 +947,11 @@ export default function App() {
           user.role === 'student' ? () => setProfileEditOpen(true) : undefined
         }
         studentProgress={currentStudentProgress}
+        studentAssignments={currentStudentAssignments}
         studentSelectedViewStepId={studentSelectedViewStepId}
-        onStudentSelectViewStepId={handleStudentSelectStep}
+        onOpenStepPicker={
+          isStudentView ? () => setStepPickerOpen(true) : undefined
+        }
         onOpenStudentGoalModal={
           isStudentView ? () => setStudentGoalModalOpen(true) : undefined
         }
@@ -1045,6 +1099,20 @@ export default function App() {
         </div>
       )}
 
+      {stepPickerOpen && isStudentView && currentStudentProgress && (
+        <StudentStepPickerModal
+          studentProgress={currentStudentProgress}
+          assignments={currentStudentAssignments}
+          activeStepId={
+            studentSelectedViewStepId ?? resolveStepId(currentStudentProgress.currentStepId)
+          }
+          assignedStepId={resolveStepId(currentStudentProgress.currentStepId)}
+          isFreeSelectEnabled={Boolean(currentStudentProgress.freeSelectEnabled)}
+          onSelectStep={handleStudentSelectStep}
+          onClose={() => setStepPickerOpen(false)}
+        />
+      )}
+
       {primeSearchOpen && (
         <PrimeSearchModal
           role={effectiveRole}
@@ -1092,6 +1160,8 @@ export default function App() {
         <StudentDashboard
           user={user}
           progress={currentStudentProgress}
+          studentAssignments={currentStudentAssignments}
+          onOpenStepPicker={() => setStepPickerOpen(true)}
           standings={currentStudentStandings}
           friendEntries={friendDirectoryEntries}
           friendNices={friendNices}
@@ -1214,6 +1284,9 @@ export default function App() {
           students={students}
           progressStore={progressStore}
           variantPool={variantPool}
+          teacherGroups={teacherGroups}
+          onSaveTeacherGroup={handleSaveTeacherGroup}
+          onDeleteTeacherGroup={handleDeleteTeacherGroup}
           onLoadSharedVariants={loadSharedVariantsForTeacher}
           notificationsOpen={teacherNotificationsOpen}
           onNotificationsOpenChange={setTeacherNotificationsOpen}

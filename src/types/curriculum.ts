@@ -143,6 +143,47 @@ export interface StepRange {
   label?: string;
 }
 
+export type GroupColorKey =
+  | 'indigo'
+  | 'emerald'
+  | 'rose'
+  | 'amber'
+  | 'sky'
+  | 'violet'
+  | 'orange'
+  | 'teal';
+
+export interface GroupAssignment {
+  /** 課題・宿題名（例：冬休み課題・二次関数） */
+  title: string;
+  /** 提出期限（任意、YYYY-MM-DD） */
+  dueDate?: string;
+  /** 対象ステップ範囲（複数単元跨ぎ・最大30区間） */
+  ranges: StepRange[];
+  updatedBy: string;
+  updatedAt: string;
+}
+
+export interface TeacherGroup {
+  id: string;
+  /** グループ名（例：高1 数学ⅠA習熟、数Ⅱ補習） */
+  name: string;
+  /** グループ作成・担当教員のUID */
+  teacherUid: string;
+  /** 担当教員名（生徒側の色分け表示に使用） */
+  teacherName: string;
+  /** 教科や補足メモ（任意、例：数学Ⅰ、数学A） */
+  subjectLabel?: string;
+  /** 生徒画面でどの教員・グループの課題か判別する色 */
+  color: GroupColorKey;
+  /** 所属する生徒のUID一覧（複数グループに重複所属可能） */
+  memberStudentIds: string[];
+  /** このグループに出している宿題・課題範囲（任意） */
+  assignment?: GroupAssignment;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface TestScope {
   /** テスト名（例：2学期期末テスト） */
   title: string;

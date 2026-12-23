@@ -14,6 +14,7 @@ import {
 import type {
   RemediationOutcomeRecord,
   StudentProgress,
+  TeacherGroup,
   UserAccount,
   VariantProblemSet,
 } from '../types/curriculum';
@@ -28,6 +29,8 @@ const COL_REMEDIATION_ANALYTICS = 'kumon_remediation_analytics';
 const COL_APP_FEEDBACK = 'kumon_app_feedback';
 const COL_LEADERBOARD = 'kumon_leaderboard_entries';
 const COL_FRIEND_NICES = 'kumon_friend_nices';
+const COL_TEACHER_GROUPS = 'kumon_teacher_groups';
+const LOCAL_TEACHER_GROUPS_KEY = 'mathstep_teacher_groups_v1';
 
 export type UserProfileFetchResult =
   | { status: 'found'; user: UserAccount }
@@ -820,4 +823,61 @@ export async function fetchFriendNicesOnce(): Promise<FriendNiceReaction[]> {
   );
   const snap = await getDocs(recentNicesQuery);
   return snap.docs.map((d) => d.data() as FriendNiceReaction);
+}
+
+function loadLocalTeacherGroups(): TeacherGroup[] {
+  try {
+    const raw = localStorage.getItem(LOCAL_TEACHER_GROUPS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as TeacherGroup[];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveLocalTeacherGroups(groups: TeacherGroup[]): void {
+  try {
+    localStorage.setItem(LOCAL_TEACHER_GROUPS_KEY, JSON.stringify(groups));
+  } catch {
+    // ignore
+  }
+}
+
+/**
+ * 教員が作成した生徒グループ（複数所属・グループ別課題対応）を1回取得
+ */
+export async function fetchTeacherGroupsOnce(): Promise<TeacherGroup[]> {
+  if (!isFirebaseConfigured || !db) {
+    return loadLocalTeacherGroups();
+  }
+  try {
+    const snap = await getDocs(collection(db, COL_TEACHER_GROUPS));
+    const list = snap.docs
+      .map((d) => d.data() as TeacherGroup)
+      .sort((a, b) => (a.createdAt || '').localeCompare(b.createdAt || ''));
+    saveLocalTeacherGroups(list);
+    return list;
+  } catch (err) {
+    console.warn('[Firestore] グループ一覧の取得に失敗しました（ローカルキャッシュを利用）:', err);
+    return loadLocalTeacherGroups();
+  }
+}
+
+export async function saveTeacherGroupToFirestore(group: TeacherGroup): Promise<void> {
+  const cleaned = stripUndefined(group);
+  const currentLocal = loadLocalTeacherGroups();
+  saveLocalTeacherGroups([
+    ...currentLocal.filter((g) => g.id !== cleaned.id),
+    cleaned,
+  ]);
+  if (!isFirebaseConfigured || !db) return;
+  await setDoc(doc(db, COL_TEACHER_GROUPS, cleaned.id), cleaned);
+}
+
+export async function deleteTeacherGroupFromFirestore(groupId: string): Promise<void> {
+  const currentLocal = loadLocalTeacherGroups();
+  saveLocalTeacherGroups(currentLocal.filter((g) => g.id !== groupId));
+  if (!isFirebaseConfigured || !db) return;
+  await deleteDoc(doc(db, COL_TEACHER_GROUPS, groupId));
 }

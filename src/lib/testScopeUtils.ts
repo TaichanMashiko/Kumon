@@ -1,5 +1,11 @@
 import { ALL_MICRO_STEPS, getStepSummary, resolveStepId } from './contentLoader';
-import type { StepRange, StudentProgress, TestScope } from '../types/curriculum';
+import type {
+  GroupColorKey,
+  StepRange,
+  StudentProgress,
+  TeacherGroup,
+  TestScope,
+} from '../types/curriculum';
 
 export interface StepRangeSummary {
   range: StepRange;
@@ -130,4 +136,158 @@ export function getTestScopeProgress(
     stepIds,
     nextUncompletedStepId,
   };
+}
+
+export interface StudentAssignmentItem {
+  id: string;
+  kind: 'group' | 'test';
+  groupId?: string;
+  groupName: string;
+  teacherName: string;
+  subjectLabel?: string;
+  title: string;
+  dueDate?: string;
+  color: GroupColorKey;
+  ranges: StepRange[];
+  stepIds: string[];
+  stepIdSet: Set<string>;
+  completedCount: number;
+  totalCount: number;
+  percent: number;
+  nextUncompletedStepId: string | null;
+}
+
+function buildAssignmentProgress(
+  ranges: StepRange[],
+  completedSet: Set<string>,
+  afterStepId?: string
+): {
+  stepIds: string[];
+  stepIdSet: Set<string>;
+  completedCount: number;
+  totalCount: number;
+  percent: number;
+  nextUncompletedStepId: string | null;
+} {
+  const stepIds = expandStepRangesToStepIds(ranges);
+  const stepIdSet = new Set(stepIds);
+  let completedCount = 0;
+  for (const sid of stepIds) {
+    if (completedSet.has(sid)) completedCount += 1;
+  }
+
+  let nextUncompletedStepId: string | null = null;
+  if (afterStepId) {
+    const resolvedAfter = resolveStepId(afterStepId);
+    const pos = stepIds.indexOf(resolvedAfter);
+    if (pos >= 0) {
+      for (let i = pos + 1; i < stepIds.length; i += 1) {
+        if (!completedSet.has(stepIds[i])) {
+          nextUncompletedStepId = stepIds[i];
+          break;
+        }
+      }
+    }
+  }
+  if (!nextUncompletedStepId) {
+    nextUncompletedStepId = stepIds.find((sid) => !completedSet.has(sid)) ?? null;
+  }
+
+  const totalCount = stepIds.length;
+  const percent = totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0;
+  return {
+    stepIds,
+    stepIdSet,
+    completedCount,
+    totalCount,
+    percent,
+    nextUncompletedStepId,
+  };
+}
+
+/**
+ * 生徒に課されている「各教員・グループの課題」と従来の「テスト範囲」を統一リストとして取得する。
+ * 生徒が複数グループに所属している場合、それぞれの教員の課題が色分けされたまますべて返る。
+ */
+export function getStudentAssignments(
+  progress: StudentProgress,
+  teacherGroups: TeacherGroup[],
+  afterStepId?: string,
+  includeAllGroupsPreview = false
+): StudentAssignmentItem[] {
+  const completedSet = new Set(
+    (progress.completedStepIds ?? []).map((id) => resolveStepId(id))
+  );
+  const items: StudentAssignmentItem[] = [];
+
+  for (const grp of teacherGroups) {
+    if (!grp.assignment || !grp.assignment.ranges?.length) continue;
+    if (!includeAllGroupsPreview && !grp.memberStudentIds.includes(progress.studentId)) {
+      continue;
+    }
+    const stat = buildAssignmentProgress(grp.assignment.ranges, completedSet, afterStepId);
+    if (stat.totalCount === 0) continue;
+    items.push({
+      id: `grp:${grp.id}`,
+      kind: 'group',
+      groupId: grp.id,
+      groupName: grp.name,
+      teacherName: grp.teacherName || grp.assignment.updatedBy || '担当教員',
+      subjectLabel: grp.subjectLabel,
+      title: grp.assignment.title || grp.name,
+      dueDate: grp.assignment.dueDate,
+      color: grp.color || 'indigo',
+      ranges: grp.assignment.ranges,
+      ...stat,
+    });
+  }
+
+  // 従来のクラス・個別テスト範囲（testScope）もそのまま統合表示
+  if (progress.testScope?.ranges?.length) {
+    const stat = buildAssignmentProgress(progress.testScope.ranges, completedSet, afterStepId);
+    if (stat.totalCount > 0) {
+      items.push({
+        id: 'test-scope',
+        kind: 'test',
+        groupName: 'テスト範囲',
+        teacherName: progress.testScope.updatedBy || '担当教員',
+        title: progress.testScope.title || 'テスト範囲',
+        dueDate: progress.testScope.examDate,
+        color: 'indigo',
+        ranges: progress.testScope.ranges,
+        ...stat,
+      });
+    }
+  }
+
+  return items;
+}
+
+export function getAssignmentsByStepId(
+  assignments: StudentAssignmentItem[]
+): Map<string, StudentAssignmentItem[]> {
+  const map = new Map<string, StudentAssignmentItem[]>();
+  for (const item of assignments) {
+    for (const sid of item.stepIds) {
+      const list = map.get(sid);
+      if (list) {
+        list.push(item);
+      } else {
+        map.set(sid, [item]);
+      }
+    }
+  }
+  return map;
+}
+
+export function getAllAssignedStepIdSet(
+  assignments: StudentAssignmentItem[]
+): Set<string> {
+  const set = new Set<string>();
+  for (const item of assignments) {
+    for (const sid of item.stepIds) {
+      set.add(sid);
+    }
+  }
+  return set;
 }

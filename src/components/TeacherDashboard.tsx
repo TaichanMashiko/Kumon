@@ -9,6 +9,7 @@ import {
   Download,
   ExternalLink,
   FlaskConical,
+  FolderKanban,
   Loader2,
   MessageSquare,
   Minus,
@@ -40,10 +41,12 @@ import { StudentAnalyticsPanel } from './StudentAnalyticsPanel';
 import { StudentProfileModal } from './StudentProfileModal';
 import { StudyGoalModal } from './StudyGoalModal';
 import { TestScopeModal } from './TestScopeModal';
+import { getGroupColorTheme } from '../lib/groupColors';
 import {
   TeacherOverviewDashboard,
   type RecentActivityItem,
 } from './TeacherOverviewDashboard';
+import { TeacherGroupManagerModal } from './TeacherGroupManagerModal';
 import { TeacherProgressMatrixModal } from './TeacherProgressMatrixModal';
 import {
   ALL_MICRO_STEPS,
@@ -74,6 +77,7 @@ import {
 } from '../lib/store';
 import type {
   StudyGoal,
+  TeacherGroup,
   TestScope,
   UserAccount,
   VariantProblemSet,
@@ -84,6 +88,9 @@ interface TeacherDashboardProps {
   students: UserAccount[];
   progressStore: ProgressMap;
   variantPool: VariantProblemSet[];
+  teacherGroups: TeacherGroup[];
+  onSaveTeacherGroup: (group: TeacherGroup) => Promise<void>;
+  onDeleteTeacherGroup: (groupId: string) => Promise<void>;
   onLoadSharedVariants?: () => Promise<void>;
   notificationsOpen?: boolean;
   onNotificationsOpenChange?: (open: boolean) => void;
@@ -150,6 +157,9 @@ export function TeacherDashboard({
   students,
   progressStore,
   variantPool,
+  teacherGroups,
+  onSaveTeacherGroup,
+  onDeleteTeacherGroup,
   onLoadSharedVariants,
   notificationsOpen,
   onNotificationsOpenChange,
@@ -180,6 +190,10 @@ export function TeacherDashboard({
   const [editingProfile, setEditingProfile] = useState(false);
   const [editingGoal, setEditingGoal] = useState(false);
   const [testScopeTargetIds, setTestScopeTargetIds] = useState<string[] | null>(null);
+  const [groupManagerState, setGroupManagerState] = useState<{
+    open: boolean;
+    preselectedIds?: string[];
+  }>({ open: false });
   const [progressMatrixOpen, setProgressMatrixOpen] = useState<boolean>(false);
   const [implementPanelId, setImplementPanelId] = useState<string | null>(null);
   const [implementComments, setImplementComments] = useState<Record<string, string>>({});
@@ -301,10 +315,32 @@ export function TeacherDashboard({
     );
   }, [students]);
 
+  const selectedCustomGroup = useMemo(() => {
+    if (!selectedClassKey.startsWith('GROUP:')) return null;
+    const gid = selectedClassKey.slice('GROUP:'.length);
+    return teacherGroups.find((g) => g.id === gid) ?? null;
+  }, [selectedClassKey, teacherGroups]);
+
+  const studentGroupsById = useMemo(() => {
+    const map = new Map<string, TeacherGroup[]>();
+    for (const grp of teacherGroups) {
+      for (const sid of grp.memberStudentIds ?? []) {
+        const list = map.get(sid);
+        if (list) list.push(grp);
+        else map.set(sid, [grp]);
+      }
+    }
+    return map;
+  }, [teacherGroups]);
+
   const classScopedStudents = useMemo(() => {
     if (selectedClassKey === 'ALL') return students;
+    if (selectedCustomGroup) {
+      const idSet = new Set(selectedCustomGroup.memberStudentIds ?? []);
+      return students.filter((s) => idSet.has(s.id));
+    }
     return students.filter((s) => getClassGroupLabel(s) === selectedClassKey);
-  }, [students, selectedClassKey]);
+  }, [students, selectedClassKey, selectedCustomGroup]);
 
   // 左サイドバーの名簿はメイン画面のクラス絞り込みに影響されず、常に全クラスを表示・選択可能にする
   const filteredRosterStudents = useMemo(() => {
@@ -858,14 +894,29 @@ export function TeacherDashboard({
                   </div>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => setTestScopeTargetIds(validSelectedIds)}
-                className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-[11px] font-black text-white shadow-2xs transition hover:bg-indigo-700"
-              >
-                <FlaskConical className="h-3.5 w-3.5" />
-                <span>選択中 {validSelectedIds.length}名のテスト範囲を設定・解除</span>
-              </button>
+              <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setGroupManagerState({
+                      open: true,
+                      preselectedIds: validSelectedIds,
+                    })
+                  }
+                  className="flex w-full items-center justify-center gap-1 rounded-lg bg-slate-900 px-2.5 py-1.5 text-[11px] font-black text-white shadow-2xs transition hover:bg-slate-800"
+                >
+                  <FolderKanban className="h-3.5 w-3.5" />
+                  <span>グループへ振り分け</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTestScopeTargetIds(validSelectedIds)}
+                  className="flex w-full items-center justify-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1.5 text-[11px] font-black text-white shadow-2xs transition hover:bg-indigo-700"
+                >
+                  <FlaskConical className="h-3.5 w-3.5" />
+                  <span>テスト範囲を設定</span>
+                </button>
+              </div>
             </div>
           )}
         </div>
@@ -1013,6 +1064,25 @@ export function TeacherDashboard({
                                     </span>
                                   </div>
                                   <div className="flex shrink-0 items-center gap-1">
+                                    {(studentGroupsById.get(stu.id) ?? []).length > 0 && (
+                                      <span
+                                        className="inline-flex items-center gap-0.5"
+                                        title={`所属グループ：${(studentGroupsById.get(stu.id) ?? [])
+                                          .map((g) => `${g.name}(${g.teacherName})`)
+                                          .join('、')}`}
+                                      >
+                                        {(studentGroupsById.get(stu.id) ?? [])
+                                          .slice(0, 4)
+                                          .map((g) => (
+                                            <span
+                                              key={g.id}
+                                              className={`h-2 w-2 rounded-full ${
+                                                getGroupColorTheme(g.color).dot
+                                              }`}
+                                            />
+                                          ))}
+                                      </span>
+                                    )}
                                     {Boolean(prog?.testScope?.ranges?.length) && (
                                       <span
                                         className="rounded bg-indigo-600 px-1 py-0.5 text-[9px] font-black text-white"
@@ -1780,6 +1850,38 @@ export function TeacherDashboard({
                 {ct.label}（{ct.count}）
               </button>
             ))}
+            {teacherGroups.length > 0 && (
+              <span className="mx-0.5 h-4 w-px shrink-0 bg-neutral-200" aria-hidden="true" />
+            )}
+            {teacherGroups.map((grp) => {
+              const gKey = `GROUP:${grp.id}`;
+              const active = selectedClassKey === gKey;
+              const theme = getGroupColorTheme(grp.color);
+              const memberCnt = (grp.memberStudentIds ?? []).filter((id) =>
+                students.some((s) => s.id === id)
+              ).length;
+              return (
+                <button
+                  key={grp.id}
+                  type="button"
+                  onClick={() => setSelectedClassKey(gKey)}
+                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold transition ${
+                    active
+                      ? theme.tabActive
+                      : 'border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-50'
+                  }`}
+                  title={`担当：${grp.teacherName}${grp.subjectLabel ? `・${grp.subjectLabel}` : ''}`}
+                >
+                  <span
+                    className={`h-2 w-2 shrink-0 rounded-full ${
+                      active ? 'bg-white' : theme.dot
+                    }`}
+                  />
+                  <span>{grp.name}</span>
+                  <span className="font-mono text-[10px] opacity-80">({memberCnt})</span>
+                </button>
+              );
+            })}
           </div>
         ) : (
           <div className="flex items-center gap-2">
@@ -1818,6 +1920,20 @@ export function TeacherDashboard({
               <span>初回確認 ({pendingFirstLoginStudents.length})</span>
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => setGroupManagerState({ open: true })}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-800 transition hover:bg-slate-900 hover:text-white"
+            title="新しいグループを作成・振り分け・色分け課題を設定する（生徒は複数グループ所属OK）"
+          >
+            <FolderKanban className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">グループ</span>
+            {teacherGroups.length > 0 && (
+              <span className="rounded-full bg-slate-100 px-1.5 py-0.2 font-mono text-[10px] font-black text-slate-700">
+                {teacherGroups.length}
+              </span>
+            )}
+          </button>
           <button
             type="button"
             onClick={() =>
@@ -1904,7 +2020,9 @@ export function TeacherDashboard({
             <TeacherOverviewDashboard
               students={classScopedStudents}
               progressStore={progressStore}
-              selectedClassKey={selectedClassKey}
+              selectedClassKey={
+                selectedCustomGroup ? selectedCustomGroup.name : selectedClassKey
+              }
               recentActivities={scopedRecentActivities}
               onSelectStudent={handleSelectStudent}
               onOpenRoster={() => setIsRosterOpen(true)}
@@ -2706,11 +2824,34 @@ export function TeacherDashboard({
         </div>
       )}
 
+      {groupManagerState.open && (
+        <TeacherGroupManagerModal
+          teacher={teacher}
+          students={students}
+          classGroups={allClassGroups}
+          groups={teacherGroups}
+          preselectedStudentIds={groupManagerState.preselectedIds}
+          onSaveGroup={async (grp) => {
+            await onSaveTeacherGroup(grp);
+            showToast(`グループ「${grp.name}」を保存しました`);
+          }}
+          onDeleteGroup={async (groupId) => {
+            const target = teacherGroups.find((g) => g.id === groupId);
+            await onDeleteTeacherGroup(groupId);
+            if (selectedClassKey === `GROUP:${groupId}`) {
+              setSelectedClassKey('ALL');
+            }
+            showToast(`グループ「${target?.name || ''}」を削除しました`);
+          }}
+          onClose={() => setGroupManagerState({ open: false })}
+        />
+      )}
+
       {progressMatrixOpen && (
         <TeacherProgressMatrixModal
           students={students}
           progressStore={progressStore}
-          initialClassKey={selectedClassKey}
+          initialClassKey={selectedCustomGroup ? 'ALL' : selectedClassKey}
           onSelectStudent={handleSelectStudent}
           onClose={() => setProgressMatrixOpen(false)}
         />

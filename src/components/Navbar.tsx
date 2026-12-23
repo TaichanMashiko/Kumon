@@ -1,12 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   Bell,
+  BookMarked,
   BookOpen,
   CheckCircle2,
-  ChevronDown,
   Compass,
-  FlaskConical,
   GraduationCap,
   LogOut,
   MessageSquarePlus,
@@ -15,20 +13,10 @@ import {
   Target,
   Trophy,
 } from 'lucide-react';
-import {
-  ALL_MICRO_STEPS,
-  getStepSummary,
-  MICRO_STEPS_BY_STAGE,
-  resolveStepId,
-  STAGE_GROUPS,
-  type StageGroup,
-} from '../lib/contentLoader';
+import { resolveStepId } from '../lib/contentLoader';
 import { computeGoalPace, formatGoalDateJa } from '../lib/goalCalculator';
-import {
-  getTestScopeProgress,
-  getTestScopeStepIdSet,
-  summarizeStepRange,
-} from '../lib/testScopeUtils';
+import { getGroupColorTheme } from '../lib/groupColors';
+import type { StudentAssignmentItem } from '../lib/testScopeUtils';
 import type { StudentProgress, UserAccount } from '../types/curriculum';
 
 interface NavbarProps {
@@ -37,10 +25,11 @@ interface NavbarProps {
   onOpenFeedback?: () => void;
   onOpenProfileEdit?: () => void;
   onOpenPrimeSearch?: () => void;
-  /** 生徒用：一番上のバナーに配置する「目標設定＆今日のゴール」と「ステップ選択（自由選択＆テスト範囲）」 */
+  /** 生徒用：一番上のバナーに配置する「目標設定＆今日のゴール」と「ステップ・宿題選択」 */
   studentProgress?: StudentProgress | null;
+  studentAssignments?: StudentAssignmentItem[];
   studentSelectedViewStepId?: string | null;
-  onStudentSelectViewStepId?: (stepId: string | null) => void;
+  onOpenStepPicker?: () => void;
   onOpenStudentGoalModal?: () => void;
   /** 教員用：一番上のバーに配置するベル通知（要望・自動修正一覧） */
   teacherNotificationCount?: number;
@@ -59,8 +48,9 @@ export function Navbar({
   onOpenProfileEdit,
   onOpenPrimeSearch,
   studentProgress,
+  studentAssignments = [],
   studentSelectedViewStepId,
-  onStudentSelectViewStepId,
+  onOpenStepPicker,
   onOpenStudentGoalModal,
   teacherNotificationCount = 0,
   teacherNotificationActive = false,
@@ -74,105 +64,19 @@ export function Navbar({
   const isTeacher = viewRole === 'teacher';
   const isStudent = viewRole === 'student';
 
-  const [stepPickerOpen, setStepPickerOpen] = useState(false);
-  const [pickerTab, setPickerTab] = useState<'all' | 'test'>('all');
-  const [onlyUncompleted, setOnlyUncompleted] = useState(false);
-  const pickerRef = useRef<HTMLDivElement | null>(null);
-
   const assignedStepId = studentProgress ? resolveStepId(studentProgress.currentStepId) : null;
-  const activeStepId = studentSelectedViewStepId ?? assignedStepId;
-  const activeSummary = activeStepId ? getStepSummary(activeStepId) : null;
-  const assignedSummary = assignedStepId ? getStepSummary(assignedStepId) : null;
   const isFreeSelectEnabled = Boolean(studentProgress?.freeSelectEnabled);
   const isViewingOtherStep =
     Boolean(studentSelectedViewStepId) && studentSelectedViewStepId !== assignedStepId;
+  const hasAssignments = studentAssignments.length > 0;
+  const canOpenStepPicker = isFreeSelectEnabled || hasAssignments;
 
-  const completedSet = useMemo(
-    () =>
-      new Set(
-        (studentProgress?.completedStepIds ?? []).map((id) => resolveStepId(id))
-      ),
-    [studentProgress?.completedStepIds]
+  const totalRemainingAssignmentSteps = studentAssignments.reduce(
+    (sum, item) => sum + Math.max(0, item.totalCount - item.completedCount),
+    0
   );
-
-  const testScope = studentProgress?.testScope;
-  const testScopeIdSet = useMemo(() => getTestScopeStepIdSet(testScope), [testScope]);
-  const testScopeProgress = useMemo(
-    () => (studentProgress ? getTestScopeProgress(studentProgress) : null),
-    [studentProgress]
-  );
-  const hasTestScope = Boolean(testScopeProgress && testScopeProgress.total > 0);
-  const canOpenStepPicker = isFreeSelectEnabled || hasTestScope;
-
-  const [pickerStage, setPickerStage] = useState<StageGroup>(
-    (activeSummary?.stage as StageGroup) || STAGE_GROUPS[0]
-  );
-
-  useEffect(() => {
-    if (activeSummary?.stage) {
-      setPickerStage(activeSummary.stage as StageGroup);
-    }
-  }, [activeSummary?.stage]);
-
-  useEffect(() => {
-    if (!isFreeSelectEnabled && hasTestScope) {
-      setPickerTab('test');
-    } else if (!hasTestScope && pickerTab === 'test') {
-      setPickerTab('all');
-    }
-  }, [isFreeSelectEnabled, hasTestScope, pickerTab]);
-
-  useEffect(() => {
-    if (!stepPickerOpen) return;
-    const onOutside = (e: MouseEvent) => {
-      if (pickerRef.current && !pickerRef.current.contains(e.target as Node)) {
-        setStepPickerOpen(false);
-      }
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setStepPickerOpen(false);
-    };
-    window.addEventListener('mousedown', onOutside);
-    window.addEventListener('keydown', onKey);
-    return () => {
-      window.removeEventListener('mousedown', onOutside);
-      window.removeEventListener('keydown', onKey);
-    };
-  }, [stepPickerOpen]);
 
   const goalPace = isStudent && studentProgress ? computeGoalPace(studentProgress) : null;
-
-  const testScopeSteps = useMemo(() => {
-    if (!testScopeProgress) return [];
-    return testScopeProgress.stepIds
-      .map((sid) => {
-        const idx = ALL_MICRO_STEPS.findIndex((s) => s.id === sid);
-        return idx >= 0 ? { step: ALL_MICRO_STEPS[idx], globalIdx: idx } : null;
-      })
-      .filter((x): x is { step: (typeof ALL_MICRO_STEPS)[number]; globalIdx: number } =>
-        Boolean(x)
-      );
-  }, [testScopeProgress]);
-
-  const displayedPickerSteps = useMemo(() => {
-    const raw =
-      pickerTab === 'test' || !isFreeSelectEnabled
-        ? testScopeSteps
-        : (MICRO_STEPS_BY_STAGE[pickerStage] ?? []).map((step) => ({
-            step,
-            globalIdx: ALL_MICRO_STEPS.findIndex((item) => item.id === step.id),
-          }));
-    return onlyUncompleted
-      ? raw.filter(({ step }) => !completedSet.has(step.id))
-      : raw;
-  }, [
-    pickerTab,
-    isFreeSelectEnabled,
-    testScopeSteps,
-    pickerStage,
-    onlyUncompleted,
-    completedSet,
-  ]);
 
   return (
     <header className="sticky top-0 z-30 border-b border-teal-900/10 bg-white/95 backdrop-blur-md">
@@ -239,7 +143,7 @@ export function Navbar({
 
         {/* Right: Context Controls */}
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-          {/* 生徒用：目標設定＆「今日は残り〇STEP」横長見やすいゴールピル（上のバナーに常駐） */}
+          {/* 生徒用：目標設定＆「今日は残り〇STEP」横長見やすいゴールピル */}
           {isStudent && onOpenStudentGoalModal && (
             <button
               type="button"
@@ -332,255 +236,48 @@ export function Navbar({
             </button>
           )}
 
-          {/* 生徒用：ステップ選択ドロップダウン（自由選択ON、またはテスト範囲が設定されている場合に表示） */}
-          {isStudent && canOpenStepPicker && onStudentSelectViewStepId && (
-            <div className="relative" ref={pickerRef}>
-              <button
-                type="button"
-                onClick={() => setStepPickerOpen((prev) => !prev)}
-                className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-bold transition ${
-                  !isFreeSelectEnabled && hasTestScope
-                    ? stepPickerOpen || isViewingOtherStep
-                      ? 'border-indigo-700 bg-indigo-600 text-white shadow-2xs'
-                      : 'border-indigo-300 bg-indigo-50 text-indigo-900 hover:bg-indigo-100'
-                    : stepPickerOpen || isViewingOtherStep
+          {/* 生徒用：見やすい専用モーダルを開く「ステップ・宿題」ボタン */}
+          {isStudent && canOpenStepPicker && onOpenStepPicker && (
+            <button
+              type="button"
+              onClick={onOpenStepPicker}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition ${
+                hasAssignments && totalRemainingAssignmentSteps > 0
+                  ? isViewingOtherStep
+                    ? 'border-indigo-700 bg-indigo-600 text-white shadow-2xs'
+                    : 'border-indigo-300 bg-indigo-50 text-indigo-950 hover:bg-indigo-100'
+                  : isViewingOtherStep
                     ? 'border-teal-700 bg-teal-50 text-teal-900'
                     : 'border-slate-200 bg-white text-slate-700 hover:border-teal-400 hover:text-teal-800'
-                }`}
-                title={
-                  isFreeSelectEnabled
-                    ? 'ステップ選択（TEST範囲・クリア済み表示あり）'
-                    : `テスト範囲（${testScope?.title}）からステップを選ぶ`
-                }
-              >
-                {!isFreeSelectEnabled && hasTestScope ? (
-                  <FlaskConical className="h-3.5 w-3.5 shrink-0" />
-                ) : (
-                  <Compass className="h-3.5 w-3.5 shrink-0 text-teal-700" />
-                )}
-                <span className="hidden sm:inline">
-                  {!isFreeSelectEnabled && hasTestScope ? 'テスト範囲' : 'ステップ選択'}
-                </span>
-                {hasTestScope && testScopeProgress && (
-                  <span
-                    className={`rounded-md px-1.5 py-0.5 font-mono text-[10px] font-black ${
-                      !isFreeSelectEnabled
-                        ? stepPickerOpen || isViewingOtherStep
-                          ? 'bg-white/20 text-white'
-                          : 'bg-indigo-600 text-white'
-                        : 'bg-indigo-600 text-white'
-                    }`}
-                  >
-                    TEST {testScopeProgress.completed}/{testScopeProgress.total}
-                  </span>
-                )}
-                <ChevronDown
-                  className={`h-3.5 w-3.5 transition ${stepPickerOpen ? 'rotate-180' : ''}`}
-                />
-              </button>
-
-              {stepPickerOpen && (
-                <div className="absolute right-0 z-40 mt-2 w-[335px] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl sm:w-[440px]">
-                  {/* Picker Header */}
-                  <div className="border-b border-slate-100 bg-slate-50/90 px-3.5 py-2.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-black text-slate-900">
-                        {isFreeSelectEnabled
-                          ? `ステップ選択（全 ${ALL_MICRO_STEPS.length}）`
-                          : `テスト範囲：${testScope?.title || 'テスト対策'}`}
-                      </span>
-                      {isViewingOtherStep && assignedSummary && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onStudentSelectViewStepId(null);
-                            setStepPickerOpen(false);
-                          }}
-                          className="rounded-md bg-teal-700 px-2 py-0.5 text-[11px] font-bold text-white hover:bg-teal-800"
-                        >
-                          通常進度 S{assignedSummary.index + 1} へ戻る
-                        </button>
-                      )}
-                    </div>
-
-                    {/* Mode Tabs & Uncompleted Filter */}
-                    <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-                      {isFreeSelectEnabled && hasTestScope ? (
-                        <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-[11px] font-bold">
-                          <button
-                            type="button"
-                            onClick={() => setPickerTab('all')}
-                            className={`rounded-md px-2.5 py-1 transition ${
-                              pickerTab === 'all'
-                                ? 'bg-teal-700 text-white'
-                                : 'text-slate-600 hover:bg-slate-100'
-                            }`}
-                          >
-                            全ステップ
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setPickerTab('test')}
-                            className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 transition ${
-                              pickerTab === 'test'
-                                ? 'bg-indigo-600 text-white'
-                                : 'text-indigo-700 hover:bg-indigo-50'
-                            }`}
-                          >
-                            <FlaskConical className="h-3 w-3" />
-                            <span>TEST範囲 ({testScopeProgress?.total})</span>
-                          </button>
-                        </div>
-                      ) : (
-                        <span className="text-[10px] font-semibold text-slate-500">
-                          {hasTestScope && testScope
-                            ? testScope.ranges
-                                .map((r) => {
-                                  const s = summarizeStepRange(r);
-                                  return `${s.label}(S${s.startStepNumber}〜${s.endStepNumber})`;
-                                })
-                                .join(' ＋ ')
-                            : '緑色＝クリア済みステップ'}
-                        </span>
-                      )}
-
-                      <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-bold text-slate-600">
-                        <input
-                          type="checkbox"
-                          checked={onlyUncompleted}
-                          onChange={(e) => setOnlyUncompleted(e.target.checked)}
-                          className="h-3.5 w-3.5 accent-teal-700"
-                        />
-                        <span>未クリアのみ</span>
-                      </label>
-                    </div>
-
-                    {/* Stage Selector (when viewing all steps) */}
-                    {isFreeSelectEnabled && pickerTab === 'all' && (
-                      <div className="mt-2">
-                        <select
-                          value={pickerStage}
-                          onChange={(e) => setPickerStage(e.target.value as StageGroup)}
-                          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-900 focus:border-teal-700 focus:outline-none"
-                        >
-                          {STAGE_GROUPS.map((st) => {
-                            const list = MICRO_STEPS_BY_STAGE[st] ?? [];
-                            const testCnt = list.filter((x) => testScopeIdSet.has(x.id)).length;
-                            const doneCnt = list.filter((x) => completedSet.has(x.id)).length;
-                            return (
-                              <option key={st} value={st}>
-                                {testCnt > 0 ? '[TEST含] ' : ''}
-                                {st}（クリア {doneCnt}/{list.length}）
-                              </option>
-                            );
-                          })}
-                        </select>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Color-Coded Scrollable Step List */}
-                  <div className="max-h-72 space-y-1 overflow-y-auto p-2.5">
-                    {displayedPickerSteps.length === 0 ? (
-                      <p className="py-8 text-center text-xs font-semibold text-emerald-700">
-                        {onlyUncompleted
-                          ? 'この表示範囲のステップはすべてクリア済みです！'
-                          : '表示できるステップがありません'}
-                      </p>
-                    ) : (
-                      displayedPickerSteps.map(({ step, globalIdx }) => {
-                        const isCleared = completedSet.has(step.id);
-                        const isTest = testScopeIdSet.has(step.id);
-                        const isActive = step.id === activeStepId;
-                        const isAssigned = step.id === assignedStepId;
-
-                        return (
-                          <button
-                            key={step.id}
-                            type="button"
-                            onClick={() => {
-                              onStudentSelectViewStepId(step.id);
-                              setStepPickerOpen(false);
-                            }}
-                            className={`flex w-full items-start gap-2 rounded-xl border px-2.5 py-2 text-left transition ${
-                              isActive
-                                ? 'border-teal-700 bg-teal-50 ring-1 ring-teal-600/40'
-                                : isCleared
-                                ? 'border-emerald-200/90 bg-emerald-50/75 hover:border-emerald-400 hover:bg-emerald-50'
-                                : isTest
-                                ? 'border-indigo-200/90 bg-indigo-50/40 hover:border-indigo-400 hover:bg-indigo-50/80'
-                                : 'border-slate-200/80 bg-white hover:border-teal-300 hover:bg-slate-50'
-                            }`}
-                          >
-                            <span
-                              className={`mt-0.5 shrink-0 rounded-md px-1.5 py-0.5 font-mono text-[10px] font-black ${
-                                isActive
-                                  ? 'bg-teal-700 text-white'
-                                  : isCleared
-                                  ? 'bg-emerald-600 text-white'
-                                  : isTest
-                                  ? 'bg-indigo-600 text-white'
-                                  : 'bg-slate-100 text-slate-700'
-                              }`}
-                            >
-                              S{globalIdx + 1}
-                            </span>
-
-                            <div className="min-w-0 flex-1">
-                              <div className="flex flex-wrap items-center gap-1">
-                                {isTest && (
-                                  <span className="rounded bg-indigo-600 px-1.5 py-0.2 text-[9px] font-black tracking-wide text-white">
-                                    TEST
-                                  </span>
-                                )}
-                                {isCleared && (
-                                  <span className="inline-flex items-center gap-0.5 rounded bg-emerald-600 px-1.5 py-0.2 text-[9px] font-black text-white">
-                                    <CheckCircle2 className="h-2.5 w-2.5" />
-                                    クリア済
-                                  </span>
-                                )}
-                                {isAssigned && (
-                                  <span className="rounded bg-amber-100 px-1.5 py-0.2 text-[9px] font-black text-amber-900">
-                                    通常進度
-                                  </span>
-                                )}
-                                <span className="text-[10px] font-semibold text-slate-500">
-                                  [{step.category}]
-                                </span>
-                              </div>
-                              <div
-                                className={`mt-0.5 text-xs font-bold leading-snug ${
-                                  isCleared ? 'text-emerald-950' : 'text-slate-900'
-                                }`}
-                              >
-                                {step.title}
-                              </div>
-                            </div>
-                          </button>
-                        );
-                      })
-                    )}
-                  </div>
-
-                  {/* Legend Footer */}
-                  <div className="flex items-center justify-between border-t border-slate-100 bg-slate-50 px-3.5 py-2 text-[10px] font-semibold text-slate-500">
-                    <div className="flex items-center gap-2">
-                      <span className="inline-flex items-center gap-1">
-                        <span className="h-2.5 w-2.5 rounded-sm bg-emerald-500" />
-                        クリア済
-                      </span>
-                      <span className="inline-flex items-center gap-1">
-                        <span className="h-2.5 w-2.5 rounded-sm bg-indigo-600" />
-                        TEST範囲
-                      </span>
-                    </div>
-                    {!isFreeSelectEnabled && (
-                      <span>通常進度は保持されます</span>
-                    )}
-                  </div>
-                </div>
+              }`}
+              title="担当の先生ごとの宿題（色分け）やステップ一覧を見やすく開く"
+            >
+              {hasAssignments ? (
+                <BookMarked className="h-3.5 w-3.5 shrink-0" />
+              ) : (
+                <Compass className="h-3.5 w-3.5 shrink-0 text-teal-700" />
               )}
-            </div>
+              <span>{hasAssignments ? '宿題・ステップ' : 'ステップ選択'}</span>
+              {hasAssignments && (
+                <span className="inline-flex items-center gap-1">
+                  <span className="flex items-center gap-0.5">
+                    {studentAssignments.slice(0, 4).map((a) => (
+                      <span
+                        key={a.id}
+                        className={`h-2 w-2 rounded-full ring-1 ring-white ${
+                          getGroupColorTheme(a.color).dot
+                        }`}
+                      />
+                    ))}
+                  </span>
+                  {totalRemainingAssignmentSteps > 0 && (
+                    <span className="rounded-md bg-indigo-600 px-1.5 py-0.5 font-mono text-[10px] font-black text-white">
+                      残{totalRemainingAssignmentSteps}
+                    </span>
+                  )}
+                </span>
+              )}
+            </button>
           )}
 
           {/* 共通（生徒＆教員）：PRIME問題番号からステップ検索 */}

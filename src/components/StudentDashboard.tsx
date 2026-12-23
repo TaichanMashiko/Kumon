@@ -36,10 +36,14 @@ import {
   type VariantLoadPhase,
 } from '../lib/variantStore';
 import {
+  getAllAssignedStepIdSet,
+  getAssignmentsByStepId,
   getTestScopeProgress,
   getTestScopeStepIdSet,
   isStepInTestScope,
+  type StudentAssignmentItem,
 } from '../lib/testScopeUtils';
+import { getGroupColorTheme } from '../lib/groupColors';
 import { getFirstMoveHint } from '../lib/firstMoveHint';
 import {
   getClassGroupForStanding,
@@ -73,6 +77,8 @@ import { computeStudentRank, StudentAvatarCard } from './StudentAvatarCard';
 interface StudentDashboardProps {
   user: UserAccount;
   progress: StudentProgress;
+  studentAssignments?: StudentAssignmentItem[];
+  onOpenStepPicker?: () => void;
   standings?: StudentStandingsSummary | null;
   friendEntries?: AnonymousStandingEntry[];
   friendNices?: FriendNiceReaction[];
@@ -123,6 +129,8 @@ function splitProblemTag(prompt: string): {
 export function StudentDashboard({
   user,
   progress,
+  studentAssignments = [],
+  onOpenStepPicker,
   standings,
   friendEntries = [],
   friendNices = [],
@@ -174,26 +182,49 @@ export function StudentDashboard({
     () => getTestScopeStepIdSet(progress.testScope),
     [progress.testScope]
   );
+  const allAssignedStepIdSet = useMemo(
+    () => getAllAssignedStepIdSet(studentAssignments),
+    [studentAssignments]
+  );
+  const assignmentsByStep = useMemo(
+    () => getAssignmentsByStepId(studentAssignments),
+    [studentAssignments]
+  );
   const testScopeProgress = useMemo(
     () => getTestScopeProgress(progress, selectedViewStepId ?? assignedStepId),
     [progress, selectedViewStepId, assignedStepId]
   );
 
-  // 自由選択がOFFになったとき、未到達かつテスト範囲外のレベルを見ていたら割り当てレベルへ戻す
+  // 自由選択がOFFになったとき、未到達かつ課題・テスト範囲外のレベルを見ていたら割り当てレベルへ戻す
   useEffect(() => {
     if (!selectedViewStepId) return;
     if (isFreeSelectMode) return;
-    if (isStepInTestScope(selectedViewStepId, progress.testScope)) return;
+    const resolved = resolveStepId(selectedViewStepId);
+    if (
+      isStepInTestScope(resolved, progress.testScope) ||
+      allAssignedStepIdSet.has(resolved)
+    ) {
+      return;
+    }
     const viewIdx = ALL_MICRO_STEPS.findIndex((s) => s.id === selectedViewStepId);
     if (viewIdx < 0 || viewIdx > highestReachedIndex) {
       setSelectedViewStepId(null);
     }
-  }, [isFreeSelectMode, selectedViewStepId, highestReachedIndex, progress.testScope]);
+  }, [
+    isFreeSelectMode,
+    selectedViewStepId,
+    highestReachedIndex,
+    progress.testScope,
+    allAssignedStepIdSet,
+  ]);
 
   const resolvedStepId = selectedViewStepId ?? assignedStepId;
   const isReviewingOtherStep =
     selectedViewStepId !== null && selectedViewStepId !== assignedStepId;
+  const activeStepAssignments = assignmentsByStep.get(resolveStepId(resolvedStepId)) ?? [];
   const isActiveInTestScope = testScopeIdSet.has(resolveStepId(resolvedStepId));
+  const isActiveInAnyAssignment =
+    isActiveInTestScope || activeStepAssignments.length > 0;
 
   const activeStep = useMemo(() => getStepDocument(resolvedStepId, 0), [resolvedStepId]);
   const activeStepId = activeStep.frontmatter.id;
@@ -658,29 +689,53 @@ export function StudentDashboard({
         hasEvolution ? 4600 : 2600
       );
 
-      if (!isFreeSelectMode && isReviewingOtherStep && isActiveInTestScope) {
+      if (!isFreeSelectMode && isReviewingOtherStep && isActiveInAnyAssignment) {
         const updatedCompleted = alreadyCleared
           ? progress.completedStepIds
           : [...progress.completedStepIds, activeStepId];
-        const nextTestProgress = getTestScopeProgress(
-          { ...progress, completedStepIds: updatedCompleted },
-          activeStepId
-        );
-        if (nextTestProgress?.nextUncompletedStepId) {
-          const nextTestIdx = ALL_MICRO_STEPS.findIndex(
-            (s) => s.id === nextTestProgress.nextUncompletedStepId
+        const updatedCompletedSet = new Set(updatedCompleted.map((id) => resolveStepId(id)));
+        const primaryAssignment = activeStepAssignments[0] ?? null;
+
+        let nextStepFromAssignment: string | null = null;
+        if (primaryAssignment) {
+          const pos = primaryAssignment.stepIds.indexOf(resolveStepId(activeStepId));
+          if (pos >= 0) {
+            for (let i = pos + 1; i < primaryAssignment.stepIds.length; i += 1) {
+              if (!updatedCompletedSet.has(primaryAssignment.stepIds[i])) {
+                nextStepFromAssignment = primaryAssignment.stepIds[i];
+                break;
+              }
+            }
+          }
+          if (!nextStepFromAssignment) {
+            nextStepFromAssignment =
+              primaryAssignment.stepIds.find((sid) => !updatedCompletedSet.has(sid)) ?? null;
+          }
+        } else {
+          const nextTestProgress = getTestScopeProgress(
+            { ...progress, completedStepIds: updatedCompleted },
+            activeStepId
           );
-          setSelectedViewStepId(nextTestProgress.nextUncompletedStepId);
+          nextStepFromAssignment = nextTestProgress?.nextUncompletedStepId ?? null;
+        }
+
+        const assignmentLabel = primaryAssignment
+          ? `${primaryAssignment.teacherName}・${primaryAssignment.title}`
+          : 'テスト範囲';
+
+        if (nextStepFromAssignment) {
+          const nextIdx = ALL_MICRO_STEPS.findIndex((s) => s.id === nextStepFromAssignment);
+          setSelectedViewStepId(nextStepFromAssignment);
           setTransitionBanner({
             kind: 'pass',
-            message: `テスト範囲 STEP ${prevLevel}「${prevTitle}」に合格（${accuracy}%）！次の未クリアテスト範囲（STEP ${
-              nextTestIdx + 1
+            message: `${assignmentLabel} STEP ${prevLevel}「${prevTitle}」に合格（${accuracy}%）！次の未クリア課題（STEP ${
+              nextIdx + 1
             }）へ進みました。`,
           });
         } else {
           setTransitionBanner({
             kind: 'pass',
-            message: `テスト範囲 STEP ${prevLevel}「${prevTitle}」に合格（${accuracy}%）！指定されたテスト範囲をすべてクリアしました！`,
+            message: `${assignmentLabel} STEP ${prevLevel}「${prevTitle}」に合格（${accuracy}%）！この課題範囲をすべてクリアしました！`,
           });
         }
       } else {
@@ -900,47 +955,75 @@ export function StudentDashboard({
         </div>
       )}
 
-      {/* Test-Scope or Previous-Step Review Banner */}
+      {/* Assignment / Test-Scope or Previous-Step Review Banner */}
       {!isFreeSelectMode && isReviewingOtherStep && (
-        isActiveInTestScope ? (
-          <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-xs font-semibold text-indigo-950">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1 rounded-md bg-indigo-600 px-2 py-0.5 text-[10px] font-black text-white">
-                <FlaskConical className="h-3 w-3" />
-                TEST範囲
-              </span>
-              <span>
-                {progress.testScope?.title}：STEP {stepIndex + 1}「{activeStep.frontmatter.title}」
-                {testScopeProgress && (
-                  <span className="ml-1.5 font-mono text-[11px] font-bold text-indigo-700">
-                    （テスト範囲 {testScopeProgress.completed}/{testScopeProgress.total} 完了）
+        isActiveInAnyAssignment ? (() => {
+          const primaryAsgn = activeStepAssignments[0] ?? null;
+          const theme = getGroupColorTheme(primaryAsgn?.color);
+          const nextStepId =
+            primaryAsgn?.nextUncompletedStepId ??
+            testScopeProgress?.nextUncompletedStepId ??
+            null;
+          return (
+            <div
+              className={`mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-xs font-semibold ${theme.badgeSoft}`}
+            >
+              <div className="flex flex-wrap items-center gap-2">
+                {activeStepAssignments.length > 0 ? (
+                  activeStepAssignments.map((asgn) => {
+                    const t = getGroupColorTheme(asgn.color);
+                    return (
+                      <span
+                        key={asgn.id}
+                        className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-black ${t.badgeSolid}`}
+                      >
+                        {asgn.teacherName}｜{asgn.title}
+                        <span className="font-mono opacity-90">
+                          ({asgn.completedCount}/{asgn.totalCount})
+                        </span>
+                      </span>
+                    );
+                  })
+                ) : (
+                  <span className="inline-flex items-center gap-1 rounded-md bg-indigo-600 px-2 py-0.5 text-[10px] font-black text-white">
+                    <FlaskConical className="h-3 w-3" />
+                    TEST範囲
                   </span>
                 )}
-              </span>
-            </div>
-            <div className="flex flex-wrap items-center gap-1.5">
-              {testScopeProgress?.nextUncompletedStepId &&
-                testScopeProgress.nextUncompletedStepId !== activeStepId && (
+                <span>
+                  STEP {stepIndex + 1}「{activeStep.frontmatter.title}」
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {onOpenStepPicker && (
                   <button
                     type="button"
-                    onClick={() =>
-                      setSelectedViewStepId(testScopeProgress.nextUncompletedStepId)
-                    }
-                    className="rounded-lg bg-indigo-600 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-indigo-700"
+                    onClick={onOpenStepPicker}
+                    className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-700 hover:bg-slate-50"
                   >
-                    次の未クリアTESTへ
+                    宿題一覧
                   </button>
                 )}
-              <button
-                type="button"
-                onClick={() => setSelectedViewStepId(null)}
-                className="rounded-lg border border-indigo-300 bg-white px-3 py-1.5 text-[11px] font-bold text-indigo-900 hover:bg-indigo-100"
-              >
-                通常進度（STEP {assignedStepIndex + 1}）に戻る
-              </button>
+                {nextStepId && nextStepId !== activeStepId && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedViewStepId(nextStepId)}
+                    className={`rounded-lg px-2.5 py-1.5 text-[11px] font-bold text-white transition hover:opacity-90 ${theme.badgeSolid}`}
+                  >
+                    次の未クリア課題へ
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setSelectedViewStepId(null)}
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-[11px] font-bold text-slate-800 hover:bg-slate-50"
+                >
+                  通常進度（STEP {assignedStepIndex + 1}）に戻る
+                </button>
+              </div>
             </div>
-          </div>
-        ) : (
+          );
+        })() : (
           <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-xs font-semibold text-sky-900">
             <span>
               復習モード中：STEP {stepIndex + 1}「{activeStep.frontmatter.title}」（元の進度 STEP{' '}
@@ -992,11 +1075,31 @@ export function StudentDashboard({
               <h1 className="text-base font-bold tracking-tight text-slate-900 sm:text-lg">
                 {activeStep.frontmatter.title}
               </h1>
-              {isActiveInTestScope && (
-                <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-indigo-600 px-1.5 py-0.5 text-[10px] font-black text-white">
-                  <FlaskConical className="h-2.5 w-2.5" />
-                  TEST
-                </span>
+              {activeStepAssignments.length > 0 ? (
+                activeStepAssignments.map((asgn) => {
+                  const t = getGroupColorTheme(asgn.color);
+                  return (
+                    <span
+                      key={asgn.id}
+                      className={`inline-flex shrink-0 items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-black ${t.badgeSolid}`}
+                      title={`${asgn.teacherName}（${asgn.groupName}）：${asgn.title}`}
+                    >
+                      {asgn.teacherName}
+                      {asgn.kind === 'test'
+                        ? '・TEST'
+                        : asgn.subjectLabel
+                          ? `・${asgn.subjectLabel}`
+                          : '・宿題'}
+                    </span>
+                  );
+                })
+              ) : (
+                isActiveInTestScope && (
+                  <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-indigo-600 px-1.5 py-0.5 text-[10px] font-black text-white">
+                    <FlaskConical className="h-2.5 w-2.5" />
+                    TEST
+                  </span>
+                )
               )}
               {completedSet.has(activeStepId) && (
                 <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-emerald-600 px-1.5 py-0.5 text-[10px] font-black text-white">
@@ -2006,6 +2109,7 @@ export function StudentDashboard({
           const canJump =
             isFreeSelectMode ||
             testScopeIdSet.has(resolveStepId(stepId)) ||
+            allAssignedStepIdSet.has(resolveStepId(stepId)) ||
             ALL_MICRO_STEPS.findIndex((s) => s.id === resolveStepId(stepId)) <=
               highestReachedIndex;
           if (canJump) {

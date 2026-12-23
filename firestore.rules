@@ -129,6 +129,23 @@ rules_version = '2';
 //       - stepNumber: int (required, 1..1000)
 //       - clearedAt: string (required, ISO 8601 date string, 10..64 chars)
 //       - createdAt: string (required, immutable, ISO 8601 date string, 10..64 chars)
+//
+//   Collection: /kumon_teacher_groups/{groupId}
+//     Document ID: 1..128 chars matching `^[a-zA-Z0-9_\-]+$` (e.g. `grp-${timestamp}-${rand}`, matches `id` field)
+//     Note: No PII (strictly NO email or studentNumber; memberStudentIds stores opaque student UIDs only).
+//           Readable by all signed-in users so students can view their assigned groups and homework scopes;
+//           create/update/delete restricted to verified teachers only.
+//     Fields:
+//       - id: string (required, immutable, == groupId, 1..128 chars, valid Kumon doc ID)
+//       - name: string (required, 1..80 chars)
+//       - teacherUid: string (required, 1..128 chars)
+//       - teacherName: string (required, 1..100 chars)
+//       - subjectLabel: string (optional, 0..60 chars)
+//       - color: string (required, 'indigo' | 'emerald' | 'rose' | 'amber' | 'sky' | 'violet' | 'orange' | 'teal')
+//       - memberStudentIds: list (required, <= 500 items; student Firebase Auth UIDs)
+//       - assignment: map (optional; title 1..80 chars, optional dueDate YYYY-MM-DD, ranges list of 1..30 StepRange maps [startStepId, endStepId, optional label <= 80 chars], updatedBy 1..100 chars, updatedAt ISO 8601)
+//       - createdAt: string (required, immutable, ISO 8601 date string, 10..64 chars)
+//       - updatedAt: string (required, ISO 8601 date string, 10..64 chars)
 // =============================================================================
 
 service cloud.firestore {
@@ -577,6 +594,45 @@ service cloud.firestore {
         && isValidKumonIsoDate(data.createdAt);
     }
 
+    function isValidKumonShortDate(dateStr) {
+      return dateStr is string
+        && dateStr.size() == 10
+        && dateStr.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isValidKumonGroupAssignment(a) {
+      return a is map
+        && a.keys().hasAll(['title', 'ranges', 'updatedBy', 'updatedAt'])
+        && a.keys().hasOnly(['title', 'dueDate', 'ranges', 'updatedBy', 'updatedAt'])
+        && a.title is string && a.title.size() >= 1 && a.title.size() <= 80
+        && (!('dueDate' in a) || isValidKumonShortDate(a.dueDate))
+        && isValidKumonStepRanges(a.ranges)
+        && a.updatedBy is string && a.updatedBy.size() >= 1 && a.updatedBy.size() <= 100
+        && isValidKumonIsoDate(a.updatedAt);
+    }
+
+    function isValidKumonTeacherGroup(data, groupId) {
+      return data.keys().hasAll([
+          'id', 'name', 'teacherUid', 'teacherName', 'color',
+          'memberStudentIds', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'name', 'teacherUid', 'teacherName', 'subjectLabel', 'color',
+          'memberStudentIds', 'assignment', 'createdAt', 'updatedAt'
+        ])
+        && data.id == groupId
+        && isValidKumonDocId(groupId)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.teacherUid is string && data.teacherUid.size() >= 1 && data.teacherUid.size() <= 128
+        && data.teacherName is string && data.teacherName.size() >= 1 && data.teacherName.size() <= 100
+        && (!('subjectLabel' in data) || (data.subjectLabel is string && data.subjectLabel.size() <= 60))
+        && data.color in ['indigo', 'emerald', 'rose', 'amber', 'sky', 'violet', 'orange', 'teal']
+        && data.memberStudentIds is list && data.memberStudentIds.size() <= 500
+        && (!('assignment' in data) || isValidKumonGroupAssignment(data.assignment))
+        && isValidKumonIsoDate(data.createdAt)
+        && isValidKumonIsoDate(data.updatedAt);
+    }
+
     // =========================================================================
     // Application A: ClassPulse Collection Rules (Preserved Verbatim)
     // =========================================================================
@@ -953,6 +1009,23 @@ service cloud.firestore {
 
       allow delete: if isSignedIn()
         && (existing().fromStudentId == request.auth.uid || isKumonTeacher());
+    }
+
+    // Teacher-managed student groups & group-level homework assignments
+    // (No PII such as email or studentNumber; readable by all signed-in users so students see their assigned groups/homework;
+    //  verified teachers only for create, update, and delete.)
+    match /kumon_teacher_groups/{groupId} {
+      allow read: if isSignedIn();
+
+      allow create: if isKumonTeacher()
+        && isValidKumonTeacherGroup(incoming(), groupId);
+
+      allow update: if isKumonTeacher()
+        && isValidKumonTeacherGroup(incoming(), groupId)
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt;
+
+      allow delete: if isKumonTeacher();
     }
   }
 }
