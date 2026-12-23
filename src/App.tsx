@@ -41,6 +41,10 @@ import {
   subscribeTeacherDashboardData,
   type SyncConnectionStatus,
 } from './lib/firestoreSync';
+import {
+  buildMoshi2025K1JanGroup,
+  MOSHI_2025_K1_JAN_GROUP_ID,
+} from './lib/presetGroups';
 import { getStudentAssignments } from './lib/testScopeUtils';
 import {
   buildAnonymousStandingEntry,
@@ -506,21 +510,56 @@ export default function App() {
   }, [userId, userRole, syncRetryNonce, flushPendingStudentProgress]);
 
   // 教員グループ（複数所属・色分け課題）をログイン時に1回取得（ファンアウト課金ゼロ）
+  // 教員初回表示時、模試対策プリセットグループが未作成であれば1回だけ自動登録する
   useEffect(() => {
-    if (!userId) {
+    if (!userId || !user) {
       setTeacherGroups([]);
       return;
     }
     let cancelled = false;
     void fetchTeacherGroupsOnce()
-      .then((list) => {
-        if (!cancelled) setTeacherGroups(list);
+      .then(async (list) => {
+        if (cancelled) return;
+        const seedKey = 'mathstep_seeded_grp_2025_k1_jan_moshi_v1';
+        const alreadyExists = list.some((g) => g.id === MOSHI_2025_K1_JAN_GROUP_ID);
+        let alreadySeeded = false;
+        try {
+          alreadySeeded = localStorage.getItem(seedKey) === '1';
+        } catch {
+          // ignore
+        }
+
+        if (user.role === 'teacher' && !alreadyExists && !alreadySeeded) {
+          const preset = buildMoshi2025K1JanGroup(user);
+          try {
+            await saveTeacherGroupToFirestore(preset);
+            try {
+              localStorage.setItem(seedKey, '1');
+            } catch {
+              // ignore
+            }
+            if (!cancelled) {
+              setTeacherGroups([...list, preset]);
+            }
+            return;
+          } catch (err) {
+            console.warn('[Firestore] 模試対策グループの自動登録をスキップしました:', err);
+          }
+        }
+        if (alreadyExists) {
+          try {
+            localStorage.setItem(seedKey, '1');
+          } catch {
+            // ignore
+          }
+        }
+        setTeacherGroups(list);
       })
       .catch(() => {});
     return () => {
       cancelled = true;
     };
-  }, [userId, syncRetryNonce]);
+  }, [userId, userRole, syncRetryNonce]);
 
   const handleSaveTeacherGroup = useCallback(async (group: TeacherGroup) => {
     await saveTeacherGroupToFirestore(group);
