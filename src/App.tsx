@@ -582,6 +582,44 @@ export default function App() {
     setTeacherGroups((prev) => prev.filter((g) => g.id !== groupId));
   }, []);
 
+  // ログイン生徒の「課題モード（activeAssignmentId）」と表示ステップを端末に記憶（再読込ややり直し生成を跨いでも維持）
+  const hydratedAssignmentUserRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!userId) {
+      hydratedAssignmentUserRef.current = null;
+      setStudentActiveAssignmentId(null);
+      setStudentSelectedViewStepId(null);
+      return;
+    }
+    try {
+      const savedAssign = localStorage.getItem(`mathstep_active_assignment_v1_${userId}`);
+      const savedStep = localStorage.getItem(`mathstep_active_view_step_v1_${userId}`);
+      setStudentActiveAssignmentId(savedAssign || null);
+      setStudentSelectedViewStepId(savedAssign && savedStep ? savedStep : null);
+    } catch {
+      // ignore
+    }
+    hydratedAssignmentUserRef.current = userId;
+  }, [userId]);
+
+  useEffect(() => {
+    if (!userId || hydratedAssignmentUserRef.current !== userId) return;
+    try {
+      if (studentActiveAssignmentId) {
+        localStorage.setItem(`mathstep_active_assignment_v1_${userId}`, studentActiveAssignmentId);
+      } else {
+        localStorage.removeItem(`mathstep_active_assignment_v1_${userId}`);
+      }
+      if (studentActiveAssignmentId && studentSelectedViewStepId) {
+        localStorage.setItem(`mathstep_active_view_step_v1_${userId}`, studentSelectedViewStepId);
+      } else {
+        localStorage.removeItem(`mathstep_active_view_step_v1_${userId}`);
+      }
+    } catch {
+      // ignore
+    }
+  }, [userId, studentActiveAssignmentId, studentSelectedViewStepId]);
+
   // 生徒に未送信の保護進捗がある場合、オンライン復帰やタブ再表示時に自動でクラウド再送信を試みる
   useEffect(() => {
     if (!isFirebaseConfigured || !userId || userRole !== 'student' || !pendingProgressInfo) {
@@ -947,41 +985,6 @@ export default function App() {
   const lockedStudentGoogleKana = isHalfWidthKatakanaName(normalizedGoogleKana)
     ? normalizedGoogleKana
     : undefined;
-
-  // ログイン生徒の「課題モード（activeAssignmentId）」と表示ステップを端末に記憶（再読込ややり直し生成を跨いでも維持）
-  useEffect(() => {
-    if (!userId) {
-      setStudentActiveAssignmentId(null);
-      setStudentSelectedViewStepId(null);
-      return;
-    }
-    try {
-      const savedAssign = localStorage.getItem(`mathstep_active_assignment_v1_${userId}`);
-      const savedStep = localStorage.getItem(`mathstep_active_view_step_v1_${userId}`);
-      setStudentActiveAssignmentId(savedAssign || null);
-      setStudentSelectedViewStepId(savedAssign && savedStep ? savedStep : null);
-    } catch {
-      // ignore
-    }
-  }, [userId]);
-
-  useEffect(() => {
-    if (!userId) return;
-    try {
-      if (studentActiveAssignmentId) {
-        localStorage.setItem(`mathstep_active_assignment_v1_${userId}`, studentActiveAssignmentId);
-      } else {
-        localStorage.removeItem(`mathstep_active_assignment_v1_${userId}`);
-      }
-      if (studentActiveAssignmentId && studentSelectedViewStepId) {
-        localStorage.setItem(`mathstep_active_view_step_v1_${userId}`, studentSelectedViewStepId);
-      } else {
-        localStorage.removeItem(`mathstep_active_view_step_v1_${userId}`);
-      }
-    } catch {
-      // ignore
-    }
-  }, [userId, studentActiveAssignmentId, studentSelectedViewStepId]);
 
   const handleStudentSelectStep = (
     stepId: string | null,
