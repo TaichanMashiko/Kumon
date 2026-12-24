@@ -48,6 +48,10 @@ import {
   type RecentActivityItem,
 } from './TeacherOverviewDashboard';
 import { TeacherGroupManagerModal } from './TeacherGroupManagerModal';
+import {
+  GroupGradingRosterCard,
+  type SessionGradedEntry,
+} from './GroupGradingRosterCard';
 import { TeacherNotebookGradingModal } from './TeacherNotebookGradingModal';
 import { TeacherProgressMatrixModal } from './TeacherProgressMatrixModal';
 import {
@@ -240,6 +244,10 @@ export function TeacherDashboard({
   const [openToolSection, setOpenToolSection] = useState<'student' | 'grading' | 'bulk' | 'system'>('bulk');
   const [showDateCleanup, setShowDateCleanup] = useState<boolean>(false);
   const [gradingStudentId, setGradingStudentId] = useState<string | null>(null);
+  const [groupViewMode, setGroupViewMode] = useState<'list' | 'analytics'>('list');
+  const [recentlyGradedByStudent, setRecentlyGradedByStudent] = useState<
+    Record<string, SessionGradedEntry>
+  >({});
 
   const setMainView = (next: MainView) => {
     setMainViewState(next);
@@ -1836,7 +1844,10 @@ export function TeacherDashboard({
                 <button
                   key={grp.id}
                   type="button"
-                  onClick={() => setSelectedClassKey(gKey)}
+                  onClick={() => {
+                    setSelectedClassKey(gKey);
+                    setGroupViewMode('list');
+                  }}
                   className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold transition ${
                     active
                       ? theme.tabActive
@@ -1987,28 +1998,45 @@ export function TeacherDashboard({
         )}
 
         <main className="min-w-0">
-          {/* VIEW 1: Executive Overview Dashboard (Default Landing View) */}
+          {/* VIEW 1: Executive Overview Dashboard OR Group Continuous Grading Roster */}
           {mainView === 'overview' && (
-            <TeacherOverviewDashboard
-              students={classScopedStudents}
-              progressStore={progressStore}
-              selectedClassKey={
-                selectedCustomGroup ? selectedCustomGroup.name : selectedClassKey
-              }
-              recentActivities={scopedRecentActivities}
-              onSelectStudent={handleSelectStudent}
-              onStartGrading={(studentId) => setGradingStudentId(studentId)}
-              onOpenRoster={() => setIsRosterOpen(true)}
-              onToggleFollowUpAck={(studentId, acknowledged) => {
-                onToggleFollowUpAck(studentId, acknowledged);
-                const stu = students.find((s) => s.id === studentId);
-                showToast(
-                  acknowledged
-                    ? `${stu?.name ?? '生徒'}を確認済み（現状維持OK）にしました`
-                    : `${stu?.name ?? '生徒'}の確認済みを解除しました`
-                );
-              }}
-            />
+            <div className="space-y-5">
+              {selectedCustomGroup && (
+                <GroupGradingRosterCard
+                  group={selectedCustomGroup}
+                  members={classScopedStudents}
+                  progressStore={progressStore}
+                  recentlyGradedByStudent={recentlyGradedByStudent}
+                  activeView={groupViewMode}
+                  onChangeView={setGroupViewMode}
+                  onStartGrading={(studentId) => setGradingStudentId(studentId)}
+                  onSelectStudent={handleSelectStudent}
+                  onOpenGroupManager={() => setGroupManagerState({ open: true })}
+                />
+              )}
+              {(!selectedCustomGroup || groupViewMode === 'analytics') && (
+                <TeacherOverviewDashboard
+                  students={classScopedStudents}
+                  progressStore={progressStore}
+                  selectedClassKey={
+                    selectedCustomGroup ? selectedCustomGroup.name : selectedClassKey
+                  }
+                  recentActivities={scopedRecentActivities}
+                  onSelectStudent={handleSelectStudent}
+                  onStartGrading={(studentId) => setGradingStudentId(studentId)}
+                  onOpenRoster={() => setIsRosterOpen(true)}
+                  onToggleFollowUpAck={(studentId, acknowledged) => {
+                    onToggleFollowUpAck(studentId, acknowledged);
+                    const stu = students.find((s) => s.id === studentId);
+                    showToast(
+                      acknowledged
+                        ? `${stu?.name ?? '生徒'}を確認済み（現状維持OK）にしました`
+                        : `${stu?.name ?? '生徒'}の確認済みを解除しました`
+                    );
+                  }}
+                />
+              )}
+            </div>
           )}
 
           {/* VIEW 2: Individual Student Analytics (Ultra-clean identity bar; all switches & grading cleanly in Right Sidebar) */}
@@ -2889,6 +2917,15 @@ export function TeacherDashboard({
                 wrongProblemNumbers
               );
               const sum = getStepSummary(stepId);
+              setRecentlyGradedByStudent((prev) => ({
+                ...prev,
+                [studentId]: {
+                  stepNumber: sum.index + 1,
+                  passed: res.passed,
+                  accuracyPercent: accPct,
+                  gradedAtMs: Date.now(),
+                },
+              }));
               showToast(
                 res.passed
                   ? `${targetStudent.name} の STEP ${sum.index + 1} 合格を送信しました（${accPct}%）`
