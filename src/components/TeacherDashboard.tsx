@@ -112,7 +112,8 @@ interface TeacherDashboardProps {
     correctCount?: number,
     totalCount?: number,
     variantId?: string,
-    wrongProblemNumbers?: number[]
+    wrongProblemNumbers?: number[],
+    groupId?: string
   ) => { passed: boolean };
   onAssignStep: (
     studentId: string,
@@ -2930,7 +2931,8 @@ export function TeacherDashboard({
               corrCount,
               totalCount,
               variantId,
-              wrongProblemNumbers
+              wrongProblemNumbers,
+              groupId
             ) => {
               const res = onApproveStep(
                 studentId,
@@ -2940,7 +2942,8 @@ export function TeacherDashboard({
                 corrCount,
                 totalCount,
                 variantId,
-                wrongProblemNumbers
+                wrongProblemNumbers,
+                groupId
               );
               const sum = getStepSummary(stepId);
               setRecentlyGradedByStudent((prev) => ({

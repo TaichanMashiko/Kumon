@@ -33,7 +33,8 @@ interface StudentStepPickerModalProps {
   activeStepId: string;
   assignedStepId: string;
   isFreeSelectEnabled: boolean;
-  onSelectStep: (stepId: string | null) => void;
+  /** 第2引数 assignmentId: 課題カードから選んだ場合はその課題ID、通常進度・自由選択から選んだ場合は null */
+  onSelectStep: (stepId: string | null, assignmentId?: string | null) => void;
   onClose: () => void;
 }
 
@@ -162,7 +163,7 @@ export function StudentStepPickerModal({
   }, [completedSet, assignmentsByStep]);
 
   const handlePickStep = (stepId: string) => {
-    onSelectStep(stepId);
+    onSelectStep(stepId, selectedAssignment ? selectedAssignment.id : null);
     onClose();
   };
 
@@ -199,7 +200,7 @@ export function StudentStepPickerModal({
               <button
                 type="button"
                 onClick={() => {
-                  onSelectStep(null);
+                  onSelectStep(null, null);
                   onClose();
                 }}
                 className="rounded-xl bg-teal-700 px-3 py-1.5 text-xs font-black text-white shadow-2xs transition hover:bg-teal-800"

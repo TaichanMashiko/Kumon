@@ -45,7 +45,10 @@ import {
   buildMoshi2025K1JanGroup,
   MOSHI_2025_K1_JAN_GROUP_ID,
 } from './lib/presetGroups';
-import { getStudentAssignments } from './lib/testScopeUtils';
+import {
+  expandStepRangesToStepIds,
+  getStudentAssignments,
+} from './lib/testScopeUtils';
 import {
   buildAnonymousStandingEntry,
   buildFriendNiceId,
@@ -219,6 +222,7 @@ export default function App() {
   const [primeSearchOpen, setPrimeSearchOpen] = useState(false);
   const [teacherGroups, setTeacherGroups] = useState<TeacherGroup[]>([]);
   const [studentSelectedViewStepId, setStudentSelectedViewStepId] = useState<string | null>(null);
+  const [studentActiveAssignmentId, setStudentActiveAssignmentId] = useState<string | null>(null);
   const [googleDisplayName, setGoogleDisplayName] = useState<string>('');
   const [teacherOpenFeedbackCount, setTeacherOpenFeedbackCount] = useState<number>(0);
   const [teacherNotificationsOpen, setTeacherNotificationsOpen] = useState<boolean>(false);
@@ -944,7 +948,53 @@ export default function App() {
     ? normalizedGoogleKana
     : undefined;
 
-  const handleStudentSelectStep = (stepId: string | null) => {
+  // ログイン生徒の「課題モード（activeAssignmentId）」と表示ステップを端末に記憶（再読込ややり直し生成を跨いでも維持）
+  useEffect(() => {
+    if (!userId) {
+      setStudentActiveAssignmentId(null);
+      setStudentSelectedViewStepId(null);
+      return;
+    }
+    try {
+      const savedAssign = localStorage.getItem(`mathstep_active_assignment_v1_${userId}`);
+      const savedStep = localStorage.getItem(`mathstep_active_view_step_v1_${userId}`);
+      setStudentActiveAssignmentId(savedAssign || null);
+      setStudentSelectedViewStepId(savedAssign && savedStep ? savedStep : null);
+    } catch {
+      // ignore
+    }
+  }, [userId]);
+
+  useEffect(() => {
+    if (!userId) return;
+    try {
+      if (studentActiveAssignmentId) {
+        localStorage.setItem(`mathstep_active_assignment_v1_${userId}`, studentActiveAssignmentId);
+      } else {
+        localStorage.removeItem(`mathstep_active_assignment_v1_${userId}`);
+      }
+      if (studentActiveAssignmentId && studentSelectedViewStepId) {
+        localStorage.setItem(`mathstep_active_view_step_v1_${userId}`, studentSelectedViewStepId);
+      } else {
+        localStorage.removeItem(`mathstep_active_view_step_v1_${userId}`);
+      }
+    } catch {
+      // ignore
+    }
+  }, [userId, studentActiveAssignmentId, studentSelectedViewStepId]);
+
+  const handleStudentSelectStep = (
+    stepId: string | null,
+    assignmentId?: string | null
+  ) => {
+    if (assignmentId && stepId) {
+      // グループ課題・テスト範囲から選んだ場合：通常進度(currentStepId)は壊さず「課題モード」で進める
+      setStudentActiveAssignmentId(assignmentId);
+      setStudentSelectedViewStepId(stepId);
+      return;
+    }
+    // 自由選択・PRIME検索・通常進度へ戻る：課題モードを解除し、普段の通常ステップ順として進める
+    setStudentActiveAssignmentId(null);
     if (
       stepId &&
       isStudentView &&
@@ -1241,6 +1291,8 @@ export default function App() {
           }}
           selectedViewStepId={studentSelectedViewStepId}
           onSelectViewStepId={setStudentSelectedViewStepId}
+          activeAssignmentId={studentActiveAssignmentId}
+          onChangeActiveAssignmentId={setStudentActiveAssignmentId}
           onRateClarity={(stepId, score) => {
             applyStudentStoreMutation((base, uid) =>
               recordClarityRating(base, uid, stepId, score)
@@ -1256,7 +1308,8 @@ export default function App() {
             correctCount,
             totalCount,
             variantId,
-            wrongProblemNumbers
+            wrongProblemNumbers,
+            options
           ) => {
             const accuracyPercent = Math.round((correctCount / totalCount) * 100);
             if (isTeacherPreviewingStudent) {
@@ -1268,6 +1321,8 @@ export default function App() {
                 correctCount,
                 totalCount,
                 wrongProblemNumbers,
+                groupId: options?.groupId,
+                nextStepOverride: options?.nextStepOverride,
                 mode: 'self-study',
                 approvedBy: `${user.name}（生徒体験テスト）`,
                 variantId,
@@ -1287,6 +1342,8 @@ export default function App() {
               correctCount,
               totalCount,
               wrongProblemNumbers,
+              groupId: options?.groupId,
+              nextStepOverride: options?.nextStepOverride,
               mode: 'self-study',
               approvedBy: `${user.name}（自習自己採点）`,
               variantId,
@@ -1347,7 +1404,8 @@ export default function App() {
             correctCount,
             explicitTotalCount,
             variantId,
-            wrongProblemNumbers
+            wrongProblemNumbers,
+            groupId
           ) => {
             const totalCount =
               explicitTotalCount !== undefined && explicitTotalCount > 0
@@ -1357,6 +1415,52 @@ export default function App() {
               correctCount !== undefined
                 ? correctCount
                 : Math.round((accuracyPercent / 100) * totalCount);
+
+            // 教員がグループ課題のステップを採点した場合、合格時の次ステップを「同じグループ課題の次の未クリアSTEP」に設定する
+            const resolvedStep = resolveStepId(stepId);
+            const targetGroup =
+              (groupId
+                ? teacherGroups.find(
+                    (g) =>
+                      g.id === groupId &&
+                      g.assignment?.ranges?.length &&
+                      expandStepRangesToStepIds(g.assignment.ranges).includes(resolvedStep)
+                  )
+                : undefined) ??
+              teacherGroups.find(
+                (g) =>
+                  g.memberStudentIds.includes(studentId) &&
+                  g.assignment?.ranges?.length &&
+                  expandStepRangesToStepIds(g.assignment.ranges).includes(resolvedStep)
+              );
+
+            let nextGroupStepOverride: string | null | undefined;
+            if (targetGroup?.assignment?.ranges?.length) {
+              const stepIds = expandStepRangesToStepIds(targetGroup.assignment.ranges);
+              const stuProg = progressStore[studentId];
+              const completedAfter = new Set([
+                ...(stuProg?.completedStepIds ?? []).map((id) => resolveStepId(id)),
+                resolvedStep,
+              ]);
+              const pos = stepIds.indexOf(resolvedStep);
+              let nextCandidate: string | null = null;
+              if (pos >= 0) {
+                for (let i = pos + 1; i < stepIds.length; i += 1) {
+                  if (!completedAfter.has(stepIds[i])) {
+                    nextCandidate = stepIds[i];
+                    break;
+                  }
+                }
+              }
+              if (!nextCandidate) {
+                nextCandidate =
+                  stepIds.find((sid) => !completedAfter.has(sid)) ?? null;
+              }
+              if (nextCandidate) {
+                nextGroupStepOverride = nextCandidate;
+              }
+            }
+
             const result = submitStepAttempt(progressStore, {
               studentId,
               stepId,
@@ -1364,6 +1468,8 @@ export default function App() {
               correctCount: resolvedCorrect,
               totalCount,
               wrongProblemNumbers,
+              groupId: targetGroup?.id,
+              nextStepOverride: nextGroupStepOverride,
               mode: 'teacher',
               approvedBy: user.name,
               comment,

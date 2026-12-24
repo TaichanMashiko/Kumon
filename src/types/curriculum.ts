@@ -87,6 +87,8 @@ export interface ApprovalRecord {
   totalCount?: number;
   /** 間違えた問題番号（1始まり・昇順ユニーク） */
   wrongProblemNumbers?: number[];
+  /** グループ課題として採点・提出された場合のグループID */
+  groupId?: string;
   passed: boolean;
   mode: 'teacher' | 'self-study';
   variantId?: string;

@@ -49,7 +49,8 @@ interface TeacherNotebookGradingModalProps {
     correctCount?: number,
     totalCount?: number,
     variantId?: string,
-    wrongProblemNumbers?: number[]
+    wrongProblemNumbers?: number[],
+    groupId?: string
   ) => { passed: boolean };
   onAssignStep?: (
     studentId: string,
@@ -411,6 +412,17 @@ export function TeacherNotebookGradingModal({
 
     const variantId =
       activeVariantNum > 0 ? `${resolvedActiveStepId}-v${activeVariantNum}` : undefined;
+    // このステップが所属グループ課題に含まれている場合、該当グループIDを付与して生徒画面を次のグループ課題へ自動遷移させる
+    const matchedGroupAssignment =
+      (preferredGroupId
+        ? studentAssignments.find(
+            (a) =>
+              a.groupId === preferredGroupId && a.stepIdSet.has(resolvedActiveStepId)
+          )
+        : undefined) ??
+      studentAssignments.find(
+        (a) => Boolean(a.groupId) && a.stepIdSet.has(resolvedActiveStepId)
+      );
     onApproveStep(
       student.id,
       resolvedActiveStepId,
@@ -419,7 +431,8 @@ export function TeacherNotebookGradingModal({
       correctCount,
       questionCount,
       variantId,
-      wrongProblemNumbers
+      wrongProblemNumbers,
+      matchedGroupAssignment?.groupId
     );
     // 結果送信後はそのままポップアップを閉じて一覧へ戻る
     onClose();

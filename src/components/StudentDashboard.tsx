@@ -90,6 +90,9 @@ interface StudentDashboardProps {
   onToggleFriendNice?: (friend: AnonymousStandingEntry) => void;
   selectedViewStepId?: string | null;
   onSelectViewStepId?: (stepId: string | null) => void;
+  /** グループ課題・テスト範囲から開いて取り組んでいる場合の課題ID（通常自習時は null） */
+  activeAssignmentId?: string | null;
+  onChangeActiveAssignmentId?: (assignmentId: string | null) => void;
   onRateClarity: (stepId: string, score: 1 | 2 | 3 | 4 | 5) => void;
   onAddConfusionNote: (stepId: string, note: string) => void;
   onSelfGradeSubmit: (
@@ -97,7 +100,8 @@ interface StudentDashboardProps {
     correctCount: number,
     totalCount: number,
     variantId?: string,
-    wrongProblemNumbers?: number[]
+    wrongProblemNumbers?: number[],
+    options?: { groupId?: string; nextStepOverride?: string | null }
   ) => { passed: boolean; nextStepId: string | null };
   onStartRemediation: (
     remediationStepId: string,
@@ -143,6 +147,8 @@ export function StudentDashboard({
   onToggleFriendNice,
   selectedViewStepId: controlledViewStepId,
   onSelectViewStepId,
+  activeAssignmentId,
+  onChangeActiveAssignmentId,
   onRateClarity,
   onAddConfusionNote,
   onSelfGradeSubmit,
@@ -233,6 +239,39 @@ export function StudentDashboard({
 
   const activeStep = useMemo(() => getStepDocument(resolvedStepId, 0), [resolvedStepId]);
   const activeStepId = activeStep.frontmatter.id;
+  // グループ課題・テスト範囲から開いている場合のみ「課題モード」として扱う（普段の自習では null）
+  const activeAssignment = useMemo(() => {
+    if (!activeAssignmentId) return null;
+    const found = studentAssignments.find((a) => a.id === activeAssignmentId) ?? null;
+    if (!found) return null;
+    return found.stepIdSet.has(resolveStepId(activeStepId)) ? found : null;
+  }, [activeAssignmentId, studentAssignments, activeStepId]);
+
+  const findNextStepInAssignment = (
+    assignment: StudentAssignmentItem,
+    currentId: string,
+    extraCompletedId?: string
+  ): string | null => {
+    const resolvedCur = resolveStepId(currentId);
+    const doneSet = new Set(
+      (progress.completedStepIds ?? []).map((id) => resolveStepId(id))
+    );
+    if (extraCompletedId) doneSet.add(resolveStepId(extraCompletedId));
+    const pos = assignment.stepIds.indexOf(resolvedCur);
+    if (pos >= 0) {
+      for (let i = pos + 1; i < assignment.stepIds.length; i += 1) {
+        if (!doneSet.has(assignment.stepIds[i])) {
+          return assignment.stepIds[i];
+        }
+      }
+    }
+    return assignment.stepIds.find((sid) => !doneSet.has(sid)) ?? null;
+  };
+
+  const nextStepInActiveAssignment = useMemo(() => {
+    if (!activeAssignment) return null;
+    return findNextStepInAssignment(activeAssignment, activeStepId, activeStepId);
+  }, [activeAssignment, activeStepId, progress.completedStepIds]);
   const selfStudyBlockInfo = useMemo(
     () => getSelfStudyBlockInfo(activeStepId, progress, studentAssignments),
     [activeStepId, progress, studentAssignments]
@@ -540,6 +579,40 @@ export function StudentDashboard({
     const RECENT_WINDOW_MS = 15 * 60 * 1000; // 15分以内に送信された教員採点のみ対象（過去履歴の誤発火を防止）
     const now = Date.now();
 
+    const applyTeacherGradeArrival = (app: ApprovalRecord) => {
+      setTeacherGradeNotice(app);
+      // 教員がグループ課題のステップに合格を送信した場合、生徒画面を自動で同じグループの次の未クリアSTEPへ切り替える
+      if (app.passed) {
+        const gradedStepId = resolveStepId(app.stepId);
+        const matchedAssignment =
+          (app.groupId
+            ? studentAssignments.find(
+                (a) => a.groupId === app.groupId && a.stepIdSet.has(gradedStepId)
+              )
+            : undefined) ??
+          (activeAssignmentId
+            ? studentAssignments.find(
+                (a) => a.id === activeAssignmentId && a.stepIdSet.has(gradedStepId)
+              )
+            : undefined) ??
+          studentAssignments.find(
+            (a) => Boolean(a.groupId) && a.stepIdSet.has(gradedStepId)
+          );
+
+        if (matchedAssignment) {
+          onChangeActiveAssignmentId?.(matchedAssignment.id);
+          const nextGroupStep = findNextStepInAssignment(
+            matchedAssignment,
+            gradedStepId,
+            gradedStepId
+          );
+          if (nextGroupStep) {
+            setSelectedViewStepId(nextGroupStep);
+          }
+        }
+      }
+    };
+
     if (!teacherGradeInitRef.current) {
       if (approvals.length === 0) return;
       teacherGradeInitRef.current = true;
@@ -554,7 +627,7 @@ export function StudentDashboard({
       ) {
         const ts = Date.parse(latest.approvedAt);
         if (!Number.isNaN(ts) && now - ts <= RECENT_WINDOW_MS) {
-          setTeacherGradeNotice(latest);
+          applyTeacherGradeArrival(latest);
         }
       }
       return;
@@ -575,9 +648,9 @@ export function StudentDashboard({
         })()
     );
     if (newestTeacher) {
-      setTeacherGradeNotice(newestTeacher);
+      applyTeacherGradeArrival(newestTeacher);
     }
-  }, [progress.approvals, dismissedTeacherGradesKey]);
+  }, [progress.approvals, dismissedTeacherGradesKey, studentAssignments, activeAssignmentId]);
 
   // Load or generate shared variant set (PRIME steps load AI supplements from v0; other steps on v1+)
   useEffect(() => {
@@ -726,12 +799,22 @@ export function StudentDashboard({
     const variantId = activeVariantNum > 0 ? `${activeStepId}-v${activeVariantNum}` : undefined;
 
     const alreadyCleared = progress.completedStepIds.includes(activeStepId);
+    const nextStepFromActiveAssignment = activeAssignment
+      ? findNextStepInAssignment(activeAssignment, activeStepId, activeStepId)
+      : null;
+
     const result = onSelfGradeSubmit(
       activeStepId,
       correctCount,
       questionCount,
       variantId,
-      wrongProblemNumbers
+      wrongProblemNumbers,
+      activeAssignment
+        ? {
+            groupId: activeAssignment.groupId,
+            nextStepOverride: nextStepFromActiveAssignment,
+          }
+        : undefined
     );
     setConfirmOpen(false);
     setGradingPanelOpen(false);
@@ -810,35 +893,37 @@ export function StudentDashboard({
         hasEvolution ? 4600 : 2600
       );
 
-      if (!isFreeSelectMode && isReviewingOtherStep && isActiveInAnyAssignment) {
+      // グループ課題・テスト範囲モード中（自由選択ON/OFFややり直し再生成版に関わらず同じ課題の次の未クリアへ進む）
+      if (activeAssignment) {
+        const assignmentLabel = `${activeAssignment.teacherName}・${activeAssignment.title}`;
+        if (nextStepFromActiveAssignment) {
+          const nextIdx = ALL_MICRO_STEPS.findIndex(
+            (s) => s.id === nextStepFromActiveAssignment
+          );
+          setSelectedViewStepId(nextStepFromActiveAssignment);
+          setTransitionBanner({
+            kind: 'pass',
+            message: `${assignmentLabel} STEP ${prevLevel}「${prevTitle}」に合格（${accuracy}%）！次のグループ課題（STEP ${
+              nextIdx + 1
+            }）へ進みました。`,
+          });
+        } else {
+          setTransitionBanner({
+            kind: 'pass',
+            message: `${assignmentLabel} STEP ${prevLevel}「${prevTitle}」に合格（${accuracy}%）！この課題範囲をすべてクリアしました！`,
+          });
+        }
+      } else if (!isFreeSelectMode && isReviewingOtherStep && isActiveInAnyAssignment) {
         const updatedCompleted = alreadyCleared
           ? progress.completedStepIds
           : [...progress.completedStepIds, activeStepId];
-        const updatedCompletedSet = new Set(updatedCompleted.map((id) => resolveStepId(id)));
         const primaryAssignment = activeStepAssignments[0] ?? null;
-
-        let nextStepFromAssignment: string | null = null;
-        if (primaryAssignment) {
-          const pos = primaryAssignment.stepIds.indexOf(resolveStepId(activeStepId));
-          if (pos >= 0) {
-            for (let i = pos + 1; i < primaryAssignment.stepIds.length; i += 1) {
-              if (!updatedCompletedSet.has(primaryAssignment.stepIds[i])) {
-                nextStepFromAssignment = primaryAssignment.stepIds[i];
-                break;
-              }
-            }
-          }
-          if (!nextStepFromAssignment) {
-            nextStepFromAssignment =
-              primaryAssignment.stepIds.find((sid) => !updatedCompletedSet.has(sid)) ?? null;
-          }
-        } else {
-          const nextTestProgress = getTestScopeProgress(
-            { ...progress, completedStepIds: updatedCompleted },
-            activeStepId
-          );
-          nextStepFromAssignment = nextTestProgress?.nextUncompletedStepId ?? null;
-        }
+        const nextStepFromAssignment = primaryAssignment
+          ? findNextStepInAssignment(primaryAssignment, activeStepId, activeStepId)
+          : getTestScopeProgress(
+              { ...progress, completedStepIds: updatedCompleted },
+              activeStepId
+            )?.nextUncompletedStepId ?? null;
 
         const assignmentLabel = primaryAssignment
           ? `${primaryAssignment.teacherName}・${primaryAssignment.title}`
@@ -860,6 +945,10 @@ export function StudentDashboard({
           });
         }
       } else {
+        // 普段の通常自習モード：次のSTEP (+1) へ順に進む
+        if (isReviewingOtherStep && result.nextStepId) {
+          setSelectedViewStepId(result.nextStepId);
+        }
         setTransitionBanner({
           kind: 'pass',
           message: result.nextStepId
@@ -1077,12 +1166,14 @@ export function StudentDashboard({
       )}
 
       {/* Assignment / Test-Scope or Previous-Step Review Banner */}
-      {!isFreeSelectMode && isReviewingOtherStep && (
-        isActiveInAnyAssignment ? (() => {
-          const primaryAsgn = activeStepAssignments[0] ?? null;
+      {(Boolean(activeAssignment) || (!isFreeSelectMode && isReviewingOtherStep)) && (
+        (activeAssignment || isActiveInAnyAssignment) ? (() => {
+          const primaryAsgn = activeAssignment ?? activeStepAssignments[0] ?? null;
           const theme = getGroupColorTheme(primaryAsgn?.color);
           const nextStepId =
-            primaryAsgn?.nextUncompletedStepId ??
+            (primaryAsgn
+              ? findNextStepInAssignment(primaryAsgn, activeStepId)
+              : null) ??
             testScopeProgress?.nextUncompletedStepId ??
             null;
           return (
@@ -1090,21 +1181,15 @@ export function StudentDashboard({
               className={`mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-xs font-semibold ${theme.badgeSoft}`}
             >
               <div className="flex flex-wrap items-center gap-2">
-                {activeStepAssignments.length > 0 ? (
-                  activeStepAssignments.map((asgn) => {
-                    const t = getGroupColorTheme(asgn.color);
-                    return (
-                      <span
-                        key={asgn.id}
-                        className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-black ${t.badgeSolid}`}
-                      >
-                        {asgn.teacherName}｜{asgn.title}
-                        <span className="font-mono opacity-90">
-                          ({asgn.completedCount}/{asgn.totalCount})
-                        </span>
-                      </span>
-                    );
-                  })
+                {primaryAsgn ? (
+                  <span
+                    className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-black ${theme.badgeSolid}`}
+                  >
+                    課題モード｜{primaryAsgn.teacherName}・{primaryAsgn.title}
+                    <span className="font-mono opacity-90">
+                      ({primaryAsgn.completedCount}/{primaryAsgn.totalCount})
+                    </span>
+                  </span>
                 ) : (
                   <span className="inline-flex items-center gap-1 rounded-md bg-indigo-600 px-2 py-0.5 text-[10px] font-black text-white">
                     <FlaskConical className="h-3 w-3" />
@@ -1114,6 +1199,11 @@ export function StudentDashboard({
                 <span>
                   STEP {stepIndex + 1}「{activeStep.frontmatter.title}」
                 </span>
+                {activeAssignment && (
+                  <span className="text-[10.5px] opacity-80">
+                    （合格すると次の課題STEPへ進みます）
+                  </span>
+                )}
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
                 {onOpenStepPicker && (
@@ -1136,10 +1226,13 @@ export function StudentDashboard({
                 )}
                 <button
                   type="button"
-                  onClick={() => setSelectedViewStepId(null)}
+                  onClick={() => {
+                    onChangeActiveAssignmentId?.(null);
+                    setSelectedViewStepId(null);
+                  }}
                   className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-[11px] font-bold text-slate-800 hover:bg-slate-50"
                 >
-                  通常進度（STEP {assignedStepIndex + 1}）に戻る
+                  通常自習（STEP {assignedStepIndex + 1}）へ戻る
                 </button>
               </div>
             </div>
@@ -2054,16 +2147,29 @@ export function StudentDashboard({
                 {isPassed ? (
                   alreadySwitchedToNext ? (
                     <div className="rounded-2xl border-2 border-teal-300 bg-teal-50/90 p-4 text-left">
-                      <div className="flex items-center gap-1.5 text-xs font-black text-teal-900">
+                      <div className="flex flex-wrap items-center gap-1.5 text-xs font-black text-teal-900">
                         <CheckCircle2 className="h-4 w-4 shrink-0 text-teal-700" />
-                        <span>画面はすでに次のステップに切り替わっています！</span>
+                        <span>
+                          {activeAssignment
+                            ? `画面はすでに次のグループ課題（${activeAssignment.title}）に切り替わっています！`
+                            : '画面はすでに次のステップに切り替わっています！'}
+                        </span>
                       </div>
-                      <p className="mt-1.5 text-xs font-bold text-slate-800">
-                        現在の画面：
-                        <span className="ml-1 rounded bg-teal-700 px-1.5 py-0.5 font-mono text-[11px] font-black text-white">
+                      <p className="mt-1.5 flex flex-wrap items-center gap-1 text-xs font-bold text-slate-800">
+                        <span>現在の画面：</span>
+                        {activeAssignment && (
+                          <span
+                            className={`rounded px-1.5 py-0.5 text-[10px] font-black ${
+                              getGroupColorTheme(activeAssignment.color).badgeSolid
+                            }`}
+                          >
+                            {activeAssignment.groupName}
+                          </span>
+                        )}
+                        <span className="rounded bg-teal-700 px-1.5 py-0.5 font-mono text-[11px] font-black text-white">
                           STEP {stepIndex + 1}
-                        </span>{' '}
-                        {activeStep.frontmatter.title}
+                        </span>
+                        <span>{activeStep.frontmatter.title}</span>
                       </p>
                       <p className="mt-1 text-[11px] font-medium text-teal-800">
                         自分でステップを進め直す必要はありません。ボタンを押して、このまま目の前の問題に取り組んでください。
@@ -2241,7 +2347,13 @@ export function StudentDashboard({
                 }`}
               >
                 {willPass
-                  ? `合格です！送信すると次のステップ（ステップ ${stepIndex + 2}）へ進みます。`
+                  ? activeAssignment
+                    ? nextStepInActiveAssignment
+                      ? `合格です！送信すると次のグループ課題（STEP ${
+                          getStepSummary(nextStepInActiveAssignment).index + 1
+                        }）へ進みます。`
+                      : `合格です！送信すると「${activeAssignment.title}」の全課題クリアになります！`
+                    : `合格です！送信すると次のステップ（ステップ ${stepIndex + 2}）へ進みます。`
                   : `${passThreshold}%未満のため、送信すると同じステップの類題（全${questionCount}問）に切り替わります。`}
               </p>
             </div>

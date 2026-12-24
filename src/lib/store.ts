@@ -354,6 +354,10 @@ export interface SubmitAttemptParams {
   correctCount?: number;
   totalCount?: number;
   wrongProblemNumbers?: number[];
+  /** グループ課題として提出・採点された場合のグループID */
+  groupId?: string;
+  /** 合格時に通常+1ではなく指定ステップ（次のグループ課題等）へ進める場合の上書き先 */
+  nextStepOverride?: string | null;
   mode: 'teacher' | 'self-study';
   approvedBy: string;
   variantId?: string;
@@ -435,6 +439,11 @@ export function submitStepAttempt(
     ) {
       nextStepId = nextActiveRemediation.targetStepId;
       nextCurrentStepId = nextActiveRemediation.targetStepId;
+    } else if (params.nextStepOverride) {
+      nextStepId = params.nextStepOverride;
+      if (resolveStepId(current.currentStepId) === resolvedParamStep) {
+        nextCurrentStepId = params.nextStepOverride;
+      }
     } else {
       nextStepId = getNextStepId(params.stepId);
       if (
@@ -474,6 +483,7 @@ export function submitStepAttempt(
     ...(normalizedWrongNumbers && normalizedWrongNumbers.length > 0
       ? { wrongProblemNumbers: normalizedWrongNumbers }
       : {}),
+    ...(params.groupId ? { groupId: params.groupId } : {}),
     ...(params.variantId ? { variantId: params.variantId } : {}),
     ...(params.comment?.trim() ? { comment: params.comment.trim() } : {}),
   };
