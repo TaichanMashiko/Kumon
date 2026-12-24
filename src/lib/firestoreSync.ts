@@ -866,13 +866,14 @@ export async function fetchTeacherGroupsOnce(): Promise<TeacherGroup[]> {
 
 export async function saveTeacherGroupToFirestore(group: TeacherGroup): Promise<void> {
   const cleaned = stripUndefined(group);
+  if (isFirebaseConfigured && db) {
+    await setDoc(doc(db, COL_TEACHER_GROUPS, cleaned.id), cleaned);
+  }
   const currentLocal = loadLocalTeacherGroups();
   saveLocalTeacherGroups([
     ...currentLocal.filter((g) => g.id !== cleaned.id),
     cleaned,
   ]);
-  if (!isFirebaseConfigured || !db) return;
-  await setDoc(doc(db, COL_TEACHER_GROUPS, cleaned.id), cleaned);
 }
 
 export async function deleteTeacherGroupFromFirestore(groupId: string): Promise<void> {

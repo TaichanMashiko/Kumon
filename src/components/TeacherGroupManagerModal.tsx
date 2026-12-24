@@ -26,6 +26,10 @@ import {
   GROUP_COLOR_LIST,
 } from '../lib/groupColors';
 import {
+  buildMoshi2025K1JanGroup,
+  MOSHI_2025_K1_JAN_GROUP_ID,
+} from '../lib/presetGroups';
+import {
   expandStepRangesToStepIds,
   summarizeStepRange,
 } from '../lib/testScopeUtils';
@@ -179,6 +183,29 @@ export function TeacherGroupManagerModal({
       }
       return Array.from(next);
     });
+  };
+
+  const hasMoshiPreset = useMemo(
+    () => groups.some((g) => g.id === MOSHI_2025_K1_JAN_GROUP_ID),
+    [groups]
+  );
+
+  const handleAddMoshiPresetGroup = async () => {
+    if (saving || hasMoshiPreset) return;
+    setSaving(true);
+    setErrorMsg(null);
+    try {
+      const preset = buildMoshi2025K1JanGroup(teacher);
+      await onSaveGroup(preset);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? `模試対策グループの作成に失敗しました: ${err.message}`
+          : '模試対策グループの作成に失敗しました。'
+      );
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleQuickAddPreselected = async (grp: TeacherGroup) => {
@@ -478,18 +505,32 @@ export function TeacherGroupManagerModal({
               )}
 
               {/* Top Action Row */}
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-bold text-slate-500">
                   登録済みグループ：{groups.length}件
                 </span>
-                <button
-                  type="button"
-                  onClick={() => openCreateGroup(validPreselectedIds)}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-black text-white shadow-xs transition hover:bg-slate-800"
-                >
-                  <Plus className="h-4 w-4" />
-                  <span>新しいグループを作成</span>
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  {!hasMoshiPreset && (
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={handleAddMoshiPresetGroup}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-black text-rose-800 shadow-2xs transition hover:bg-rose-600 hover:text-white disabled:opacity-50"
+                      title="2025年度 高1・1月進研模試（全6大問・50ステップ）の対策グループを追加します"
+                    >
+                      <BookMarked className="h-3.5 w-3.5" />
+                      <span>高1 1月進研模試対策を追加</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => openCreateGroup(validPreselectedIds)}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-black text-white shadow-xs transition hover:bg-slate-800"
+                  >
+                    <Plus className="h-4 w-4" />
+                    <span>新しいグループを作成</span>
+                  </button>
+                </div>
               </div>
 
               {groups.length === 0 ? (

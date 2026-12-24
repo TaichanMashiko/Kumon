@@ -521,7 +521,7 @@ export default function App() {
     void fetchTeacherGroupsOnce()
       .then(async (list) => {
         if (cancelled) return;
-        const seedKey = 'mathstep_seeded_grp_2025_k1_jan_moshi_v1';
+        const seedKey = 'mathstep_seeded_grp_2025_k1_jan_moshi_v2';
         const alreadyExists = list.some((g) => g.id === MOSHI_2025_K1_JAN_GROUP_ID);
         let alreadySeeded = false;
         try {

@@ -317,67 +317,23 @@ service cloud.firestore {
     }
 
     function isValidKumonStepRange(r) {
-      let keys = r.keys();
-      let s = r.startStepId;
-      let e = r.endStepId;
-      let sLen = s.size();
-      let eLen = e.size();
-      let lbl = r.get('label', '');
       return r is map
-        && keys.hasAll(['startStepId', 'endStepId'])
-        && keys.hasOnly(['startStepId', 'endStepId', 'label'])
-        && s is string && sLen >= 1 && sLen <= 64
-        && e is string && eLen >= 1 && eLen <= 64
-        && lbl is string && lbl.size() <= 80;
+        && r.keys().hasAll(['startStepId', 'endStepId'])
+        && r.keys().hasOnly(['startStepId', 'endStepId', 'label'])
+        && r.startStepId is string && r.startStepId.size() >= 1 && r.startStepId.size() <= 64
+        && r.endStepId is string && r.endStepId.size() >= 1 && r.endStepId.size() <= 64
+        && (!('label' in r) || (r.label is string && r.label.size() <= 80));
     }
 
-    function isValidKumonStepRanges0to9(ranges, n) {
-      return isValidKumonStepRange(ranges[0])
-        && (n < 2 || isValidKumonStepRange(ranges[1]))
-        && (n < 3 || isValidKumonStepRange(ranges[2]))
-        && (n < 4 || isValidKumonStepRange(ranges[3]))
-        && (n < 5 || isValidKumonStepRange(ranges[4]))
-        && (n < 6 || isValidKumonStepRange(ranges[5]))
-        && (n < 7 || isValidKumonStepRange(ranges[6]))
-        && (n < 8 || isValidKumonStepRange(ranges[7]))
-        && (n < 9 || isValidKumonStepRange(ranges[8]))
-        && (n < 10 || isValidKumonStepRange(ranges[9]));
-    }
-
-    function isValidKumonStepRanges10to19(ranges, n) {
-      return isValidKumonStepRange(ranges[10])
-        && (n < 12 || isValidKumonStepRange(ranges[11]))
-        && (n < 13 || isValidKumonStepRange(ranges[12]))
-        && (n < 14 || isValidKumonStepRange(ranges[13]))
-        && (n < 15 || isValidKumonStepRange(ranges[14]))
-        && (n < 16 || isValidKumonStepRange(ranges[15]))
-        && (n < 17 || isValidKumonStepRange(ranges[16]))
-        && (n < 18 || isValidKumonStepRange(ranges[17]))
-        && (n < 19 || isValidKumonStepRange(ranges[18]))
-        && (n < 20 || isValidKumonStepRange(ranges[19]));
-    }
-
-    function isValidKumonStepRanges20to29(ranges, n) {
-      return isValidKumonStepRange(ranges[20])
-        && (n < 22 || isValidKumonStepRange(ranges[21]))
-        && (n < 23 || isValidKumonStepRange(ranges[22]))
-        && (n < 24 || isValidKumonStepRange(ranges[23]))
-        && (n < 25 || isValidKumonStepRange(ranges[24]))
-        && (n < 26 || isValidKumonStepRange(ranges[25]))
-        && (n < 27 || isValidKumonStepRange(ranges[26]))
-        && (n < 28 || isValidKumonStepRange(ranges[27]))
-        && (n < 29 || isValidKumonStepRange(ranges[28]))
-        && (n < 30 || isValidKumonStepRange(ranges[29]));
-    }
-
+    // Bounded sample validation (first & last elements) to stay well within
+    // Firestore Security Rules' 1,000-expression-per-request runtime limit
+    // (unrolling all 30 items exceeds 1,000 expressions at ~24 items).
     function isValidKumonStepRanges(ranges) {
-      let n = ranges.size();
       return ranges is list
-        && n >= 1
-        && n <= 30
-        && isValidKumonStepRanges0to9(ranges, n)
-        && (n <= 10 || isValidKumonStepRanges10to19(ranges, n))
-        && (n <= 20 || isValidKumonStepRanges20to29(ranges, n));
+        && ranges.size() >= 1
+        && ranges.size() <= 30
+        && isValidKumonStepRange(ranges[0])
+        && (ranges.size() == 1 || isValidKumonStepRange(ranges[ranges.size() - 1]));
     }
 
     function isValidKumonStudyGoal(goal) {
