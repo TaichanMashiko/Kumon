@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  ClipboardCheck,
   Flame,
   Users,
   XCircle,
@@ -39,6 +40,7 @@ interface TeacherOverviewDashboardProps {
   selectedClassKey: string;
   recentActivities: RecentActivityItem[];
   onSelectStudent: (studentId: string) => void;
+  onStartGrading?: (studentId: string) => void;
   onOpenRoster: () => void;
   onToggleFollowUpAck?: (studentId: string, acknowledged: boolean) => void;
 }
@@ -81,6 +83,7 @@ export function TeacherOverviewDashboard({
   selectedClassKey,
   recentActivities,
   onSelectStudent,
+  onStartGrading,
   onOpenRoster,
   onToggleFollowUpAck,
 }: TeacherOverviewDashboardProps) {
@@ -741,6 +744,17 @@ export function TeacherOverviewDashboard({
                     </button>
 
                     <div className="flex shrink-0 items-center gap-1">
+                      {onStartGrading && (
+                        <button
+                          type="button"
+                          onClick={() => onStartGrading(item.student.id)}
+                          className="inline-flex items-center gap-0.5 rounded-lg border border-rose-200 bg-rose-50 px-2 py-1 text-[10px] font-black text-rose-700 transition hover:bg-rose-600 hover:text-white"
+                          title={`${item.student.name} の解答を表示して〇付け・結果送信を行う`}
+                        >
+                          <ClipboardCheck className="h-3 w-3" />
+                          <span>〇付け</span>
+                        </button>
+                      )}
                       {onToggleFollowUpAck && item.tags.length > 0 && !item.isAcknowledged && (
                         <button
                           type="button"

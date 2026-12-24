@@ -1331,8 +1331,19 @@ export default function App() {
           notificationsOpen={teacherNotificationsOpen}
           onNotificationsOpenChange={setTeacherNotificationsOpen}
           onOpenFeedbackCountChange={setTeacherOpenFeedbackCount}
-          onApproveStep={(studentId, stepId, accuracyPercent, comment, correctCount) => {
-            const totalCount = getStepSummary(stepId).questionCount;
+          onApproveStep={(
+            studentId,
+            stepId,
+            accuracyPercent,
+            comment,
+            correctCount,
+            explicitTotalCount,
+            variantId
+          ) => {
+            const totalCount =
+              explicitTotalCount !== undefined && explicitTotalCount > 0
+                ? explicitTotalCount
+                : getStepSummary(stepId).questionCount;
             const resolvedCorrect =
               correctCount !== undefined
                 ? correctCount
@@ -1346,6 +1357,7 @@ export default function App() {
               mode: 'teacher',
               approvedBy: user.name,
               comment,
+              variantId,
             });
             setProgressStore(result.store);
             persistIfFirebase(result.store[studentId]);

@@ -5,6 +5,7 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  ClipboardCheck,
   CornerUpLeft,
   Download,
   ExternalLink,
@@ -49,6 +50,7 @@ import {
   type RecentActivityItem,
 } from './TeacherOverviewDashboard';
 import { TeacherGroupManagerModal } from './TeacherGroupManagerModal';
+import { TeacherNotebookGradingModal } from './TeacherNotebookGradingModal';
 import { TeacherProgressMatrixModal } from './TeacherProgressMatrixModal';
 import {
   ALL_MICRO_STEPS,
@@ -103,7 +105,9 @@ interface TeacherDashboardProps {
     stepId: string,
     accuracyPercent: number,
     comment?: string,
-    correctCount?: number
+    correctCount?: number,
+    totalCount?: number,
+    variantId?: string
   ) => { passed: boolean };
   onAssignStep: (
     studentId: string,
@@ -236,6 +240,7 @@ export function TeacherDashboard({
   const [isToolsPinned, setIsToolsPinned] = useState<boolean>(false);
   const [openToolSection, setOpenToolSection] = useState<'student' | 'grading' | 'bulk' | 'system'>('bulk');
   const [showDateCleanup, setShowDateCleanup] = useState<boolean>(false);
+  const [gradingStudentId, setGradingStudentId] = useState<string | null>(null);
 
   const setMainView = (next: MainView) => {
     setMainViewState(next);
@@ -1036,6 +1041,13 @@ export function TeacherDashboard({
                               : null;
                           const selfOn = Boolean(prog?.selfStudyEnabled);
                           const freeOn = Boolean(prog?.freeSelectEnabled);
+                          const hasSelfStudyRestriction =
+                            !selfOn ||
+                            Boolean(prog?.selfStudyBlockedRanges?.length) ||
+                            Boolean(prog?.testScope?.disallowSelfStudy) ||
+                            (studentGroupsById.get(stu.id) ?? []).some(
+                              (g) => g.assignment?.disallowSelfStudy
+                            );
 
                           return (
                             <div
@@ -1139,11 +1151,24 @@ export function TeacherDashboard({
                                 </div>
                               </button>
 
-                              {/* Direct Inline Mode Toggles: 自習 / 自由 */}
+                              {/* Direct Inline Mode Toggles + Quick Notebook Grading */}
                               <div
                                 className="flex shrink-0 items-center gap-1"
                                 onClick={(e) => e.stopPropagation()}
                               >
+                                <button
+                                  type="button"
+                                  onClick={() => setGradingStudentId(stu.id)}
+                                  className={`inline-flex items-center gap-0.5 rounded-md px-2 py-1 text-[10px] font-black transition ${
+                                    hasSelfStudyRestriction
+                                      ? 'bg-rose-600 text-white shadow-2xs hover:bg-rose-700'
+                                      : 'border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-600 hover:text-white'
+                                  }`}
+                                  title={`${stu.name} の解答を表示して〇付け・結果送信を開始`}
+                                >
+                                  <ClipboardCheck className="h-3 w-3" />
+                                  <span>〇付け</span>
+                                </button>
                                 <button
                                   type="button"
                                   onClick={() => {
@@ -2074,6 +2099,7 @@ export function TeacherDashboard({
               }
               recentActivities={scopedRecentActivities}
               onSelectStudent={handleSelectStudent}
+              onStartGrading={(studentId) => setGradingStudentId(studentId)}
               onOpenRoster={() => setIsRosterOpen(true)}
               onToggleFollowUpAck={(studentId, acknowledged) => {
                 onToggleFollowUpAck(studentId, acknowledged);
@@ -2180,6 +2206,15 @@ export function TeacherDashboard({
 
                       {/* Compact Icon Actions */}
                       <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setGradingStudentId(selectedStudent.id)}
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-3.5 py-1.5 text-xs font-black text-white shadow-xs transition hover:bg-rose-700"
+                          title="この生徒が取り組んでいるステップの解答を表示して〇付け・結果送信を行う"
+                        >
+                          <ClipboardCheck className="h-3.5 w-3.5" />
+                          <span>〇付けを開始</span>
+                        </button>
                         <button
                           type="button"
                           onClick={() => {
@@ -2923,6 +2958,55 @@ export function TeacherDashboard({
           onClose={() => setProgressMatrixOpen(false)}
         />
       )}
+
+      {(() => {
+        if (!gradingStudentId) return null;
+        const targetStudent = students.find((s) => s.id === gradingStudentId);
+        const targetProgress = targetStudent ? progressStore[targetStudent.id] : undefined;
+        if (!targetStudent || !targetProgress) return null;
+        return (
+          <TeacherNotebookGradingModal
+            student={targetStudent}
+            progress={targetProgress}
+            teacherGroups={teacherGroups}
+            preferredGroupId={selectedCustomGroup?.id ?? null}
+            onApproveStep={(
+              studentId,
+              stepId,
+              accPct,
+              comment,
+              corrCount,
+              totalCount,
+              variantId
+            ) => {
+              const res = onApproveStep(
+                studentId,
+                stepId,
+                accPct,
+                comment,
+                corrCount,
+                totalCount,
+                variantId
+              );
+              const sum = getStepSummary(stepId);
+              showToast(
+                res.passed
+                  ? `${targetStudent.name} の STEP ${sum.index + 1} 合格を送信しました（${accPct}%）`
+                  : `${targetStudent.name} の STEP ${sum.index + 1} 再挑戦を記録しました（${accPct}%）`
+              );
+              return res;
+            }}
+            onAssignStep={(studentId, stepId, remMeta) => {
+              const remSum = getStepSummary(stepId);
+              onAssignStep(studentId, stepId, remMeta);
+              showToast(
+                `${targetStudent.name} を戻り学習（${remSum.stage}・S${remSum.index + 1}）に設定しました`
+              );
+            }}
+            onClose={() => setGradingStudentId(null)}
+          />
+        );
+      })()}
 
       {toast && (
         <div className="fixed right-6 bottom-6 z-40 rounded-lg bg-neutral-900 px-4 py-2.5 text-xs font-medium text-white shadow-md">
