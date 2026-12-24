@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeft,
   ArrowRight,
   BookOpen,
   Check,
@@ -167,6 +168,7 @@ export function TeacherNotebookGradingModal({
   } | null>(null);
   const [submittedKey, setSubmittedKey] = useState<string | null>(null);
   const submittedKeyRef = useRef<string | null>(null);
+  const [submitStepOpen, setSubmitStepOpen] = useState<boolean>(false);
 
   // Close on Escape
   useEffect(() => {
@@ -273,6 +275,7 @@ export function TeacherNotebookGradingModal({
   useEffect(() => {
     setProblemMarks({});
     setComment('');
+    setSubmitStepOpen(false);
     if (submittedKeyRef.current !== currentSubmissionKey) {
       setSubmittedKey(null);
     }
@@ -396,6 +399,7 @@ export function TeacherNotebookGradingModal({
     setActiveStepId(resolveStepId(nextId));
     setVariantOverride(null);
     setLastSubmission(null);
+    setSubmitStepOpen(false);
     submittedKeyRef.current = null;
     setSubmittedKey(null);
   };
@@ -455,6 +459,7 @@ export function TeacherNotebookGradingModal({
       variantId,
       wrongProblemNumbers
     );
+    setSubmitStepOpen(false);
     setLastSubmission({
       stepId: resolvedActiveStepId,
       stepNumber: stepSummary.index + 1,
@@ -700,235 +705,311 @@ export function TeacherNotebookGradingModal({
           </div>
         )}
 
-        {/* Answer Key & 1-Tap Marking List */}
-        <div className="flex-1 overflow-y-auto bg-slate-50/60 p-4 sm:p-5">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="flex items-center gap-2 font-bold text-slate-600">
-              <BookOpen className="h-4 w-4 text-teal-700" />
-              <span>
-                解答一覧（間違えた問題の <strong className="text-rose-700">×</strong> を押すと正解数が自動計算されます）
-              </span>
-            </div>
-            {(wrongCount > 0 || checkedCorrectCount > 0) && !isAlreadySubmitted && (
-              <button
-                type="button"
-                onClick={() => setProblemMarks({})}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-600 hover:bg-slate-100"
-              >
-                <RotateCcw className="h-3 w-3" />
-                <span>マークをリセット（満点に戻す）</span>
-              </button>
-            )}
-          </div>
-
-          {variantLoading ? (
-            <div className="flex flex-col items-center justify-center rounded-2xl border border-teal-200 bg-white py-16 text-center">
-              <Loader2 className="h-7 w-7 animate-spin text-teal-700" />
-              <p className="mt-3 text-sm font-bold text-teal-950">
-                生徒が出題中の問題・解答データを読み込んでいます...
-              </p>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-              {worksheet.problems.map((prob, idx) => {
-                const parsed = splitProblemTag(prob.prompt);
-                const mark = problemMarks[idx];
-                const isWrong = mark === 'wrong';
-                const isCorrect = mark === 'correct';
-
-                return (
-                  <div
-                    key={`${resolvedActiveStepId}-${activeVariantNum}-${idx}`}
-                    className={`flex items-start justify-between gap-3 rounded-2xl border-2 bg-white p-3.5 transition ${
-                      isWrong
-                        ? 'border-rose-400 bg-rose-50/50 shadow-xs'
-                        : isCorrect
-                          ? 'border-emerald-300 bg-emerald-50/35'
-                          : 'border-slate-200/90 hover:border-slate-300'
-                    }`}
-                  >
-                    <div className="flex min-w-0 flex-1 items-start gap-2.5">
-                      <span
-                        className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full font-mono text-xs font-black ${
-                          isWrong
-                            ? 'bg-rose-600 text-white'
-                            : isCorrect
-                              ? 'bg-emerald-600 text-white'
-                              : 'bg-slate-900 text-white'
-                        }`}
-                      >
-                        {idx + 1}
-                      </span>
-
-                      <div className="min-w-0 flex-1">
-                        {parsed.tag && (
-                          <span
-                            className={`mb-1 inline-block rounded px-1.5 py-0.5 text-[10px] font-black ${
-                              parsed.kind === 'prime'
-                                ? 'bg-teal-100 text-teal-900'
-                                : parsed.kind === 'succeed'
-                                  ? 'bg-indigo-100 text-indigo-900'
-                                  : 'bg-amber-100 text-amber-900'
-                            }`}
-                          >
-                            {parsed.tag}
-                          </span>
-                        )}
-
-                        {showPrompts && (
-                          <div className="mb-1.5 text-xs text-slate-500">
-                            <MarkdownMath content={parsed.body} />
-                          </div>
-                        )}
-
-                        <div className="rounded-xl bg-teal-50/70 px-3 py-2 text-sm font-bold text-slate-950 ring-1 ring-teal-100">
-                          <span className="mr-1.5 text-[10px] font-black text-teal-700">答</span>
-                          <span className="math-inline">
-                            <MarkdownMath content={prob.answer} />
-                          </span>
-                        </div>
-                      </div>
+        {/* Main Body: Step 1 (Answer Key) OR Step 2 (Wrong Problem Number Selection & Submit) */}
+        {submitStepOpen ? (
+          <form onSubmit={handleSubmitGrade} className="flex min-h-0 flex-1 flex-col">
+            <div className="flex-1 overflow-y-auto bg-slate-50/70 p-5 sm:p-6">
+              <div className="mx-auto max-w-2xl space-y-5">
+                <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-base font-black text-slate-900">
+                        間違えた問題番号を選択してください
+                      </h3>
+                      <p className="mt-0.5 text-xs font-medium text-slate-500">
+                        STEP {stepSummary.index + 1}：{stepSummary.title}（全{questionCount}問）
+                      </p>
                     </div>
-
-                    {/* 1-Tap 〇 / × Buttons */}
-                    <div className="flex shrink-0 flex-col gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => handleToggleMark(idx, 'correct')}
-                        className={`flex h-9 w-9 items-center justify-center rounded-xl border text-sm font-black transition ${
-                          isCorrect
-                            ? 'border-emerald-600 bg-emerald-600 text-white shadow-xs'
-                            : 'border-slate-200 bg-white text-slate-400 hover:border-emerald-400 hover:bg-emerald-50 hover:text-emerald-700'
-                        }`}
-                        title={`問${idx + 1}を〇にする`}
-                        aria-label={`問${idx + 1}を正解`}
-                      >
-                        〇
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleToggleMark(idx, 'wrong')}
-                        className={`flex h-9 w-9 items-center justify-center rounded-xl border text-sm font-black transition ${
-                          isWrong
-                            ? 'border-rose-600 bg-rose-600 text-white shadow-xs'
-                            : 'border-slate-200 bg-white text-slate-400 hover:border-rose-400 hover:bg-rose-50 hover:text-rose-700'
-                        }`}
-                        title={`問${idx + 1}を×にする（正解数から-1）`}
-                        aria-label={`問${idx + 1}を不正解`}
-                      >
-                        ×
-                      </button>
-                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setProblemMarks({})}
+                      className={`rounded-xl border px-3.5 py-2 text-xs font-black transition ${
+                        wrongCount === 0
+                          ? 'border-emerald-600 bg-emerald-600 text-white shadow-xs'
+                          : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-emerald-400 hover:text-emerald-700'
+                      }`}
+                    >
+                      全問正解（間違いなし）
+                    </button>
                   </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
 
-        {/* Sticky Bottom Grading & Submit Bar (Wrong Problem Number Picker + Double-Click Lock) */}
-        <form
-          onSubmit={handleSubmitGrade}
-          className="space-y-3 border-t border-slate-200 bg-white px-5 py-3.5"
-        >
-          {/* Row 1: Direct Wrong Problem Number Picker (1..N) */}
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="shrink-0 text-[11px] font-bold text-slate-600">
-              間違えた問題番号：
-            </span>
-            <div className="flex flex-wrap items-center gap-1">
+                  {/* Large Tap-Friendly Wrong Problem Number Grid */}
+                  <div className="mt-4 grid grid-cols-5 gap-2 sm:grid-cols-10">
+                    {Array.from({ length: questionCount }, (_, idx) => {
+                      const isWrong = problemMarks[idx] === 'wrong';
+                      return (
+                        <button
+                          key={`submit-num-${idx}`}
+                          type="button"
+                          onClick={() => handleToggleMark(idx, 'wrong')}
+                          className={`flex h-12 items-center justify-center rounded-xl border-2 font-mono text-sm font-black transition active:scale-95 ${
+                            isWrong
+                              ? 'border-rose-600 bg-rose-600 text-white shadow-xs'
+                              : 'border-slate-200 bg-slate-50 text-slate-800 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700'
+                          }`}
+                          title={
+                            isWrong
+                              ? `問${idx + 1}の選択を解除`
+                              : `問${idx + 1}を間違えた問題として選択`
+                          }
+                        >
+                          {idx + 1}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="mt-3 text-xs font-bold">
+                    {wrongProblemNumbers.length > 0 ? (
+                      <span className="text-rose-700">
+                        間違えた問題：{wrongProblemNumbers.map((n) => `問${n}`).join('・')}（
+                        {wrongProblemNumbers.length}問ミス）
+                      </span>
+                    ) : (
+                      <span className="text-emerald-700">間違えた問題：なし（全問正解）</span>
+                    )}
+                  </div>
+                </div>
+
+                {/* Live Result Preview */}
+                <div
+                  className={`rounded-2xl border-2 p-4 text-center ${
+                    willPass
+                      ? 'border-emerald-200 bg-emerald-50/70'
+                      : 'border-amber-200 bg-amber-50/80'
+                  }`}
+                >
+                  <div className="text-xs font-bold text-slate-600">送信される採点結果</div>
+                  <div className="mt-1 flex items-baseline justify-center gap-2">
+                    <span className="font-mono text-2xl font-black text-slate-900">
+                      {correctCount} / {questionCount} 問正解
+                    </span>
+                    <span
+                      className={`rounded-lg px-2.5 py-0.5 font-mono text-lg font-black ${
+                        willPass
+                          ? 'bg-emerald-600 text-white'
+                          : 'bg-amber-600 text-white'
+                      }`}
+                    >
+                      {accuracyPercent}%
+                    </span>
+                  </div>
+                  <p
+                    className={`mt-1.5 text-xs font-black ${
+                      willPass ? 'text-emerald-800' : 'text-amber-900'
+                    }`}
+                  >
+                    {willPass
+                      ? `合格ライン（${passThreshold}%）達成 → 合格として送信します`
+                      : `合格ライン（${passThreshold}%）未満 → 不合格（やり直し類題出題）として送信します`}
+                  </p>
+                </div>
+
+                {/* Optional Teacher Comment */}
+                <div>
+                  <label className="mb-1 block text-xs font-bold text-slate-600">
+                    生徒への一言メモ（任意）
+                  </label>
+                  <input
+                    type="text"
+                    value={comment}
+                    onChange={(e) => setComment(e.target.value)}
+                    placeholder="例：途中式がとても丁寧です！ / 符号ミスに注意しよう"
+                    maxLength={120}
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-teal-700 focus:outline-none"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Step 2 Sticky Footer */}
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-white px-5 py-3.5">
               <button
                 type="button"
-                disabled={isAlreadySubmitted}
-                onClick={() => setProblemMarks({})}
-                className={`rounded-lg border px-2 py-1 text-[11px] font-black transition disabled:opacity-50 ${
-                  wrongCount === 0
-                    ? 'border-emerald-600 bg-emerald-600 text-white shadow-2xs'
-                    : 'border-slate-200 bg-slate-50 text-slate-600 hover:border-emerald-400 hover:text-emerald-700'
-                }`}
+                onClick={() => setSubmitStepOpen(false)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 transition hover:bg-slate-100"
               >
-                全問正解
+                <ArrowLeft className="h-4 w-4" />
+                <span>解答一覧に戻る</span>
               </button>
-              {Array.from({ length: questionCount }, (_, idx) => {
-                const isWrong = problemMarks[idx] === 'wrong';
-                return (
-                  <button
-                    key={`bar-num-${idx}`}
-                    type="button"
-                    disabled={isAlreadySubmitted}
-                    onClick={() => handleToggleMark(idx, 'wrong')}
-                    className={`flex h-7 min-w-[28px] items-center justify-center rounded-lg border px-1.5 font-mono text-[11px] font-black transition disabled:opacity-50 ${
-                      isWrong
-                        ? 'border-rose-600 bg-rose-600 text-white shadow-2xs'
-                        : 'border-slate-200 bg-white text-slate-700 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700'
-                    }`}
-                    title={isWrong ? `問${idx + 1}の×を解除` : `問${idx + 1}を間違えた問題に指定`}
-                  >
-                    {idx + 1}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
 
-          {/* Row 2: Score Summary + Optional Memo + Double-Click-Locked Submit Button */}
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="font-mono text-base font-black text-slate-900">
-                {correctCount} / {questionCount}問
-              </span>
-              <span
-                className={`rounded-lg px-2 py-0.5 font-mono text-xs font-black ${
-                  willPass
-                    ? 'bg-emerald-100 text-emerald-800'
-                    : 'bg-rose-100 text-rose-800'
-                }`}
-              >
-                {accuracyPercent}%
-              </span>
-              <span className="text-[11px] font-semibold text-slate-400">
-                （合格 {passThreshold}%〜）
-              </span>
-              {wrongProblemNumbers.length > 0 && (
-                <span className="rounded-md bg-rose-50 px-2 py-0.5 text-[11px] font-bold text-rose-700">
-                  × {wrongProblemNumbers.map((n) => `問${n}`).join('・')}
-                </span>
-              )}
-            </div>
-
-            <div className="flex flex-1 flex-wrap items-center justify-end gap-2">
-              <input
-                type="text"
-                disabled={isAlreadySubmitted}
-                value={comment}
-                onChange={(e) => setComment(e.target.value)}
-                placeholder="一言メモ（任意・例：途中式OK）"
-                maxLength={120}
-                className="min-w-[160px] flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-teal-700 focus:bg-white focus:outline-none disabled:opacity-50 sm:max-w-[240px]"
-              />
               <button
                 type="submit"
                 disabled={variantLoading || isAlreadySubmitted}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-5 py-2.5 text-sm font-black text-white shadow-sm transition disabled:cursor-not-allowed disabled:opacity-55 ${
+                className={`inline-flex items-center gap-1.5 rounded-xl px-6 py-2.5 text-sm font-black text-white shadow-sm transition disabled:cursor-not-allowed disabled:opacity-55 ${
+                  willPass
+                    ? 'bg-teal-700 hover:bg-teal-800'
+                    : 'bg-amber-600 hover:bg-amber-700'
+                }`}
+              >
+                <Check className="h-4 w-4" />
+                <span>この結果で送信する</span>
+              </button>
+            </div>
+          </form>
+        ) : (
+          <>
+            {/* Step 1: Answer Key & Optional 1-Tap Marking List */}
+            <div className="flex-1 overflow-y-auto bg-slate-50/60 p-4 sm:p-5">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-2 font-bold text-slate-600">
+                  <BookOpen className="h-4 w-4 text-teal-700" />
+                  <span>
+                    解答一覧（解答を確認し、下の「結果を送信する」から間違えた問題番号を選んで送信できます）
+                  </span>
+                </div>
+                {(wrongCount > 0 || checkedCorrectCount > 0) && !isAlreadySubmitted && (
+                  <button
+                    type="button"
+                    onClick={() => setProblemMarks({})}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-600 hover:bg-slate-100"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    <span>マークをリセット</span>
+                  </button>
+                )}
+              </div>
+
+              {variantLoading ? (
+                <div className="flex flex-col items-center justify-center rounded-2xl border border-teal-200 bg-white py-16 text-center">
+                  <Loader2 className="h-7 w-7 animate-spin text-teal-700" />
+                  <p className="mt-3 text-sm font-bold text-teal-950">
+                    生徒が出題中の問題・解答データを読み込んでいます...
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  {worksheet.problems.map((prob, idx) => {
+                    const parsed = splitProblemTag(prob.prompt);
+                    const mark = problemMarks[idx];
+                    const isWrong = mark === 'wrong';
+                    const isCorrect = mark === 'correct';
+
+                    return (
+                      <div
+                        key={`${resolvedActiveStepId}-${activeVariantNum}-${idx}`}
+                        className={`flex items-start justify-between gap-3 rounded-2xl border-2 bg-white p-3.5 transition ${
+                          isWrong
+                            ? 'border-rose-400 bg-rose-50/50 shadow-xs'
+                            : isCorrect
+                              ? 'border-emerald-300 bg-emerald-50/35'
+                              : 'border-slate-200/90 hover:border-slate-300'
+                        }`}
+                      >
+                        <div className="flex min-w-0 flex-1 items-start gap-2.5">
+                          <span
+                            className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full font-mono text-xs font-black ${
+                              isWrong
+                                ? 'bg-rose-600 text-white'
+                                : isCorrect
+                                  ? 'bg-emerald-600 text-white'
+                                  : 'bg-slate-900 text-white'
+                            }`}
+                          >
+                            {idx + 1}
+                          </span>
+
+                          <div className="min-w-0 flex-1">
+                            {parsed.tag && (
+                              <span
+                                className={`mb-1 inline-block rounded px-1.5 py-0.5 text-[10px] font-black ${
+                                  parsed.kind === 'prime'
+                                    ? 'bg-teal-100 text-teal-900'
+                                    : parsed.kind === 'succeed'
+                                      ? 'bg-indigo-100 text-indigo-900'
+                                      : 'bg-amber-100 text-amber-900'
+                                }`}
+                              >
+                                {parsed.tag}
+                              </span>
+                            )}
+
+                            {showPrompts && (
+                              <div className="mb-1.5 text-xs text-slate-500">
+                                <MarkdownMath content={parsed.body} />
+                              </div>
+                            )}
+
+                            <div className="rounded-xl bg-teal-50/70 px-3 py-2 text-sm font-bold text-slate-950 ring-1 ring-teal-100">
+                              <span className="mr-1.5 text-[10px] font-black text-teal-700">答</span>
+                              <span className="math-inline">
+                                <MarkdownMath content={prob.answer} />
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Optional 1-Tap 〇 / × Buttons (pre-fills Step 2 picker) */}
+                        <div className="flex shrink-0 flex-col gap-1.5">
+                          <button
+                            type="button"
+                            disabled={isAlreadySubmitted}
+                            onClick={() => handleToggleMark(idx, 'correct')}
+                            className={`flex h-9 w-9 items-center justify-center rounded-xl border text-sm font-black transition disabled:opacity-45 ${
+                              isCorrect
+                                ? 'border-emerald-600 bg-emerald-600 text-white shadow-xs'
+                                : 'border-slate-200 bg-white text-slate-400 hover:border-emerald-400 hover:bg-emerald-50 hover:text-emerald-700'
+                            }`}
+                            title={`問${idx + 1}を〇にする`}
+                            aria-label={`問${idx + 1}を正解`}
+                          >
+                            〇
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isAlreadySubmitted}
+                            onClick={() => handleToggleMark(idx, 'wrong')}
+                            className={`flex h-9 w-9 items-center justify-center rounded-xl border text-sm font-black transition disabled:opacity-45 ${
+                              isWrong
+                                ? 'border-rose-600 bg-rose-600 text-white shadow-xs'
+                                : 'border-slate-200 bg-white text-slate-400 hover:border-rose-400 hover:bg-rose-50 hover:text-rose-700'
+                            }`}
+                            title={`問${idx + 1}を×にする`}
+                            aria-label={`問${idx + 1}を不正解`}
+                          >
+                            ×
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Step 1 Clean Sticky Bottom Bar */}
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-white px-5 py-3.5">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="font-bold text-slate-600">
+                  STEP {stepSummary.index + 1}（全{questionCount}問・合格 {passThreshold}%〜）
+                </span>
+                {wrongProblemNumbers.length > 0 && (
+                  <span className="rounded-md bg-rose-50 px-2 py-0.5 text-[11px] font-bold text-rose-700">
+                    仮マーク：× {wrongProblemNumbers.map((n) => `問${n}`).join('・')}
+                  </span>
+                )}
+              </div>
+
+              <button
+                type="button"
+                disabled={variantLoading || isAlreadySubmitted}
+                onClick={() => setSubmitStepOpen(true)}
+                className={`inline-flex items-center gap-1.5 rounded-xl px-6 py-2.5 text-sm font-black text-white shadow-sm transition disabled:cursor-not-allowed disabled:opacity-55 ${
                   isAlreadySubmitted
                     ? 'bg-slate-500'
-                    : willPass
-                      ? 'bg-teal-700 hover:bg-teal-800'
-                      : 'bg-amber-600 hover:bg-amber-700'
+                    : 'bg-teal-700 hover:bg-teal-800'
                 }`}
               >
                 <Check className="h-4 w-4" />
                 <span>
                   {isAlreadySubmitted
                     ? `送信済み（STEP ${stepSummary.index + 1}）`
-                    : willPass
-                      ? '合格結果を送信する'
-                      : '不合格（再挑戦）を送信する'}
+                    : '結果を送信する'}
                 </span>
               </button>
             </div>
-          </div>
-        </form>
+          </>
+        )}
       </div>
     </div>
   );
