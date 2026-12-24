@@ -1,11 +1,94 @@
 import { ALL_MICRO_STEPS, getStepSummary, resolveStepId } from './contentLoader';
 import type {
+  GroupAssignment,
   GroupColorKey,
   StepRange,
   StudentProgress,
   TeacherGroup,
   TestScope,
 } from '../types/curriculum';
+
+/**
+ * 指定生徒に対して、このグループ課題の区間が「自習モード禁止」になっているかを判定する。
+ * （生徒全体の selfStudyEnabled や他グループの課題には影響しない、このグループ課題限定の判定）
+ */
+export function isGroupAssignmentSelfStudyDisallowedForStudent(
+  assignment: GroupAssignment | undefined,
+  studentId: string
+): boolean {
+  if (!assignment) return false;
+  if (assignment.disallowSelfStudy) {
+    return !(assignment.selfStudyAllowedStudentIds ?? []).includes(studentId);
+  }
+  return (assignment.selfStudyBlockedStudentIds ?? []).includes(studentId);
+}
+
+/**
+ * グループ課題限定の自習モード設定（指定生徒たちを許可 or 禁止に更新した新しい GroupAssignment を返す）
+ */
+export function applyGroupAssignmentSelfStudyForStudents(
+  assignment: GroupAssignment,
+  targetStudentIds: string[],
+  allowSelfStudy: boolean,
+  updatedBy: string,
+  allMemberStudentIds?: string[]
+): GroupAssignment {
+  const targetSet = new Set(targetStudentIds);
+  const memberSet = allMemberStudentIds ? new Set(allMemberStudentIds) : null;
+
+  // グループ全員を一括切替する場合はベース設定（disallowSelfStudy）自体を切り替えてシンプルに保つ
+  if (
+    memberSet &&
+    memberSet.size > 0 &&
+    Array.from(memberSet).every((id) => targetSet.has(id))
+  ) {
+    const next: GroupAssignment = {
+      ...assignment,
+      updatedBy: updatedBy.slice(0, 100) || assignment.updatedBy,
+      updatedAt: new Date().toISOString(),
+    };
+    delete next.selfStudyBlockedStudentIds;
+    delete next.selfStudyAllowedStudentIds;
+    if (allowSelfStudy) {
+      delete next.disallowSelfStudy;
+    } else {
+      next.disallowSelfStudy = true;
+    }
+    return next;
+  }
+
+  const next: GroupAssignment = {
+    ...assignment,
+    updatedBy: updatedBy.slice(0, 100) || assignment.updatedBy,
+    updatedAt: new Date().toISOString(),
+  };
+
+  if (assignment.disallowSelfStudy) {
+    // デフォルト禁止モード：selfStudyAllowedStudentIds を増減
+    const allowed = new Set(assignment.selfStudyAllowedStudentIds ?? []);
+    for (const id of targetStudentIds) {
+      if (allowSelfStudy) allowed.add(id);
+      else allowed.delete(id);
+    }
+    const list = Array.from(allowed).slice(0, 500);
+    if (list.length > 0) next.selfStudyAllowedStudentIds = list;
+    else delete next.selfStudyAllowedStudentIds;
+    delete next.selfStudyBlockedStudentIds;
+  } else {
+    // デフォルト許可モード：selfStudyBlockedStudentIds を増減
+    const blocked = new Set(assignment.selfStudyBlockedStudentIds ?? []);
+    for (const id of targetStudentIds) {
+      if (allowSelfStudy) blocked.delete(id);
+      else blocked.add(id);
+    }
+    const list = Array.from(blocked).slice(0, 500);
+    if (list.length > 0) next.selfStudyBlockedStudentIds = list;
+    else delete next.selfStudyBlockedStudentIds;
+    delete next.selfStudyAllowedStudentIds;
+  }
+
+  return next;
+}
 
 export interface StepRangeSummary {
   range: StepRange;
@@ -229,6 +312,10 @@ export function getStudentAssignments(
     }
     const stat = buildAssignmentProgress(grp.assignment.ranges, completedSet, afterStepId);
     if (stat.totalCount === 0) continue;
+    const isDisallowedForStu = isGroupAssignmentSelfStudyDisallowedForStudent(
+      grp.assignment,
+      progress.studentId
+    );
     items.push({
       id: `grp:${grp.id}`,
       kind: 'group',
@@ -239,7 +326,7 @@ export function getStudentAssignments(
       title: grp.assignment.title || grp.name,
       dueDate: grp.assignment.dueDate,
       color: grp.color || 'indigo',
-      ...(grp.assignment.disallowSelfStudy ? { disallowSelfStudy: true } : {}),
+      ...(isDisallowedForStu ? { disallowSelfStudy: true } : {}),
       ranges: grp.assignment.ranges,
       ...stat,
     });

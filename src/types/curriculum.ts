@@ -164,6 +164,10 @@ export interface GroupAssignment {
   ranges: StepRange[];
   /** true のとき、この課題区間内のみ生徒の自習モード（自己採点提出）を禁止し教員確認必須にする */
   disallowSelfStudy?: boolean;
+  /** disallowSelfStudy が false/未設定のときに、この課題区間のみ個別に自習禁止とする生徒UID一覧 */
+  selfStudyBlockedStudentIds?: string[];
+  /** disallowSelfStudy が true のときに、この課題区間のみ個別に自習許可とする生徒UID一覧 */
+  selfStudyAllowedStudentIds?: string[];
   updatedBy: string;
   updatedAt: string;
 }

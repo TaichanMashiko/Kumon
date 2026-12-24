@@ -133,7 +133,7 @@ rules_version = '2';
 //
 //   Collection: /kumon_teacher_groups/{groupId}
 //     Document ID: 1..128 chars matching `^[a-zA-Z0-9_\-]+$` (e.g. `grp-${timestamp}-${rand}`, matches `id` field)
-//     Note: No PII (strictly NO email or studentNumber; memberStudentIds stores opaque student UIDs only).
+//     Note: No PII (strictly NO email or studentNumber; memberStudentIds and selfStudy*StudentIds store opaque student UIDs only).
 //           Readable by all signed-in users so students can view their assigned groups and homework scopes;
 //           create/update/delete restricted to verified teachers only.
 //     Fields:
@@ -144,7 +144,7 @@ rules_version = '2';
 //       - subjectLabel: string (optional, 0..60 chars)
 //       - color: string (required, 'indigo' | 'emerald' | 'rose' | 'amber' | 'sky' | 'violet' | 'orange' | 'teal')
 //       - memberStudentIds: list (required, <= 500 items; student Firebase Auth UIDs)
-//       - assignment: map (optional; title 1..80 chars, optional dueDate YYYY-MM-DD, ranges list of 1..30 StepRange maps [startStepId, endStepId, optional label <= 80 chars], optional disallowSelfStudy bool, updatedBy 1..100 chars, updatedAt ISO 8601)
+//       - assignment: map (optional; title 1..80 chars, optional dueDate YYYY-MM-DD, ranges list of 1..30 StepRange maps [startStepId, endStepId, optional label <= 80 chars], optional disallowSelfStudy bool, optional selfStudyBlockedStudentIds list <= 500 opaque student UIDs, optional selfStudyAllowedStudentIds list <= 500 opaque student UIDs, updatedBy 1..100 chars, updatedAt ISO 8601)
 //       - createdAt: string (required, immutable, ISO 8601 date string, 10..64 chars)
 //       - updatedAt: string (required, ISO 8601 date string, 10..64 chars)
 // =============================================================================
@@ -562,11 +562,17 @@ service cloud.firestore {
     function isValidKumonGroupAssignment(a) {
       return a is map
         && a.keys().hasAll(['title', 'ranges', 'updatedBy', 'updatedAt'])
-        && a.keys().hasOnly(['title', 'dueDate', 'ranges', 'disallowSelfStudy', 'updatedBy', 'updatedAt'])
+        && a.keys().hasOnly([
+          'title', 'dueDate', 'ranges', 'disallowSelfStudy',
+          'selfStudyBlockedStudentIds', 'selfStudyAllowedStudentIds',
+          'updatedBy', 'updatedAt'
+        ])
         && a.title is string && a.title.size() >= 1 && a.title.size() <= 80
         && (!('dueDate' in a) || isValidKumonShortDate(a.dueDate))
         && isValidKumonStepRanges(a.ranges)
         && (!('disallowSelfStudy' in a) || a.disallowSelfStudy is bool)
+        && (!('selfStudyBlockedStudentIds' in a) || (a.selfStudyBlockedStudentIds is list && a.selfStudyBlockedStudentIds.size() <= 500))
+        && (!('selfStudyAllowedStudentIds' in a) || (a.selfStudyAllowedStudentIds is list && a.selfStudyAllowedStudentIds.size() <= 500))
         && a.updatedBy is string && a.updatedBy.size() >= 1 && a.updatedBy.size() <= 100
         && isValidKumonIsoDate(a.updatedAt);
     }

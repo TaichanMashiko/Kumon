@@ -353,11 +353,19 @@ export function TeacherGroupManagerModal({
     setSaving(true);
     setErrorMsg(null);
     try {
+      const sameDisallowMode =
+        assignDisallowSelfStudy === Boolean(assignTargetGroup.assignment?.disallowSelfStudy);
       const assignment: GroupAssignment = {
         title: assignTitle.trim().slice(0, 80) || `${assignTargetGroup.name} 課題`,
         ...(useDueDate && assignDueDate ? { dueDate: assignDueDate } : {}),
         ranges: assignRanges,
         ...(assignDisallowSelfStudy ? { disallowSelfStudy: true } : {}),
+        ...(sameDisallowMode && assignTargetGroup.assignment?.selfStudyBlockedStudentIds?.length
+          ? { selfStudyBlockedStudentIds: assignTargetGroup.assignment.selfStudyBlockedStudentIds }
+          : {}),
+        ...(sameDisallowMode && assignTargetGroup.assignment?.selfStudyAllowedStudentIds?.length
+          ? { selfStudyAllowedStudentIds: assignTargetGroup.assignment.selfStudyAllowedStudentIds }
+          : {}),
         updatedBy: assignTargetGroup.teacherName || teacher.name,
         updatedAt: new Date().toISOString(),
       };

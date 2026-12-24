@@ -65,8 +65,10 @@ import {
   type StageGroup,
 } from '../lib/contentLoader';
 import {
+  applyGroupAssignmentSelfStudyForStudents,
   getTestScopeProgress,
   getTestScopeStepIdSet,
+  isGroupAssignmentSelfStudyDisallowedForStudent,
   summarizeStepRange,
 } from '../lib/testScopeUtils';
 import { buildAuthJsonHeaders } from '../lib/apiClient';
@@ -1021,8 +1023,8 @@ export function TeacherDashboard({
                             !selfOn ||
                             Boolean(prog?.selfStudyBlockedRanges?.length) ||
                             Boolean(prog?.testScope?.disallowSelfStudy) ||
-                            (studentGroupsById.get(stu.id) ?? []).some(
-                              (g) => g.assignment?.disallowSelfStudy
+                            (studentGroupsById.get(stu.id) ?? []).some((g) =>
+                              isGroupAssignmentSelfStudyDisallowedForStudent(g.assignment, stu.id)
                             );
 
                           return (
@@ -2011,40 +2013,28 @@ export function TeacherDashboard({
                   onChangeView={setGroupViewMode}
                   onStartGrading={(studentId) => setGradingStudentId(studentId)}
                   onSelectStudent={handleSelectStudent}
-                  onToggleSelfStudy={(studentId, enabled) => {
-                    onToggleSelfStudy(studentId, enabled);
-                    const stu = students.find((s) => s.id === studentId);
-                    showToast(
-                      `${stu?.name ?? '生徒'} の自習モードを${enabled ? 'ON' : 'OFF'}にしました`
-                    );
-                  }}
-                  onBulkToggleSelfStudy={(enabled, targetIds) => {
-                    onBulkToggleSelfStudy(enabled, targetIds);
-                    showToast(
-                      `${selectedCustomGroup.name} の${targetIds.length}名の自習モードを一括${enabled ? 'ON' : 'OFF'}にしました`
-                    );
-                  }}
-                  onToggleGroupDisallowSelfStudy={async (grp, disallow) => {
+                  onUpdateGroupSelfStudy={async (grp, targetIds, allowSelfStudy) => {
                     if (!grp.assignment) return;
-                    const nextAssignment = {
-                      ...grp.assignment,
-                      updatedBy: teacher.name || grp.assignment.updatedBy,
-                      updatedAt: new Date().toISOString(),
-                    };
-                    if (disallow) {
-                      nextAssignment.disallowSelfStudy = true;
-                    } else {
-                      delete nextAssignment.disallowSelfStudy;
-                    }
+                    const nextAssignment = applyGroupAssignmentSelfStudyForStudents(
+                      grp.assignment,
+                      targetIds,
+                      allowSelfStudy,
+                      teacher.name || grp.assignment.updatedBy,
+                      classScopedStudents.map((s) => s.id)
+                    );
                     await onSaveTeacherGroup({
                       ...grp,
                       assignment: nextAssignment,
                       updatedAt: new Date().toISOString(),
                     });
+                    const targetLabel =
+                      targetIds.length === 1
+                        ? students.find((s) => s.id === targetIds[0])?.name ?? '生徒'
+                        : `${targetIds.length}名`;
                     showToast(
-                      disallow
-                        ? `グループ「${grp.name}」の課題区間を自習禁止（先生確認必須）にしました`
-                        : `グループ「${grp.name}」の課題区間の自習禁止を解除しました`
+                      allowSelfStudy
+                        ? `「${grp.name}」の課題のみ、${targetLabel}の自習を許可しました（他単元には影響しません）`
+                        : `「${grp.name}」の課題のみ、${targetLabel}を自習禁止（先生確認必須）にしました`
                     );
                   }}
                   onOpenGroupManager={() => setGroupManagerState({ open: true })}
