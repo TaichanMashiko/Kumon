@@ -1,23 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
-  ArrowRight,
   BookOpen,
   Check,
   CheckCircle2,
   ClipboardCheck,
-  CornerUpLeft,
   Eye,
   EyeOff,
   Loader2,
   Lock,
   RotateCcw,
   X,
-  XCircle,
 } from 'lucide-react';
 import {
   ALL_MICRO_STEPS,
-  getRemediationSteps,
   getStepDocument,
   getStepSummary,
   getWorksheetData,
@@ -91,7 +87,6 @@ export function TeacherNotebookGradingModal({
   teacherGroups,
   preferredGroupId,
   onApproveStep,
-  onAssignStep,
   onVariantPoolChanged,
   onClose,
 }: TeacherNotebookGradingModalProps) {
@@ -155,17 +150,6 @@ export function TeacherNotebookGradingModal({
   const [showPrompts, setShowPrompts] = useState<boolean>(true);
   const [problemMarks, setProblemMarks] = useState<Record<number, 'correct' | 'wrong'>>({});
   const [comment, setComment] = useState<string>('');
-  const [lastSubmission, setLastSubmission] = useState<{
-    stepId: string;
-    stepNumber: number;
-    stepTitle: string;
-    passed: boolean;
-    accuracyPercent: number;
-    correctCount: number;
-    totalCount: number;
-    wrongProblemNumbers: number[];
-    nextStepId: string | null;
-  } | null>(null);
   const [submittedKey, setSubmittedKey] = useState<string | null>(null);
   const submittedKeyRef = useRef<string | null>(null);
   const [submitStepOpen, setSubmitStepOpen] = useState<boolean>(false);
@@ -398,7 +382,6 @@ export function TeacherNotebookGradingModal({
   const selectStep = (nextId: string) => {
     setActiveStepId(resolveStepId(nextId));
     setVariantOverride(null);
-    setLastSubmission(null);
     setSubmitStepOpen(false);
     submittedKeyRef.current = null;
     setSubmittedKey(null);
@@ -416,27 +399,6 @@ export function TeacherNotebookGradingModal({
     }
   };
 
-  const computeNextStepAfterPass = (gradedStepId: string): string | null => {
-    // 同じ課題・グループ内に次の未クリアがあれば優先
-    for (const asgn of studentAssignments) {
-      if (!asgn.stepIdSet.has(gradedStepId)) continue;
-      const pos = asgn.stepIds.indexOf(gradedStepId);
-      if (pos >= 0) {
-        for (let i = pos + 1; i < asgn.stepIds.length; i += 1) {
-          if (!completedSet.has(asgn.stepIds[i])) {
-            return asgn.stepIds[i];
-          }
-        }
-      }
-    }
-    // そうでなければカリキュラム上の次ステップ
-    const idx = ALL_MICRO_STEPS.findIndex((s) => s.id === gradedStepId);
-    if (idx >= 0 && idx + 1 < ALL_MICRO_STEPS.length) {
-      return ALL_MICRO_STEPS[idx + 1].id;
-    }
-    return null;
-  };
-
   const handleSubmitGrade = (e: React.FormEvent) => {
     e.preventDefault();
     if (variantLoading) return;
@@ -449,7 +411,7 @@ export function TeacherNotebookGradingModal({
 
     const variantId =
       activeVariantNum > 0 ? `${resolvedActiveStepId}-v${activeVariantNum}` : undefined;
-    const { passed } = onApproveStep(
+    onApproveStep(
       student.id,
       resolvedActiveStepId,
       accuracyPercent,
@@ -459,24 +421,9 @@ export function TeacherNotebookGradingModal({
       variantId,
       wrongProblemNumbers
     );
-    setSubmitStepOpen(false);
-    setLastSubmission({
-      stepId: resolvedActiveStepId,
-      stepNumber: stepSummary.index + 1,
-      stepTitle: stepSummary.title,
-      passed,
-      accuracyPercent,
-      correctCount,
-      totalCount: questionCount,
-      wrongProblemNumbers: [...wrongProblemNumbers],
-      nextStepId: passed ? computeNextStepAfterPass(resolvedActiveStepId) : null,
-    });
+    // 結果送信後はそのままポップアップを閉じて一覧へ戻る
+    onClose();
   };
-
-  const remediationSteps = useMemo(() => {
-    if (!lastSubmission || lastSubmission.passed) return [];
-    return getRemediationSteps(lastSubmission.stepId);
-  }, [lastSubmission]);
 
   return (
     <div
@@ -633,77 +580,6 @@ export function TeacherNotebookGradingModal({
             </form>
           </div>
         </div>
-
-        {/* Submission Result Banner (stays visible after recording so teacher can continue to next step or close) */}
-        {lastSubmission && (
-          <div
-            className={`flex flex-wrap items-center justify-between gap-2.5 border-b px-5 py-3 ${
-              lastSubmission.passed
-                ? 'border-emerald-200 bg-emerald-50 text-emerald-950'
-                : 'border-amber-200 bg-amber-50 text-amber-950'
-            }`}
-          >
-            <div className="flex items-center gap-2 text-xs font-bold">
-              {lastSubmission.passed ? (
-                <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
-              ) : (
-                <XCircle className="h-4 w-4 shrink-0 text-amber-600" />
-              )}
-              <span>
-                STEP {lastSubmission.stepNumber}（{lastSubmission.stepTitle}）：
-                {lastSubmission.passed
-                  ? `合格を送信しました！（${lastSubmission.correctCount}/${lastSubmission.totalCount}問・${lastSubmission.accuracyPercent}%）`
-                  : `再挑戦（やり直し類題）を記録しました（${lastSubmission.correctCount}/${lastSubmission.totalCount}問・${lastSubmission.accuracyPercent}%）`}
-                {lastSubmission.wrongProblemNumbers.length > 0 && (
-                  <span className="ml-1.5 rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-black text-rose-800">
-                    × {lastSubmission.wrongProblemNumbers.map((n) => `問${n}`).join('・')}
-                  </span>
-                )}
-              </span>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1.5">
-              {lastSubmission.passed && lastSubmission.nextStepId && (
-                <button
-                  type="button"
-                  onClick={() => selectStep(lastSubmission.nextStepId!)}
-                  className="inline-flex items-center gap-1 rounded-xl bg-emerald-700 px-3 py-1.5 text-xs font-black text-white shadow-2xs transition hover:bg-emerald-800"
-                >
-                  <span>
-                    次の STEP {getStepSummary(lastSubmission.nextStepId).index + 1} を続けて〇付け
-                  </span>
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </button>
-              )}
-              {!lastSubmission.passed &&
-                onAssignStep &&
-                remediationSteps.slice(0, 2).map((rem) => (
-                  <button
-                    key={rem.id}
-                    type="button"
-                    onClick={() => {
-                      onAssignStep(student.id, rem.id, {
-                        fromTargetStepId: lastSubmission.stepId,
-                        lastAccuracy: lastSubmission.accuracyPercent,
-                      });
-                      onClose();
-                    }}
-                    className="inline-flex items-center gap-1 rounded-xl border border-amber-400 bg-white px-2.5 py-1.5 text-[11px] font-bold text-amber-900 transition hover:bg-amber-600 hover:text-white"
-                  >
-                    <CornerUpLeft className="h-3 w-3" />
-                    <span>戻り学習へ：S{rem.index + 1} {rem.stage}</span>
-                  </button>
-                ))}
-              <button
-                type="button"
-                onClick={onClose}
-                className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100"
-              >
-                閉じる
-              </button>
-            </div>
-          </div>
-        )}
 
         {/* Main Body: Step 1 (Answer Key) OR Step 2 (Wrong Problem Number Selection & Submit) */}
         {submitStepOpen ? (
