@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  CornerUpLeft,
   Eye,
   EyeOff,
   FlaskConical,
@@ -18,12 +19,14 @@ import {
   RotateCw,
   Shuffle,
   Sparkles,
+  Trophy,
   X,
 } from 'lucide-react';
 import {
   ALL_MICRO_STEPS,
   getRemediationSteps,
   getStepDocument,
+  getStepSummary,
   getWorksheetData,
   MICRO_STEPS_BY_ID,
   resolveStepId,
@@ -52,6 +55,7 @@ import {
   type StudentStandingsSummary,
 } from '../lib/standings';
 import type {
+  ApprovalRecord,
   StudentProgress,
   UserAccount,
   VariantProblemSet,
@@ -502,6 +506,78 @@ export function StudentDashboard({
       changes: string[];
     };
   } | null>(null);
+
+  // 教員から採点結果（合格/不合格）が届いたときに、生徒がクリックして消すまで全画面表示する通知オーバーレイ
+  const dismissedTeacherGradesKey = `mathstep_dismissed_teacher_grades_v1_${user.id}`;
+  const [teacherGradeNotice, setTeacherGradeNotice] = useState<ApprovalRecord | null>(null);
+  const seenTeacherGradeIdsRef = useRef<Set<string>>(new Set());
+  const teacherGradeInitRef = useRef<boolean>(false);
+
+  const dismissTeacherGradeNotice = (approvalId: string) => {
+    try {
+      const raw = localStorage.getItem(dismissedTeacherGradesKey);
+      const parsed = raw ? (JSON.parse(raw) as string[]) : [];
+      const merged = Array.from(new Set([...(Array.isArray(parsed) ? parsed : []), approvalId])).slice(-80);
+      localStorage.setItem(dismissedTeacherGradesKey, JSON.stringify(merged));
+    } catch {
+      // ignore
+    }
+    seenTeacherGradeIdsRef.current.add(approvalId);
+    setTeacherGradeNotice(null);
+  };
+
+  useEffect(() => {
+    const approvals = progress.approvals ?? [];
+    let dismissedSet = new Set<string>();
+    try {
+      const raw = localStorage.getItem(dismissedTeacherGradesKey);
+      const parsed = raw ? (JSON.parse(raw) as string[]) : [];
+      if (Array.isArray(parsed)) dismissedSet = new Set(parsed);
+    } catch {
+      // ignore
+    }
+
+    const RECENT_WINDOW_MS = 15 * 60 * 1000; // 15分以内に送信された教員採点のみ対象（過去履歴の誤発火を防止）
+    const now = Date.now();
+
+    if (!teacherGradeInitRef.current) {
+      if (approvals.length === 0) return;
+      teacherGradeInitRef.current = true;
+      for (const a of approvals) {
+        seenTeacherGradeIdsRef.current.add(a.id);
+      }
+      const latest = approvals[0];
+      if (
+        latest &&
+        latest.mode === 'teacher' &&
+        !dismissedSet.has(latest.id)
+      ) {
+        const ts = Date.parse(latest.approvedAt);
+        if (!Number.isNaN(ts) && now - ts <= RECENT_WINDOW_MS) {
+          setTeacherGradeNotice(latest);
+        }
+      }
+      return;
+    }
+
+    const unseen = approvals.filter((a) => !seenTeacherGradeIdsRef.current.has(a.id));
+    if (unseen.length === 0) return;
+    for (const a of unseen) {
+      seenTeacherGradeIdsRef.current.add(a.id);
+    }
+    const newestTeacher = unseen.find(
+      (a) =>
+        a.mode === 'teacher' &&
+        !dismissedSet.has(a.id) &&
+        (() => {
+          const ts = Date.parse(a.approvedAt);
+          return Number.isNaN(ts) || now - ts <= RECENT_WINDOW_MS;
+        })()
+    );
+    if (newestTeacher) {
+      setTeacherGradeNotice(newestTeacher);
+    }
+  }, [progress.approvals, dismissedTeacherGradesKey]);
 
   // Load or generate shared variant set (PRIME steps load AI supplements from v0; other steps on v1+)
   useEffect(() => {
@@ -1867,6 +1943,227 @@ export function StudentDashboard({
           </button>
         </form>
       )}
+
+      {/* Teacher Grading Result Full-Screen Overlay (stays until student clicks to dismiss) */}
+      {teacherGradeNotice && (() => {
+        const gradedStepId = resolveStepId(teacherGradeNotice.stepId);
+        const gradedSum = getStepSummary(gradedStepId);
+        const isPassed = teacherGradeNotice.passed;
+        const alreadySwitchedToNext = isPassed && gradedStepId !== activeStepId;
+        const retryVariantNum = progress.activeVariantByStep?.[gradedStepId] ?? 1;
+        const nextAssignmentStepId = (() => {
+          if (!isPassed || alreadySwitchedToNext) return null;
+          for (const asgn of studentAssignments) {
+            if (!asgn.stepIdSet.has(gradedStepId)) continue;
+            const pos = asgn.stepIds.indexOf(gradedStepId);
+            if (pos >= 0) {
+              for (let i = pos + 1; i < asgn.stepIds.length; i += 1) {
+                if (!completedSet.has(asgn.stepIds[i])) {
+                  return asgn.stepIds[i];
+                }
+              }
+            }
+          }
+          return null;
+        })();
+        const nextAssignmentSum = nextAssignmentStepId
+          ? getStepSummary(nextAssignmentStepId)
+          : null;
+        const gradedRemediations = !isPassed ? getRemediationSteps(gradedStepId) : [];
+
+        return (
+          <div
+            className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/70 px-4 backdrop-blur-sm"
+            role="dialog"
+            aria-modal="true"
+            aria-label={isPassed ? '先生から合格のお知らせ' : '先生から再挑戦のお知らせ'}
+          >
+            <div className="w-full max-w-lg overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xl">
+              {/* Top Celebratory / Retry Banner */}
+              <div
+                className={`px-6 py-6 text-center text-white ${
+                  isPassed
+                    ? 'bg-gradient-to-br from-emerald-600 via-teal-600 to-cyan-700'
+                    : 'bg-gradient-to-br from-amber-500 via-orange-500 to-rose-600'
+                }`}
+              >
+                <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-white/20 shadow-inner ring-2 ring-white/40">
+                  {isPassed ? (
+                    <Trophy className="h-9 w-9 text-amber-200" />
+                  ) : (
+                    <RotateCw className="h-9 w-9 text-white" />
+                  )}
+                </div>
+                <div className="mt-3 inline-flex items-center gap-1 rounded-full bg-black/20 px-3 py-1 text-[11px] font-black tracking-wide">
+                  <Sparkles className="h-3.5 w-3.5" />
+                  <span>{teacherGradeNotice.approvedBy || '先生'} から採点結果が届きました</span>
+                </div>
+                <h2 className="mt-2.5 text-2xl font-black tracking-tight sm:text-3xl">
+                  {isPassed ? '合格おめでとう！' : '不合格・もう一回チャレンジ！'}
+                </h2>
+              </div>
+
+              {/* Result Details */}
+              <div className="space-y-4 p-6">
+                <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-center">
+                  <div className="flex flex-wrap items-center justify-center gap-1.5 text-xs font-bold text-slate-600">
+                    <span className="rounded-md bg-slate-900 px-2 py-0.5 font-mono text-[11px] font-black text-white">
+                      STEP {gradedSum.index + 1}
+                    </span>
+                    <span className="text-slate-900">{gradedSum.title}</span>
+                  </div>
+
+                  <div className="mt-2 flex items-baseline justify-center gap-2">
+                    {teacherGradeNotice.correctCount !== undefined &&
+                    teacherGradeNotice.totalCount !== undefined ? (
+                      <span className="font-mono text-2xl font-black text-slate-900">
+                        {teacherGradeNotice.correctCount} / {teacherGradeNotice.totalCount} 問正解
+                      </span>
+                    ) : null}
+                    <span
+                      className={`rounded-lg px-2.5 py-0.5 font-mono text-lg font-black ${
+                        isPassed
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : 'bg-rose-100 text-rose-800'
+                      }`}
+                    >
+                      {teacherGradeNotice.accuracyPercent}%
+                    </span>
+                  </div>
+
+                  {teacherGradeNotice.wrongProblemNumbers &&
+                    teacherGradeNotice.wrongProblemNumbers.length > 0 && (
+                      <div className="mt-2.5 inline-flex flex-wrap items-center justify-center gap-1 rounded-xl bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-800 ring-1 ring-rose-200">
+                        <span>間違えた問題：</span>
+                        <span>
+                          {teacherGradeNotice.wrongProblemNumbers
+                            .map((n) => `問${n}`)
+                            .join('・')}
+                        </span>
+                      </div>
+                    )}
+
+                  {teacherGradeNotice.comment && (
+                    <div className="mt-2.5 rounded-xl bg-white px-3 py-2 text-xs font-semibold text-slate-700 ring-1 ring-slate-200">
+                      先生からのコメント：「{teacherGradeNotice.comment}」
+                    </div>
+                  )}
+                </div>
+
+                {/* Clear Screen-State Notice so students never accidentally skip ahead */}
+                {isPassed ? (
+                  alreadySwitchedToNext ? (
+                    <div className="rounded-2xl border-2 border-teal-300 bg-teal-50/90 p-4 text-left">
+                      <div className="flex items-center gap-1.5 text-xs font-black text-teal-900">
+                        <CheckCircle2 className="h-4 w-4 shrink-0 text-teal-700" />
+                        <span>画面はすでに次のステップに切り替わっています！</span>
+                      </div>
+                      <p className="mt-1.5 text-xs font-bold text-slate-800">
+                        現在の画面：
+                        <span className="ml-1 rounded bg-teal-700 px-1.5 py-0.5 font-mono text-[11px] font-black text-white">
+                          STEP {stepIndex + 1}
+                        </span>{' '}
+                        {activeStep.frontmatter.title}
+                      </p>
+                      <p className="mt-1 text-[11px] font-medium text-teal-800">
+                        自分でステップを進め直す必要はありません。ボタンを押して、このまま目の前の問題に取り組んでください。
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="rounded-2xl border-2 border-emerald-200 bg-emerald-50/80 p-4 text-left">
+                      <div className="flex items-center gap-1.5 text-xs font-black text-emerald-900">
+                        <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700" />
+                        <span>STEP {gradedSum.index + 1} が「クリア済」になりました！</span>
+                      </div>
+                      <p className="mt-1 text-[11px] font-medium text-emerald-800">
+                        {nextAssignmentSum
+                          ? `下のボタンから次の課題（STEP ${nextAssignmentSum.index + 1}）へすぐ進めます。`
+                          : '上の「ステップ・宿題を選ぶ」から次のステップへ進んでください。'}
+                      </p>
+                    </div>
+                  )
+                ) : (
+                  <div className="rounded-2xl border-2 border-amber-300 bg-amber-50/90 p-4 text-left">
+                    <div className="flex items-center gap-1.5 text-xs font-black text-amber-950">
+                      <RotateCw className="h-4 w-4 shrink-0 text-amber-700" />
+                      <span>
+                        画面はすでに「やり直し #{retryVariantNum}」の新しい問題に切り替わっています！
+                      </span>
+                    </div>
+                    <p className="mt-1 text-[11px] font-medium text-amber-900">
+                      間違えた問題に気をつけて、もう一度ノートに解き直しましょう。
+                    </p>
+                  </div>
+                )}
+
+                {/* Action Buttons (Explicit click required to dismiss) */}
+                <div className="space-y-2 pt-1">
+                  {nextAssignmentSum && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedViewStepId(nextAssignmentSum.id);
+                        dismissTeacherGradeNotice(teacherGradeNotice.id);
+                      }}
+                      className="flex w-full items-center justify-center gap-2 rounded-2xl bg-teal-700 px-5 py-3.5 text-sm font-black text-white shadow-md transition hover:bg-teal-800"
+                    >
+                      <span>
+                        次の課題 STEP {nextAssignmentSum.index + 1} へ進む
+                      </span>
+                      <ArrowRight className="h-4 w-4" />
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => dismissTeacherGradeNotice(teacherGradeNotice.id)}
+                    className={`flex w-full items-center justify-center gap-2 rounded-2xl px-5 py-3.5 text-sm font-black shadow-md transition ${
+                      nextAssignmentSum
+                        ? 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 shadow-none'
+                        : isPassed
+                          ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                          : 'bg-amber-600 text-white hover:bg-amber-700'
+                    }`}
+                  >
+                    <Check className="h-4 w-4" />
+                    <span>
+                      {isPassed
+                        ? alreadySwitchedToNext
+                          ? `OK・STEP ${stepIndex + 1} を始める`
+                          : 'OK・確認しました'
+                        : `OK・やり直し #${retryVariantNum} に取り組む`}
+                    </span>
+                  </button>
+
+                  {!isPassed && gradedRemediations.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const rem = gradedRemediations[0];
+                        dismissTeacherGradeNotice(teacherGradeNotice.id);
+                        setSelectedViewStepId(null);
+                        onStartRemediation(
+                          rem.id,
+                          gradedStepId,
+                          teacherGradeNotice.accuracyPercent,
+                          '先生の採点で不合格だったため前提単元へ戻る'
+                        );
+                      }}
+                      className="flex w-full items-center justify-center gap-1.5 rounded-2xl border border-amber-300 bg-amber-50/70 px-4 py-2.5 text-xs font-bold text-amber-950 transition hover:bg-amber-100"
+                    >
+                      <CornerUpLeft className="h-3.5 w-3.5" />
+                      <span>
+                        前の関連ステップ（{gradedRemediations[0].stage}・STEP{' '}
+                        {gradedRemediations[0].index + 1}）に戻って復習する
+                      </span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Confirmation Modal Before Submitting Grade (Wrong Problem Number Picker + Double-Click Guard) */}
       {confirmOpen && !isVariantBusy && (
