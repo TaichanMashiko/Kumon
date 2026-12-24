@@ -7,6 +7,7 @@ import {
   FolderKanban,
   Lock,
   Search,
+  Unlock,
   User,
   Users,
   X,
@@ -33,6 +34,9 @@ interface GroupGradingRosterCardProps {
   onChangeView: (view: 'list' | 'analytics') => void;
   onStartGrading: (studentId: string) => void;
   onSelectStudent: (studentId: string) => void;
+  onToggleSelfStudy: (studentId: string, enabled: boolean) => void;
+  onBulkToggleSelfStudy: (enabled: boolean, targetStudentIds: string[]) => void;
+  onToggleGroupDisallowSelfStudy?: (group: TeacherGroup, disallow: boolean) => Promise<void>;
   onOpenGroupManager: () => void;
 }
 
@@ -57,11 +61,15 @@ export function GroupGradingRosterCard({
   onChangeView,
   onStartGrading,
   onSelectStudent,
+  onToggleSelfStudy,
+  onBulkToggleSelfStudy,
+  onToggleGroupDisallowSelfStudy,
   onOpenGroupManager,
 }: GroupGradingRosterCardProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [sortMode, setSortMode] = useState<'number' | 'remaining' | 'recent'>('number');
   const [classFilter, setClassFilter] = useState<string>('ALL');
+  const [togglingGroupLock, setTogglingGroupLock] = useState(false);
 
   const theme = getGroupColorTheme(group.color);
 
@@ -116,6 +124,7 @@ export function GroupGradingRosterCard({
         return {
           student: stu,
           shortClass,
+          selfOn: Boolean(prog?.selfStudyEnabled),
           completedInGroup,
           totalInGroup: assignmentStepIds.length,
           remainingInGroup:
@@ -164,6 +173,17 @@ export function GroupGradingRosterCard({
     sortMode,
   ]);
 
+  const selfStudyOnCount = useMemo(
+    () => rows.filter((r) => r.selfOn).length,
+    [rows]
+  );
+  const visibleStudentIds = useMemo(
+    () => rows.map((r) => r.student.id),
+    [rows]
+  );
+  const isFiltered = classFilter !== 'ALL' || searchQuery.trim().length > 0;
+  const groupDisallowOn = Boolean(group.assignment?.disallowSelfStudy);
+
   return (
     <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs">
       {/* Compact Group Header Bar */}
@@ -186,12 +206,47 @@ export function GroupGradingRosterCard({
               </span>
             </span>
           )}
-          {group.assignment?.disallowSelfStudy && (
+          {group.assignment && onToggleGroupDisallowSelfStudy ? (
+            <button
+              type="button"
+              disabled={togglingGroupLock}
+              onClick={async () => {
+                setTogglingGroupLock(true);
+                try {
+                  await onToggleGroupDisallowSelfStudy(group, !groupDisallowOn);
+                } finally {
+                  setTogglingGroupLock(false);
+                }
+              }}
+              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10.5px] font-black transition disabled:opacity-50 ${
+                groupDisallowOn
+                  ? 'bg-rose-600 text-white shadow-2xs hover:bg-rose-700'
+                  : 'bg-white/90 text-slate-600 ring-1 ring-slate-300 hover:bg-rose-50 hover:text-rose-700 hover:ring-rose-300'
+              }`}
+              title={
+                groupDisallowOn
+                  ? 'クリックでこの課題区間の自習禁止を解除'
+                  : 'クリックでこの課題区間のみ自習モード禁止（先生確認必須）にする'
+              }
+            >
+              {groupDisallowOn ? (
+                <>
+                  <Lock className="h-3 w-3" />
+                  <span>この課題：自習禁止中</span>
+                </>
+              ) : (
+                <>
+                  <Unlock className="h-3 w-3" />
+                  <span>この課題：自習許可中</span>
+                </>
+              )}
+            </button>
+          ) : groupDisallowOn ? (
             <span className="inline-flex items-center gap-0.5 rounded-full bg-rose-600 px-2.5 py-0.5 text-[10.5px] font-black text-white">
               <Lock className="h-3 w-3" />
               自習禁止（先生確認）
             </span>
-          )}
+          ) : null}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -332,6 +387,34 @@ export function GroupGradingRosterCard({
                       </button>
                     ))}
                   </div>
+
+                  {/* Group Bulk Self-Study Controls */}
+                  {rows.length > 0 && (
+                    <div className="flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50/70 px-2.5 py-1 text-[11px]">
+                      <span className="font-bold text-blue-950">
+                        {isFiltered ? `表示中${rows.length}名` : 'グループ一括'} 自習
+                        <span className="ml-1 font-mono text-[10px] text-blue-700">
+                          ({selfStudyOnCount}/{rows.length})
+                        </span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => onBulkToggleSelfStudy(true, visibleStudentIds)}
+                        className="rounded-md bg-blue-600 px-2 py-0.5 text-[10.5px] font-black text-white shadow-2xs transition hover:bg-blue-700"
+                        title="このグループの生徒全員の自習モードを一括ONにする"
+                      >
+                        全員ON
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onBulkToggleSelfStudy(false, visibleStudentIds)}
+                        className="rounded-md border border-slate-300 bg-white px-2 py-0.5 text-[10.5px] font-black text-slate-700 transition hover:bg-slate-900 hover:text-white"
+                        title="このグループの生徒全員の自習モードを一括OFFにする"
+                      >
+                        全員OFF
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -433,8 +516,21 @@ export function GroupGradingRosterCard({
                           </div>
                         </div>
 
-                        {/* Right: Primary 〇付け Button + Optional Detail Icon */}
+                        {/* Right: Self-Study Toggle + Primary 〇付け Button + Optional Detail Icon */}
                         <div className="flex shrink-0 items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => onToggleSelfStudy(row.student.id, !row.selfOn)}
+                            className={`rounded-xl px-3 py-2 text-xs font-black transition ${
+                              row.selfOn
+                                ? 'bg-blue-600 text-white shadow-2xs hover:bg-blue-700'
+                                : 'border border-slate-200 bg-white text-slate-500 hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700'
+                            }`}
+                            title={`${row.student.name} の自習モード：現在${row.selfOn ? 'ON' : 'OFF'}（クリックで切替）`}
+                          >
+                            {row.selfOn ? '自習 ON' : '自習 OFF'}
+                          </button>
+
                           <button
                             type="button"
                             onClick={() => onSelectStudent(row.student.id)}

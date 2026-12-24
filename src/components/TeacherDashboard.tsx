@@ -2011,6 +2011,42 @@ export function TeacherDashboard({
                   onChangeView={setGroupViewMode}
                   onStartGrading={(studentId) => setGradingStudentId(studentId)}
                   onSelectStudent={handleSelectStudent}
+                  onToggleSelfStudy={(studentId, enabled) => {
+                    onToggleSelfStudy(studentId, enabled);
+                    const stu = students.find((s) => s.id === studentId);
+                    showToast(
+                      `${stu?.name ?? '生徒'} の自習モードを${enabled ? 'ON' : 'OFF'}にしました`
+                    );
+                  }}
+                  onBulkToggleSelfStudy={(enabled, targetIds) => {
+                    onBulkToggleSelfStudy(enabled, targetIds);
+                    showToast(
+                      `${selectedCustomGroup.name} の${targetIds.length}名の自習モードを一括${enabled ? 'ON' : 'OFF'}にしました`
+                    );
+                  }}
+                  onToggleGroupDisallowSelfStudy={async (grp, disallow) => {
+                    if (!grp.assignment) return;
+                    const nextAssignment = {
+                      ...grp.assignment,
+                      updatedBy: teacher.name || grp.assignment.updatedBy,
+                      updatedAt: new Date().toISOString(),
+                    };
+                    if (disallow) {
+                      nextAssignment.disallowSelfStudy = true;
+                    } else {
+                      delete nextAssignment.disallowSelfStudy;
+                    }
+                    await onSaveTeacherGroup({
+                      ...grp,
+                      assignment: nextAssignment,
+                      updatedAt: new Date().toISOString(),
+                    });
+                    showToast(
+                      disallow
+                        ? `グループ「${grp.name}」の課題区間を自習禁止（先生確認必須）にしました`
+                        : `グループ「${grp.name}」の課題区間の自習禁止を解除しました`
+                    );
+                  }}
                   onOpenGroupManager={() => setGroupManagerState({ open: true })}
                 />
               )}
