@@ -81,12 +81,12 @@ export function Navbar({
   return (
     <header className="sticky top-0 z-30 border-b border-teal-900/10 bg-white/95 backdrop-blur-md">
       <div
-        className={`mx-auto flex h-14 items-center justify-between gap-2 px-4 sm:px-6 ${
+        className={`mx-auto flex min-h-14 flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-4 py-1.5 sm:px-6 ${
           isTeacher ? 'max-w-[1440px] lg:px-10' : 'max-w-6xl'
         }`}
       >
         {/* Left: App Brand */}
-        <div className="flex min-w-0 items-center gap-2">
+        <div className="flex min-w-0 shrink-0 items-center gap-2">
           <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-teal-700 text-white shadow-xs">
             <BookOpen className="h-4 w-4" />
           </div>
@@ -142,7 +142,7 @@ export function Navbar({
         </div>
 
         {/* Right: Context Controls */}
-        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-1.5 sm:gap-2">
           {/* 生徒用：目標設定＆「今日は残り〇STEP」横長見やすいゴールピル */}
           {isStudent && onOpenStudentGoalModal && (
             <button

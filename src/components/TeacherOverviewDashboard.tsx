@@ -725,10 +725,10 @@ export function TeacherOverviewDashboard({
                 return (
                   <div
                     key={item.student.id}
-                    className="group relative flex items-center gap-3 overflow-hidden rounded-xl border border-neutral-200/80 bg-white py-2.5 pr-2.5 pl-3.5 transition hover:border-teal-300 hover:shadow-2xs"
+                    className="group relative flex shrink-0 items-center gap-3 rounded-xl border border-neutral-200/80 bg-white py-2.5 pr-2.5 pl-3.5 transition hover:border-teal-300 hover:shadow-2xs"
                   >
                     {/* Left severity stripe */}
-                    <span className={`absolute inset-y-0 left-0 w-1 ${accentBar}`} />
+                    <span className={`absolute inset-y-0 left-0 w-1 rounded-l-xl ${accentBar}`} />
 
                     {/* Initial avatar */}
                     <span

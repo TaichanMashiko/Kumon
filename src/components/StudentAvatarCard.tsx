@@ -251,7 +251,7 @@ export function StudentAvatarCard({
                       今週
                     </span>
                     <div className="leading-tight">
-                      <div className="text-[10px] font-bold opacity-75">解いた問題</div>
+                      <div className="whitespace-nowrap text-[10px] font-bold opacity-75">解いた問題</div>
                       <div className="flex items-baseline gap-0.5">
                         <span
                           className={`text-2xl font-black tabular-nums leading-none ${tier.accentNumClass}`}
@@ -264,7 +264,7 @@ export function StudentAvatarCard({
                   </div>
 
                   <div className="border-l border-current/15 pl-3 text-right leading-tight">
-                    <div className="text-[10px] font-bold opacity-75">進んだステップ</div>
+                    <div className="whitespace-nowrap text-[10px] font-bold opacity-75">進んだステップ</div>
                     <div className="flex items-baseline justify-end gap-0.5">
                       <span className="text-xl font-black tabular-nums leading-none">
                         +{weeklyClearedCount}

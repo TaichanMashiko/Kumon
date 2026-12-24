@@ -451,7 +451,7 @@ export function TeacherNotebookGradingModal({
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top Header */}
-        <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-slate-200 bg-slate-50 px-5 py-3.5">
+        <div className="flex items-start justify-between gap-3 border-b border-slate-200 bg-slate-50 px-5 py-3.5">
           <div className="flex min-w-0 items-center gap-3">
             <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-rose-600 text-white shadow-xs">
               <ClipboardCheck className="h-5 w-5" />
@@ -501,7 +501,7 @@ export function TeacherNotebookGradingModal({
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2">
             <button
               type="button"
               onClick={() => setShowPrompts((v) => !v)}

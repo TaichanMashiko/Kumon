@@ -17,20 +17,13 @@ import {
 import { getGroupColorTheme } from '../lib/groupColors';
 import type { TeacherGroup } from '../types/curriculum';
 
-export interface TeacherLauncherClassItem {
-  label: string;
-  count: number;
-}
-
 interface TeacherFeatureLauncherProps {
   totalStudentCount: number;
-  classTabs: TeacherLauncherClassItem[];
   teacherGroups: TeacherGroup[];
   selectedClassKey: string;
   pendingFirstLoginCount: number;
   openFeedbackCount: number;
   sharedVariantCount: number;
-  onSelectClassKey: (key: string) => void;
   onSelectGroupForGrading: (groupId: string) => void;
   onOpenRoster: () => void;
   onOpenGroupManager: () => void;
@@ -47,13 +40,11 @@ const LAUNCHER_COLLAPSED_KEY = 'mathstep_teacher_launcher_collapsed_v1';
 
 export function TeacherFeatureLauncher({
   totalStudentCount,
-  classTabs,
   teacherGroups,
   selectedClassKey,
   pendingFirstLoginCount,
   openFeedbackCount,
   sharedVariantCount,
-  onSelectClassKey,
   onSelectGroupForGrading,
   onOpenRoster,
   onOpenGroupManager,
@@ -226,9 +217,9 @@ export function TeacherFeatureLauncher({
       </div>
 
       {!collapsed && (
-        <div className="space-y-4 p-4 sm:p-5">
-          {/* 1. Classi-Style App Icon Tile Grid (2 cols mobile, 4 cols tablet, 8 cols desktop) */}
-          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-8">
+        <div className="space-y-3.5 p-4 sm:p-5">
+          {/* 1. Classi-Style App Icon Tile Grid (2 cols mobile, 4 cols desktop -> 2 clean spacious rows) */}
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
             {featureTiles.map((tile) => {
               const Icon = tile.icon;
               return (
@@ -236,7 +227,7 @@ export function TeacherFeatureLauncher({
                   key={tile.id}
                   type="button"
                   onClick={tile.onClick}
-                  className={`group relative flex flex-col items-center rounded-2xl border border-slate-200/80 bg-white px-2.5 py-3.5 text-center transition hover:-translate-y-0.5 hover:shadow-sm ${tile.hoverRing}`}
+                  className={`group relative flex items-center gap-3 rounded-2xl border border-slate-200/80 bg-white px-3.5 py-3 text-left transition hover:-translate-y-0.5 hover:shadow-sm ${tile.hoverRing}`}
                 >
                   {tile.badge && (
                     <span
@@ -246,92 +237,56 @@ export function TeacherFeatureLauncher({
                     </span>
                   )}
                   <span
-                    className={`flex h-11 w-11 items-center justify-center rounded-2xl shadow-sm transition group-hover:scale-105 ${tile.iconBg}`}
+                    className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl shadow-sm transition group-hover:scale-105 ${tile.iconBg}`}
                   >
                     <Icon className="h-5 w-5" />
                   </span>
-                  <span className="mt-2.5 text-xs font-black text-slate-900">
-                    {tile.title}
-                  </span>
-                  <span className="mt-0.5 line-clamp-2 text-[10px] font-medium leading-tight text-slate-400">
-                    {tile.subtitle}
-                  </span>
+                  <div className="min-w-0 flex-1 pr-6">
+                    <div className="truncate text-xs font-black text-slate-900">
+                      {tile.title}
+                    </div>
+                    <div className="mt-0.5 text-[10.5px] font-medium leading-snug text-slate-500">
+                      {tile.subtitle}
+                    </div>
+                  </div>
                 </button>
               );
             })}
           </div>
 
-          {/* 2. Quick Access Strip: Groups (Direct 〇付け) & Classes (LoyloNote / Google Classroom Style) */}
-          {(teacherGroups.length > 0 || classTabs.length > 0) && (
-            <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3.5">
-              {teacherGroups.length > 0 && (
-                <>
-                  <span className="inline-flex items-center gap-1 text-[11px] font-black text-rose-700">
-                    <ClipboardCheck className="h-3.5 w-3.5" />
-                    <span>グループ〇付け：</span>
-                  </span>
-                  {teacherGroups.map((grp) => {
-                    const theme = getGroupColorTheme(grp.color);
-                    const active = selectedClassKey === `GROUP:${grp.id}`;
-                    return (
-                      <button
-                        key={`quick-grp-${grp.id}`}
-                        type="button"
-                        onClick={() => onSelectGroupForGrading(grp.id)}
-                        className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-black transition ${
-                          active
-                            ? theme.tabActive
-                            : `${theme.cardBorder} ${theme.cardBg} ${theme.text} hover:brightness-95`
-                        }`}
-                      >
-                        <span
-                          className={`h-2 w-2 rounded-full ${
-                            active ? 'bg-white' : theme.dot
-                          }`}
-                        />
-                        <span>{grp.name}</span>
-                        <span className="font-mono text-[10px] opacity-80">
-                          ({grp.memberStudentIds?.length ?? 0}名)
-                        </span>
-                      </button>
-                    );
-                  })}
-                </>
-              )}
-
-              {classTabs.length > 0 && (
-                <>
-                  {teacherGroups.length > 0 && (
-                    <span className="mx-1 hidden h-4 w-px bg-slate-200 sm:inline-block" />
-                  )}
-                  <span className="text-[11px] font-bold text-slate-500">クラス：</span>
+          {/* 2. Quick Access Strip: Direct Group 〇付け Shortcuts (no duplicate class pills) */}
+          {teacherGroups.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
+              <span className="inline-flex items-center gap-1 text-[11px] font-black text-rose-700">
+                <ClipboardCheck className="h-3.5 w-3.5" />
+                <span>グループ〇付けをすぐ開く：</span>
+              </span>
+              {teacherGroups.map((grp) => {
+                const theme = getGroupColorTheme(grp.color);
+                const active = selectedClassKey === `GROUP:${grp.id}`;
+                return (
                   <button
+                    key={`quick-grp-${grp.id}`}
                     type="button"
-                    onClick={() => onSelectClassKey('ALL')}
-                    className={`rounded-xl px-2.5 py-1 text-[11px] font-bold transition ${
-                      selectedClassKey === 'ALL'
-                        ? 'bg-slate-900 text-white'
-                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    onClick={() => onSelectGroupForGrading(grp.id)}
+                    className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-black transition ${
+                      active
+                        ? theme.tabActive
+                        : `${theme.cardBorder} ${theme.cardBg} ${theme.text} hover:brightness-95`
                     }`}
                   >
-                    全クラス ({totalStudentCount})
-                  </button>
-                  {classTabs.map((ct) => (
-                    <button
-                      key={`quick-cls-${ct.label}`}
-                      type="button"
-                      onClick={() => onSelectClassKey(ct.label)}
-                      className={`rounded-xl px-2.5 py-1 text-[11px] font-bold transition ${
-                        selectedClassKey === ct.label
-                          ? 'bg-teal-700 text-white'
-                          : 'bg-slate-100 text-slate-600 hover:bg-teal-50 hover:text-teal-900'
+                    <span
+                      className={`h-2 w-2 rounded-full ${
+                        active ? 'bg-white' : theme.dot
                       }`}
-                    >
-                      {ct.label} ({ct.count})
-                    </button>
-                  ))}
-                </>
-              )}
+                    />
+                    <span>{grp.name}</span>
+                    <span className="font-mono text-[10px] opacity-80">
+                      ({grp.memberStudentIds?.length ?? 0}名)
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           )}
         </div>

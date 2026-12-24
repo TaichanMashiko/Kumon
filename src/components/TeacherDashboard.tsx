@@ -1826,10 +1826,10 @@ export function TeacherDashboard({
         </>
       )}
 
-      {/* Whisper-Thin Workspace Bar (No heavy duplicate header, no pre-selected student!) */}
+      {/* Whisper-Thin Workspace Bar (No horizontal scrollbar; wraps cleanly) */}
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2.5">
         {mainView === 'overview' ? (
-          <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto py-0.5">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 py-0.5">
             <button
               type="button"
               onClick={() => setSelectedClassKey('ALL')}
@@ -1994,13 +1994,11 @@ export function TeacherDashboard({
               {!selectedCustomGroup && (
                 <TeacherFeatureLauncher
                   totalStudentCount={students.length}
-                  classTabs={classTabs}
                   teacherGroups={teacherGroups}
                   selectedClassKey={selectedClassKey}
                   pendingFirstLoginCount={pendingFirstLoginStudents.length}
                   openFeedbackCount={openFeedbackCount}
                   sharedVariantCount={variantPool.length}
-                  onSelectClassKey={(key) => setSelectedClassKey(key)}
                   onSelectGroupForGrading={(groupId) => {
                     setSelectedClassKey(`GROUP:${groupId}`);
                     setGroupViewMode('list');
