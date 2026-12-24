@@ -219,7 +219,7 @@ export function TeacherFeatureLauncher({
       {!collapsed && (
         <div className="space-y-3.5 p-4 sm:p-5">
           {/* 1. Classi-Style App Icon Tile Grid (2 cols mobile, 4 cols desktop -> 2 clean spacious rows) */}
-          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
             {featureTiles.map((tile) => {
               const Icon = tile.icon;
               return (
@@ -227,25 +227,27 @@ export function TeacherFeatureLauncher({
                   key={tile.id}
                   type="button"
                   onClick={tile.onClick}
-                  className={`group relative flex items-center gap-3 rounded-2xl border border-slate-200/80 bg-white px-3.5 py-3 text-left transition hover:-translate-y-0.5 hover:shadow-sm ${tile.hoverRing}`}
+                  className={`group flex w-full flex-col items-start rounded-2xl border border-slate-200/80 bg-white p-3.5 text-left transition hover:-translate-y-0.5 hover:shadow-sm ${tile.hoverRing}`}
                 >
-                  {tile.badge && (
+                  <div className="flex w-full items-start justify-between gap-2">
                     <span
-                      className={`absolute top-2 right-2 rounded-full px-1.5 py-0.5 font-mono text-[9.5px] font-black leading-none ${tile.badgeCls}`}
+                      className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl shadow-sm transition group-hover:scale-105 ${tile.iconBg}`}
                     >
-                      {tile.badge}
+                      <Icon className="h-5 w-5" />
                     </span>
-                  )}
-                  <span
-                    className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl shadow-sm transition group-hover:scale-105 ${tile.iconBg}`}
-                  >
-                    <Icon className="h-5 w-5" />
-                  </span>
-                  <div className="min-w-0 flex-1 pr-6">
-                    <div className="truncate text-xs font-black text-slate-900">
+                    {tile.badge && (
+                      <span
+                        className={`shrink-0 rounded-full px-2 py-0.5 font-mono text-[10px] font-black leading-none ${tile.badgeCls}`}
+                      >
+                        {tile.badge}
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-2.5 w-full">
+                    <div className="text-[13px] font-black leading-snug text-slate-900">
                       {tile.title}
                     </div>
-                    <div className="mt-0.5 text-[10.5px] font-medium leading-snug text-slate-500">
+                    <div className="mt-0.5 text-[11px] font-medium leading-snug text-slate-500">
                       {tile.subtitle}
                     </div>
                   </div>

@@ -1011,7 +1011,7 @@ export function StudentDashboard({
     >
     <div
       className={`mx-auto max-w-5xl px-4 pt-5 sm:px-6 ${
-        gradingPanelOpen ? 'pb-72' : 'pb-28'
+        gradingPanelOpen ? 'pb-[440px]' : 'pb-28'
       }`}
     >
       {/* Zero-Blocking Celebration Confetti & Pop Burst Overlay */}

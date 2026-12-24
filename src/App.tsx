@@ -1140,7 +1140,7 @@ export default function App() {
 
       {/* 教員アカウントの「生徒モード体験中」コントロールバー（本番データに影響せずテスト可能） */}
       {isTeacherPreviewingStudent && currentStudentProgress && (
-        <div className="border-b border-amber-300 bg-amber-50 px-4 py-2 text-xs text-amber-950">
+        <div className="border-b border-amber-300 bg-amber-50 py-2 pl-4 pr-14 text-xs text-amber-950">
           <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
               <span className="rounded-md bg-amber-500 px-2 py-0.5 text-[10px] font-black text-white">
