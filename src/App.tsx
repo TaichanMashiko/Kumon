@@ -1,14 +1,30 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { FeedbackModal } from './components/FeedbackModal';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { LoginView } from './components/LoginView';
 import { Navbar } from './components/Navbar';
-import { PrimeSearchModal } from './components/PrimeSearchModal';
 import { RoleSetupView, type RoleSetupPayload } from './components/RoleSetupView';
-import { StudentDashboard } from './components/StudentDashboard';
-import { StudentProfileModal } from './components/StudentProfileModal';
-import { StudentStepPickerModal } from './components/StudentStepPickerModal';
-import { StudyGoalModal } from './components/StudyGoalModal';
-import { TeacherDashboard } from './components/TeacherDashboard';
+
+// 教員・生徒ビューとモーダルを動的分割（生徒は教員用コードを一切ダウンロードしない）
+const TeacherDashboard = lazy(() =>
+  import('./components/TeacherDashboard').then((m) => ({ default: m.TeacherDashboard }))
+);
+const StudentDashboard = lazy(() =>
+  import('./components/StudentDashboard').then((m) => ({ default: m.StudentDashboard }))
+);
+const FeedbackModal = lazy(() =>
+  import('./components/FeedbackModal').then((m) => ({ default: m.FeedbackModal }))
+);
+const PrimeSearchModal = lazy(() =>
+  import('./components/PrimeSearchModal').then((m) => ({ default: m.PrimeSearchModal }))
+);
+const StudentProfileModal = lazy(() =>
+  import('./components/StudentProfileModal').then((m) => ({ default: m.StudentProfileModal }))
+);
+const StudentStepPickerModal = lazy(() =>
+  import('./components/StudentStepPickerModal').then((m) => ({ default: m.StudentStepPickerModal }))
+);
+const StudyGoalModal = lazy(() =>
+  import('./components/StudyGoalModal').then((m) => ({ default: m.StudyGoalModal }))
+);
 import { isHalfWidthKatakanaName, toHalfWidthKatakana } from './lib/kanaUtils';
 import {
   clearUserSession,
@@ -1192,7 +1208,8 @@ export default function App() {
         </div>
       )}
 
-      {stepPickerOpen && isStudentView && currentStudentProgress && (
+      <Suspense fallback={null}>
+        {stepPickerOpen && isStudentView && currentStudentProgress && (
         <StudentStepPickerModal
           studentProgress={currentStudentProgress}
           assignments={currentStudentAssignments}
@@ -1248,7 +1265,16 @@ export default function App() {
           onClose={() => setFeedbackOpen(false)}
         />
       )}
+      </Suspense>
 
+      <Suspense
+        fallback={
+          <div className="flex min-h-[60vh] flex-col items-center justify-center gap-3 px-4 text-center">
+            <div className="h-7 w-7 animate-spin rounded-full border-2 border-teal-700 border-t-transparent" />
+            <div className="text-xs font-bold text-slate-600">画面を読み込んでいます...</div>
+          </div>
+        }
+      >
       {isStudentView && currentStudentProgress ? (
         <StudentDashboard
           user={user}
@@ -1604,6 +1630,7 @@ export default function App() {
           onResetDemo={() => setProgressStore(resetProgressStore())}
         />
       )}
+      </Suspense>
     </div>
   );
 }

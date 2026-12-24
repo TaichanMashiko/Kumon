@@ -93,7 +93,10 @@ export function TeacherOverviewDashboard({
   >('action');
   const [expandedStepIds, setExpandedStepIds] = useState<Record<string, boolean>>({});
 
-  const nowMs = Date.now();
+  const nowMs = useMemo(
+    () => Date.now(),
+    [students, progressStore, recentActivities]
+  );
   const sevenDaysAgoMs = nowMs - 7 * 24 * 60 * 60 * 1000;
 
   // 1. Aggregate 7-day activity, per-student follow-up status, and failed-unit breakdown

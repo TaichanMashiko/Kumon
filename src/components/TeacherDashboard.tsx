@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   BookOpen,
@@ -26,7 +26,6 @@ import {
   Settings,
   SlidersHorizontal,
   Sparkles,
-  Table2,
   Target,
   Trash2,
   UserCheck,
@@ -35,25 +34,48 @@ import {
 } from 'lucide-react';
 import { computeGoalPace, formatGoalDateJa } from '../lib/goalCalculator';
 import { computeStepPortrait, computeStudentRank } from '../lib/rankSystem';
-import { DateDataCleanupModal } from './DateDataCleanupModal';
-import { FirstLoginReviewModal } from './FirstLoginReviewModal';
-import { SelfStudyBlockRangesModal } from './SelfStudyBlockRangesModal';
-import { StudentAnalyticsPanel } from './StudentAnalyticsPanel';
-import { StudentProfileModal } from './StudentProfileModal';
-import { StudyGoalModal } from './StudyGoalModal';
-import { TestScopeModal } from './TestScopeModal';
 import { getGroupColorTheme } from '../lib/groupColors';
 import {
   TeacherOverviewDashboard,
   type RecentActivityItem,
 } from './TeacherOverviewDashboard';
-import { TeacherGroupManagerModal } from './TeacherGroupManagerModal';
+import { TeacherFeatureLauncher } from './TeacherFeatureLauncher';
 import {
   GroupGradingRosterCard,
   type SessionGradedEntry,
 } from './GroupGradingRosterCard';
-import { TeacherNotebookGradingModal } from './TeacherNotebookGradingModal';
-import { TeacherProgressMatrixModal } from './TeacherProgressMatrixModal';
+
+// 重いモーダル・分析画面は開かれたときだけ動的読み込み（初期表示の高速化）
+const DateDataCleanupModal = lazy(() =>
+  import('./DateDataCleanupModal').then((m) => ({ default: m.DateDataCleanupModal }))
+);
+const FirstLoginReviewModal = lazy(() =>
+  import('./FirstLoginReviewModal').then((m) => ({ default: m.FirstLoginReviewModal }))
+);
+const SelfStudyBlockRangesModal = lazy(() =>
+  import('./SelfStudyBlockRangesModal').then((m) => ({ default: m.SelfStudyBlockRangesModal }))
+);
+const StudentAnalyticsPanel = lazy(() =>
+  import('./StudentAnalyticsPanel').then((m) => ({ default: m.StudentAnalyticsPanel }))
+);
+const StudentProfileModal = lazy(() =>
+  import('./StudentProfileModal').then((m) => ({ default: m.StudentProfileModal }))
+);
+const StudyGoalModal = lazy(() =>
+  import('./StudyGoalModal').then((m) => ({ default: m.StudyGoalModal }))
+);
+const TestScopeModal = lazy(() =>
+  import('./TestScopeModal').then((m) => ({ default: m.TestScopeModal }))
+);
+const TeacherGroupManagerModal = lazy(() =>
+  import('./TeacherGroupManagerModal').then((m) => ({ default: m.TeacherGroupManagerModal }))
+);
+const TeacherNotebookGradingModal = lazy(() =>
+  import('./TeacherNotebookGradingModal').then((m) => ({ default: m.TeacherNotebookGradingModal }))
+);
+const TeacherProgressMatrixModal = lazy(() =>
+  import('./TeacherProgressMatrixModal').then((m) => ({ default: m.TeacherProgressMatrixModal }))
+);
 import {
   ALL_MICRO_STEPS,
   getRemediationSteps,
@@ -1906,41 +1928,6 @@ export function TeacherDashboard({
               <span>初回確認 ({pendingFirstLoginStudents.length})</span>
             </button>
           )}
-          <button
-            type="button"
-            onClick={() => setGroupManagerState({ open: true })}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-800 transition hover:bg-slate-900 hover:text-white"
-            title="新しいグループを作成・振り分け・色分け課題を設定する（生徒は複数グループ所属OK）"
-          >
-            <FolderKanban className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">グループ</span>
-            {teacherGroups.length > 0 && (
-              <span className="rounded-full bg-slate-100 px-1.5 py-0.2 font-mono text-[10px] font-black text-slate-700">
-                {teacherGroups.length}
-              </span>
-            )}
-          </button>
-          <button
-            type="button"
-            onClick={() =>
-              setTestScopeTargetIds(classScopedStudents.map((s) => s.id))
-            }
-            className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-bold text-indigo-900 transition hover:bg-indigo-600 hover:text-white"
-            title="クラス単位・複数範囲（数学Ⅰ＋数学Aなど）でテスト範囲を設定・解除"
-          >
-            <FlaskConical className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">テスト範囲</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setProgressMatrixOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-teal-200 bg-teal-50 px-2.5 py-1.5 text-xs font-bold text-teal-900 transition hover:bg-teal-700 hover:text-white"
-            title="クラス×テスト範囲の〇△未マトリクス表とExcel対応CSVを出力"
-          >
-            <Table2 className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">進捗表・CSV</span>
-          </button>
 
           <button
             type="button"
@@ -2004,6 +1991,38 @@ export function TeacherDashboard({
           {/* VIEW 1: Executive Overview Dashboard OR Group Continuous Grading Roster */}
           {mainView === 'overview' && (
             <div className="space-y-5">
+              {!selectedCustomGroup && (
+                <TeacherFeatureLauncher
+                  totalStudentCount={students.length}
+                  classTabs={classTabs}
+                  teacherGroups={teacherGroups}
+                  selectedClassKey={selectedClassKey}
+                  pendingFirstLoginCount={pendingFirstLoginStudents.length}
+                  openFeedbackCount={openFeedbackCount}
+                  sharedVariantCount={variantPool.length}
+                  onSelectClassKey={(key) => setSelectedClassKey(key)}
+                  onSelectGroupForGrading={(groupId) => {
+                    setSelectedClassKey(`GROUP:${groupId}`);
+                    setGroupViewMode('list');
+                  }}
+                  onOpenRoster={() => setIsRosterOpen(true)}
+                  onOpenGroupManager={() => setGroupManagerState({ open: true })}
+                  onOpenProgressMatrix={() => setProgressMatrixOpen(true)}
+                  onOpenTestScope={() =>
+                    setTestScopeTargetIds(classScopedStudents.map((s) => s.id))
+                  }
+                  onOpenSelfStudyBlock={() =>
+                    setSelfStudyBlockTargetIds(classScopedStudents.map((s) => s.id))
+                  }
+                  onOpenVariants={() => setMainView('variants')}
+                  onOpenFeedback={() => setMainView('feedback')}
+                  onOpenBulkTools={() => {
+                    setOpenToolSection('bulk');
+                    setIsToolsOpen(true);
+                  }}
+                  onOpenFirstLoginReview={() => setFirstLoginModalDismissed(false)}
+                />
+              )}
               {selectedCustomGroup && (
                 <GroupGradingRosterCard
                   group={selectedCustomGroup}
@@ -2235,18 +2254,27 @@ export function TeacherDashboard({
                     </section>
 
                     {/* Default Primary Student Data View: Accuracy Graphs & Academic Growth Metrics */}
-                    <StudentAnalyticsPanel
-                      student={selectedStudent}
-                      progress={selectedProgress}
-                      onExportLogs={handleExportLogs}
-                      onAssignRemediation={(remStepId, meta) => {
-                        const remSum = getStepSummary(remStepId);
-                        onAssignStep(selectedStudent.id, remStepId, meta);
-                        showToast(
-                          `${selectedStudent.name} を戻り学習（${remSum.stage}・${remSum.title}）に設定しました`
-                        );
-                      }}
-                    />
+                    <Suspense
+                      fallback={
+                        <div className="flex items-center justify-center rounded-2xl border border-neutral-200 bg-white py-16 text-xs font-semibold text-neutral-400">
+                          <Loader2 className="mr-2 h-4 w-4 animate-spin text-teal-700" />
+                          <span>分析データを読み込んでいます...</span>
+                        </div>
+                      }
+                    >
+                      <StudentAnalyticsPanel
+                        student={selectedStudent}
+                        progress={selectedProgress}
+                        onExportLogs={handleExportLogs}
+                        onAssignRemediation={(remStepId, meta) => {
+                          const remSum = getStepSummary(remStepId);
+                          onAssignStep(selectedStudent.id, remStepId, meta);
+                          showToast(
+                            `${selectedStudent.name} を戻り学習（${remSum.stage}・${remSum.title}）に設定しました`
+                          );
+                        }}
+                      />
+                    </Suspense>
                   </>
                 );
               })()}
@@ -2746,7 +2774,8 @@ export function TeacherDashboard({
         </div>
       )}
 
-      {showFirstLoginModal && (
+      <Suspense fallback={null}>
+        {showFirstLoginModal && (
         <FirstLoginReviewModal
           pendingStudents={pendingFirstLoginStudents}
           progressStore={progressStore}
@@ -2973,6 +3002,7 @@ export function TeacherDashboard({
           />
         );
       })()}
+      </Suspense>
 
       {toast && (
         <div className="fixed right-6 bottom-6 z-40 rounded-lg bg-neutral-900 px-4 py-2.5 text-xs font-medium text-white shadow-md">

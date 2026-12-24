@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   BookOpen,
@@ -69,14 +69,21 @@ import {
 } from './InteractivePracticeViews';
 import { MarkdownMath } from './MarkdownMath';
 import { ProblemMathView, isHissanStepSpec } from './ProblemMathView';
-import { RemediationDiagnosisModal } from './RemediationDiagnosisModal';
-import { TestMockExamModal } from './TestMockExamModal';
 import {
   computeStepPortrait,
   computeStudentRankBySteps,
 } from '../lib/rankSystem';
 import { StepPortraitSvg } from './StepPortraitSvg';
 import { computeStudentRank, StudentAvatarCard } from './StudentAvatarCard';
+
+const RemediationDiagnosisModal = lazy(() =>
+  import('./RemediationDiagnosisModal').then((m) => ({
+    default: m.RemediationDiagnosisModal,
+  }))
+);
+const TestMockExamModal = lazy(() =>
+  import('./TestMockExamModal').then((m) => ({ default: m.TestMockExamModal }))
+);
 
 interface StudentDashboardProps {
   user: UserAccount;
@@ -2382,37 +2389,39 @@ export function StudentDashboard({
 
       {/* Fail Choice & Remediation Modal (shown on every <90% attempt) */}
       {diagnosisOpen && (
-        <RemediationDiagnosisModal
-          currentStepNumber={stepIndex + 1}
-          currentStepTitle={activeStep.frontmatter.title}
-          currentStepStage={activeStep.frontmatter.stage}
-          lastAccuracy={lastFailedAccuracy}
-          passThreshold={passThreshold}
-          failCount={Math.max(1, consecutiveFailsOnStep)}
-          candidates={remediationSteps}
-          onAcceptRemediation={(remediationStepId, reasonText) => {
-            setDiagnosisOpen(false);
-            setSelectedViewStepId(null);
-            onStartRemediation(
-              remediationStepId,
-              activeStepId,
-              lastFailedAccuracy || 70,
-              reasonText
-            );
-            setTransitionBanner({
-              kind: 'retry',
-              message:
-                '選んだ関連基礎ステップへ移動しました。90%以上で合格すると自動で元のステップへ戻ります。',
-            });
-            window.scrollTo({ top: 0, behavior: 'smooth' });
-          }}
-          onStayOnCurrent={(reasonText) => {
-            if (reasonText) {
-              onAddConfusionNote(activeStepId, `[つまずき診断] ${reasonText}`);
-            }
-            setDiagnosisOpen(false);
-          }}
-        />
+        <Suspense fallback={null}>
+          <RemediationDiagnosisModal
+            currentStepNumber={stepIndex + 1}
+            currentStepTitle={activeStep.frontmatter.title}
+            currentStepStage={activeStep.frontmatter.stage}
+            lastAccuracy={lastFailedAccuracy}
+            passThreshold={passThreshold}
+            failCount={Math.max(1, consecutiveFailsOnStep)}
+            candidates={remediationSteps}
+            onAcceptRemediation={(remediationStepId, reasonText) => {
+              setDiagnosisOpen(false);
+              setSelectedViewStepId(null);
+              onStartRemediation(
+                remediationStepId,
+                activeStepId,
+                lastFailedAccuracy || 70,
+                reasonText
+              );
+              setTransitionBanner({
+                kind: 'retry',
+                message:
+                  '選んだ関連基礎ステップへ移動しました。90%以上で合格すると自動で元のステップへ戻ります。',
+              });
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            onStayOnCurrent={(reasonText) => {
+              if (reasonText) {
+                onAddConfusionNote(activeStepId, `[つまずき診断] ${reasonText}`);
+              }
+              setDiagnosisOpen(false);
+            }}
+          />
+        </Suspense>
       )}
 
       {toast && (
@@ -2703,23 +2712,25 @@ export function StudentDashboard({
 
     {/* TEST範囲ランダム模試モーダル（PRIMEのみオプション付き） */}
     {mockExamOpen && (
-      <TestMockExamModal
-        progress={progress}
-        onJumpToStep={(stepId) => {
-          const canJump =
-            isFreeSelectMode ||
-            testScopeIdSet.has(resolveStepId(stepId)) ||
-            allAssignedStepIdSet.has(resolveStepId(stepId)) ||
-            ALL_MICRO_STEPS.findIndex((s) => s.id === resolveStepId(stepId)) <=
-              highestReachedIndex;
-          if (canJump) {
-            setSelectedViewStepId(stepId);
-          } else {
-            showToast('このステップはまだ未到達のため直接開けません（自由選択またはTEST範囲で開けます）');
-          }
-        }}
-        onClose={() => setMockExamOpen(false)}
-      />
+      <Suspense fallback={null}>
+        <TestMockExamModal
+          progress={progress}
+          onJumpToStep={(stepId) => {
+            const canJump =
+              isFreeSelectMode ||
+              testScopeIdSet.has(resolveStepId(stepId)) ||
+              allAssignedStepIdSet.has(resolveStepId(stepId)) ||
+              ALL_MICRO_STEPS.findIndex((s) => s.id === resolveStepId(stepId)) <=
+                highestReachedIndex;
+            if (canJump) {
+              setSelectedViewStepId(stepId);
+            } else {
+              showToast('このステップはまだ未到達のため直接開けません（自由選択またはTEST範囲で開けます）');
+            }
+          }}
+          onClose={() => setMockExamOpen(false)}
+        />
+      </Suspense>
     )}
 
     {/* LoL-Style Right Friend Progress Sidebar */}
