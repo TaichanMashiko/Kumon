@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   BookOpen,
@@ -14,9 +14,7 @@ import {
   Lightbulb,
   Loader2,
   Lock,
-  Minus,
   PenLine,
-  Plus,
   RotateCw,
   Shuffle,
   Sparkles,
@@ -94,7 +92,8 @@ interface StudentDashboardProps {
     stepId: string,
     correctCount: number,
     totalCount: number,
-    variantId?: string
+    variantId?: string,
+    wrongProblemNumbers?: number[]
   ) => { passed: boolean; nextStepId: string | null };
   onStartRemediation: (
     remediationStepId: string,
@@ -460,9 +459,10 @@ export function StudentDashboard({
     !useVerticalList &&
     (densityMode === 'compact' || (densityMode === 'auto' && isShortCalcDrill));
 
-  // Self-grading & confirmation modal state
-  const [correctCount, setCorrectCount] = useState<number>(questionCount);
+  // Self-grading & confirmation modal state (derived strictly from wrongProblemNumbers)
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [isSubmittingGrade, setIsSubmittingGrade] = useState(false);
+  const submitLockRef = useRef<string | null>(null);
   const [diagnosisOpen, setDiagnosisOpen] = useState(false);
   const [lastFailedAccuracy, setLastFailedAccuracy] = useState<number>(0);
   const [transitionBanner, setTransitionBanner] = useState<{
@@ -542,15 +542,28 @@ export function StudentDashboard({
 
   // Reset per-sheet UI when step or variant changes
   useEffect(() => {
-    setCorrectCount(questionCount);
     setProblemMarks({});
     setShowExplanation(false);
     setShowFirstMoveHint(false);
     setShowAnswers(false);
     setGradingPanelOpen(false);
     setConfirmOpen(false);
+    setIsSubmittingGrade(false);
+    submitLockRef.current = null;
     setShowNoteForm(false);
   }, [activeStepId, activeVariantNum, questionCount]);
+
+  const wrongProblemNumbers = useMemo(() => {
+    const nums: number[] = [];
+    for (let i = 0; i < questionCount; i += 1) {
+      if (problemMarks[i] === 'wrong') {
+        nums.push(i + 1);
+      }
+    }
+    return nums;
+  }, [problemMarks, questionCount]);
+
+  const correctCount = Math.max(0, questionCount - wrongProblemNumbers.length);
 
   const getFirstMoveHintForPrompt = (problemPrompt?: string) =>
     getFirstMoveHint({
@@ -575,17 +588,23 @@ export function StudentDashboard({
   );
 
   const handleMarkProblem = (index: number, mark: ProblemMark) => {
+    setProblemMarks((prev) => ({ ...prev, [index]: mark }));
+  };
+
+  const toggleWrongProblem = (index: number) => {
     setProblemMarks((prev) => {
-      const next = { ...prev, [index]: mark };
-      const nextCorrect = Object.values(next).filter((m) => m === 'correct').length;
-      setCorrectCount(Math.min(questionCount, nextCorrect));
+      const next = { ...prev };
+      if (next[index] === 'wrong') {
+        delete next[index];
+      } else {
+        next[index] = 'wrong';
+      }
       return next;
     });
   };
 
   const handleClearMarks = () => {
     setProblemMarks({});
-    setCorrectCount(questionCount);
   };
 
   // Build remediation candidates (explicit prerequisites + immediate previous step as fallback)
@@ -618,6 +637,11 @@ export function StudentDashboard({
 
   const handleConfirmGrade = () => {
     if (isVariantBusy || !effectiveSelfStudyEnabled) return;
+    const submitKey = `${activeStepId}:${activeVariantNum}`;
+    if (submitLockRef.current === submitKey || isSubmittingGrade) return;
+    submitLockRef.current = submitKey;
+    setIsSubmittingGrade(true);
+
     const prevLevel = stepIndex + 1;
     const prevTitle = activeStep.frontmatter.title;
     const prevRankInfo = computeStudentRank(progress);
@@ -626,9 +650,22 @@ export function StudentDashboard({
     const variantId = activeVariantNum > 0 ? `${activeStepId}-v${activeVariantNum}` : undefined;
 
     const alreadyCleared = progress.completedStepIds.includes(activeStepId);
-    const result = onSelfGradeSubmit(activeStepId, correctCount, questionCount, variantId);
+    const result = onSelfGradeSubmit(
+      activeStepId,
+      correctCount,
+      questionCount,
+      variantId,
+      wrongProblemNumbers
+    );
     setConfirmOpen(false);
     setGradingPanelOpen(false);
+    // 同じステップに留まった場合（既にクリア済みの復習ステップ等）のみ1.5秒後にロック解除
+    window.setTimeout(() => {
+      if (submitLockRef.current === submitKey) {
+        submitLockRef.current = null;
+        setIsSubmittingGrade(false);
+      }
+    }, 1500);
 
     const nextClearedCount =
       result.passed && !alreadyCleared
@@ -1659,12 +1696,21 @@ export function StudentDashboard({
                 >
                   {worksheet.problems.map((prob, idx) => {
                     const parsed = splitProblemTag(prob.prompt);
+                    const isWrong = problemMarks[idx] === 'wrong';
                     return (
                       <div
                         key={`ans-${idx}`}
-                        className="flex items-start gap-2.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800"
+                        className={`flex items-start gap-2.5 rounded-lg border px-3 py-2 text-sm transition ${
+                          isWrong
+                            ? 'border-rose-300 bg-rose-50/70 text-rose-950'
+                            : 'border-slate-200 bg-white text-slate-800'
+                        }`}
                       >
-                        <span className="mt-0.5 shrink-0 font-mono text-xs font-bold text-teal-700">
+                        <span
+                          className={`mt-0.5 shrink-0 font-mono text-xs font-bold ${
+                            isWrong ? 'text-rose-700' : 'text-teal-700'
+                          }`}
+                        >
                           ({idx + 1})
                         </span>
                         <div className="min-w-0 flex-1 overflow-x-auto">
@@ -1677,10 +1723,66 @@ export function StudentDashboard({
                             <MarkdownMath content={prob.answer} />
                           </div>
                         </div>
+                        {effectiveSelfStudyEnabled && (
+                          <button
+                            type="button"
+                            onClick={() => toggleWrongProblem(idx)}
+                            className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md border text-[11px] font-black transition ${
+                              isWrong
+                                ? 'border-rose-600 bg-rose-600 text-white shadow-2xs'
+                                : 'border-slate-200 bg-slate-50 text-slate-400 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700'
+                            }`}
+                            title={
+                              isWrong
+                                ? `問${idx + 1}の×を解除`
+                                : `問${idx + 1}を間違えた問題としてマーク`
+                            }
+                            aria-label={`問${idx + 1}を間違えた問題として切り替え`}
+                          >
+                            ×
+                          </button>
+                        )}
                       </div>
                     );
                   })}
                 </div>
+
+                {/* Direct Submit Bar inside Answer Display Screen */}
+                {effectiveSelfStudyEnabled && (
+                  <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-teal-200 bg-white px-4 py-3 shadow-2xs">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2 text-xs">
+                        <span className="font-bold text-slate-600">自己採点結果</span>
+                        <span className="font-mono text-sm font-black text-slate-900">
+                          {correctCount} / {questionCount} 問正解
+                        </span>
+                        <span
+                          className={`rounded px-1.5 py-0.5 font-mono text-[11px] font-black ${
+                            willPass
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : 'bg-amber-100 text-amber-900'
+                          }`}
+                        >
+                          {currentAccuracy}%
+                        </span>
+                      </div>
+                      <p className="mt-0.5 text-[11px] font-medium text-slate-500">
+                        {wrongProblemNumbers.length > 0
+                          ? `間違えた問題：${wrongProblemNumbers.map((n) => `問${n}`).join('・')}`
+                          : '間違えた問題の「×」を押してから送信してください（間違いなしなら満点）'}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={isSubmittingGrade}
+                      onClick={() => setConfirmOpen(true)}
+                      className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2.5 text-xs font-black text-white shadow-xs transition hover:bg-teal-800 disabled:opacity-50"
+                    >
+                      <Check className="h-4 w-4" />
+                      <span>採点結果を送信する</span>
+                    </button>
+                  </div>
+                )}
               </div>
             </section>
           )}
@@ -1766,30 +1868,78 @@ export function StudentDashboard({
         </form>
       )}
 
-      {/* Confirmation Modal Before Submitting Grade */}
+      {/* Confirmation Modal Before Submitting Grade (Wrong Problem Number Picker + Double-Click Guard) */}
       {confirmOpen && !isVariantBusy && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 px-4 backdrop-blur-[1px]"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 px-4 backdrop-blur-[1px]"
           role="dialog"
           aria-modal="true"
           aria-label="採点結果の送信確認"
         >
-          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl">
+          <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl">
             <h2 className="text-base font-bold text-slate-900">
-              この採点結果を送信しますか？
+              間違えた問題番号を確認して送信
             </h2>
             <p className="mt-1 text-xs text-slate-500">
-              ステップ {stepIndex + 1}：{activeStep.frontmatter.title}
+              ステップ {stepIndex + 1}：{activeStep.frontmatter.title}（全{questionCount}問）
             </p>
 
-            <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4 text-center">
+            {/* Wrong Problem Number Picker Grid */}
+            <div className="mt-4 rounded-xl border border-slate-200 bg-white p-3.5">
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-slate-700">
+                  間違えた問題番号をタップ（複数選択可）
+                </span>
+                <button
+                  type="button"
+                  onClick={handleClearMarks}
+                  className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold transition ${
+                    wrongProblemNumbers.length === 0
+                      ? 'border-emerald-600 bg-emerald-600 text-white'
+                      : 'border-slate-200 bg-slate-50 text-slate-600 hover:border-emerald-400 hover:text-emerald-700'
+                  }`}
+                >
+                  全問正解（間違いなし）
+                </button>
+              </div>
+              <div className="grid grid-cols-5 gap-1.5 sm:grid-cols-10">
+                {Array.from({ length: questionCount }, (_, idx) => {
+                  const isWrong = problemMarks[idx] === 'wrong';
+                  return (
+                    <button
+                      key={`confirm-num-${idx}`}
+                      type="button"
+                      onClick={() => toggleWrongProblem(idx)}
+                      className={`flex h-9 items-center justify-center rounded-lg border font-mono text-xs font-black transition ${
+                        isWrong
+                          ? 'border-rose-600 bg-rose-600 text-white shadow-2xs'
+                          : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700'
+                      }`}
+                    >
+                      {idx + 1}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="mt-2.5 text-[11px] font-semibold text-slate-500">
+                {wrongProblemNumbers.length > 0 ? (
+                  <span className="text-rose-700">
+                    間違えた問題：{wrongProblemNumbers.map((n) => `問${n}`).join('・')}（{wrongProblemNumbers.length}問ミス）
+                  </span>
+                ) : (
+                  <span className="text-emerald-700">間違えた問題：なし（満点）</span>
+                )}
+              </div>
+            </div>
+
+            <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-center">
               <div className="text-xs text-slate-500">あなたの採点結果</div>
               <div className="mt-1 text-2xl font-bold text-slate-900">
                 {correctCount} / {questionCount} 問正解
                 <span className="ml-2 text-lg text-teal-700">（{currentAccuracy}%）</span>
               </div>
               <p
-                className={`mt-2 text-xs font-semibold ${
+                className={`mt-1.5 text-xs font-semibold ${
                   willPass ? 'text-emerald-700' : 'text-amber-700'
                 }`}
               >
@@ -1799,20 +1949,22 @@ export function StudentDashboard({
               </p>
             </div>
 
-            <div className="mt-6 flex items-center justify-end gap-2.5">
+            <div className="mt-5 flex items-center justify-end gap-2.5">
               <button
                 type="button"
+                disabled={isSubmittingGrade}
                 onClick={() => setConfirmOpen(false)}
-                className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-50"
+                className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-50 disabled:opacity-50"
               >
                 戻って確認する
               </button>
               <button
                 type="button"
+                disabled={isSubmittingGrade}
                 onClick={handleConfirmGrade}
-                className="rounded-xl bg-teal-700 px-5 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-teal-800"
+                className="rounded-xl bg-teal-700 px-5 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-teal-800 disabled:opacity-50"
               >
-                この結果で送信する
+                {isSubmittingGrade ? '送信中...' : 'この結果で送信する'}
               </button>
             </div>
           </div>
@@ -1950,12 +2102,21 @@ export function StudentDashboard({
                 <div className={useCompactGrid ? 'grid grid-cols-2 gap-1.5' : 'space-y-1.5'}>
                   {worksheet.problems.map((prob, idx) => {
                     const parsed = splitProblemTag(prob.prompt);
+                    const isWrong = problemMarks[idx] === 'wrong';
                     return (
                       <div
                         key={`ans-float-${idx}`}
-                        className="flex items-start gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900"
+                        className={`flex items-start gap-2 rounded-lg border px-2.5 py-1.5 text-xs transition ${
+                          isWrong
+                            ? 'border-rose-300 bg-rose-50/80 text-rose-950'
+                            : 'border-slate-200 bg-white text-slate-900'
+                        }`}
                       >
-                        <span className="mt-0.5 shrink-0 font-mono text-[11px] font-bold text-teal-700">
+                        <span
+                          className={`mt-0.5 shrink-0 font-mono text-[11px] font-bold ${
+                            isWrong ? 'text-rose-700' : 'text-teal-700'
+                          }`}
+                        >
                           ({idx + 1})
                         </span>
                         <div className="min-w-0 flex-1 overflow-x-auto">
@@ -1968,6 +2129,20 @@ export function StudentDashboard({
                             <MarkdownMath content={prob.answer} />
                           </div>
                         </div>
+                        {effectiveSelfStudyEnabled && (
+                          <button
+                            type="button"
+                            onClick={() => toggleWrongProblem(idx)}
+                            className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded border text-[10px] font-black transition ${
+                              isWrong
+                                ? 'border-rose-600 bg-rose-600 text-white'
+                                : 'border-slate-200 bg-slate-50 text-slate-400 hover:border-rose-300 hover:text-rose-700'
+                            }`}
+                            title={isWrong ? `問${idx + 1}の×を解除` : `問${idx + 1}を×にする`}
+                          >
+                            ×
+                          </button>
+                        )}
                       </div>
                     );
                   })}
@@ -1975,22 +2150,13 @@ export function StudentDashboard({
               </div>
             )}
 
-            {/* Self-Grading Controls */}
+            {/* Self-Grading Controls (Wrong Problem Number Selection) */}
             {effectiveSelfStudyEnabled ? (
               <div className="space-y-2.5 border-t border-slate-200 bg-white p-3.5">
-                {Object.keys(problemMarks).length > 0 && (
-                  <div className="flex items-center justify-between rounded-lg bg-teal-50 px-2.5 py-1 text-[10px] font-bold text-teal-800">
-                    <span>
-                      カード丸付け連動（{Object.keys(problemMarks).length}/{questionCount}問済）
-                    </span>
-                    <span className="font-mono">
-                      〇{Object.values(problemMarks).filter((m) => m === 'correct').length}・×
-                      {Object.values(problemMarks).filter((m) => m === 'wrong').length}
-                    </span>
-                  </div>
-                )}
                 <div className="flex items-baseline justify-between gap-1">
-                  <span className="text-[11px] font-bold text-slate-600">自己採点</span>
+                  <span className="text-[11px] font-bold text-slate-600">
+                    間違えた問題番号を選択
+                  </span>
                   <div className="flex items-baseline gap-1.5">
                     <span className="text-sm font-black text-slate-900">
                       {correctCount}/{questionCount}問
@@ -2007,65 +2173,49 @@ export function StudentDashboard({
                   </div>
                 </div>
 
-                {/* Stepper + Quick Presets */}
-                <div className="flex items-center gap-2">
-                  <div className="flex items-center justify-between rounded-xl border border-slate-300 bg-slate-50 p-0.5">
-                    <button
-                      type="button"
-                      onClick={() => setCorrectCount((c) => Math.max(0, c - 1))}
-                      className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-700 hover:bg-white"
-                      aria-label="1問減らす"
-                    >
-                      <Minus className="h-3.5 w-3.5" />
-                    </button>
-                    <input
-                      type="number"
-                      min={0}
-                      max={questionCount}
-                      value={correctCount}
-                      onChange={(e) =>
-                        setCorrectCount(
-                          Math.min(questionCount, Math.max(0, Number(e.target.value)))
-                        )
-                      }
-                      className="w-10 bg-transparent text-center text-sm font-black text-slate-900 focus:outline-none"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setCorrectCount((c) => Math.min(questionCount, c + 1))}
-                      className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-700 hover:bg-white"
-                      aria-label="1問増やす"
-                    >
-                      <Plus className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-
-                  <div className="grid flex-1 grid-cols-3 gap-1">
-                    {[
-                      { label: '満点', val: questionCount },
-                      { label: '1ミス', val: Math.max(0, questionCount - 1) },
-                      { label: '2ミス', val: Math.max(0, questionCount - 2) },
-                    ].map((preset) => (
+                {/* Number Picker Chips */}
+                <div className="grid grid-cols-5 gap-1">
+                  {Array.from({ length: questionCount }, (_, idx) => {
+                    const isWrong = problemMarks[idx] === 'wrong';
+                    return (
                       <button
-                        key={preset.label}
+                        key={`side-num-${idx}`}
                         type="button"
-                        onClick={() => setCorrectCount(preset.val)}
-                        className={`rounded-lg border py-1.5 text-[10px] font-bold transition ${
-                          correctCount === preset.val
-                            ? 'border-teal-700 bg-teal-700 text-white'
-                            : 'border-slate-200 bg-white text-slate-700 hover:border-teal-400'
+                        onClick={() => toggleWrongProblem(idx)}
+                        className={`flex h-7 items-center justify-center rounded-md border font-mono text-[11px] font-black transition ${
+                          isWrong
+                            ? 'border-rose-600 bg-rose-600 text-white shadow-2xs'
+                            : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700'
                         }`}
                       >
-                        {preset.label}
+                        {idx + 1}
                       </button>
-                    ))}
-                  </div>
+                    );
+                  })}
+                </div>
+
+                <div className="flex items-center justify-between gap-2 text-[10px]">
+                  <span className="truncate font-semibold text-slate-500">
+                    {wrongProblemNumbers.length > 0
+                      ? `× ${wrongProblemNumbers.map((n) => `問${n}`).join('・')}`
+                      : '間違いなし（満点）'}
+                  </span>
+                  {wrongProblemNumbers.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleClearMarks}
+                      className="shrink-0 font-bold text-teal-700 hover:underline"
+                    >
+                      全問正解に戻す
+                    </button>
+                  )}
                 </div>
 
                 <button
                   type="button"
+                  disabled={isSubmittingGrade}
                   onClick={() => setConfirmOpen(true)}
-                  className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2.5 text-xs font-black text-white shadow-xs transition hover:bg-teal-800"
+                  className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2.5 text-xs font-black text-white shadow-xs transition hover:bg-teal-800 disabled:opacity-50"
                 >
                   <Check className="h-4 w-4" />
                   <span>採点結果を送信</span>

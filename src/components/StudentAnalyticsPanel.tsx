@@ -17,6 +17,7 @@ import {
   ALL_MICRO_STEPS,
   getRemediationSteps,
   getStepSummary,
+  getWorksheetData,
   MICRO_STEPS_BY_STAGE,
   STAGE_GROUPS,
   STAGE_TO_KUMON_RANK,
@@ -99,6 +100,55 @@ export function StudentAnalyticsPanel({
         chronological: chrono,
       };
     });
+  }, [approvals]);
+
+  // ステップ別・間違えた問題番号の集計（提出時に指定された問題番号を集計）
+  const missedProblemsByStep = useMemo(() => {
+    const byStep = new Map<string, Map<number, number>>();
+    for (const app of approvals) {
+      if (!Array.isArray(app.wrongProblemNumbers) || app.wrongProblemNumbers.length === 0) {
+        continue;
+      }
+      let numMap = byStep.get(app.stepId);
+      if (!numMap) {
+        numMap = new Map<number, number>();
+        byStep.set(app.stepId, numMap);
+      }
+      for (const n of app.wrongProblemNumbers) {
+        if (typeof n === 'number' && n >= 1) {
+          numMap.set(n, (numMap.get(n) ?? 0) + 1);
+        }
+      }
+    }
+    return Array.from(byStep.entries())
+      .map(([stepId, numMap]) => {
+        const summary = getStepSummary(stepId);
+        let wsProblems: Array<{ prompt: string }> = [];
+        try {
+          wsProblems = getWorksheetData(stepId, 0).problems;
+        } catch {
+          wsProblems = [];
+        }
+        const items = Array.from(numMap.entries())
+          .map(([problemNumber, count]) => {
+            const prompt = wsProblems[problemNumber - 1]?.prompt ?? '';
+            const m = prompt.match(/^\*\*【(PRIME[^】]+)】\*\*/);
+            return {
+              problemNumber,
+              count,
+              primeTag: m ? m[1].trim() : null,
+            };
+          })
+          .sort((a, b) => b.count - a.count || a.problemNumber - b.problemNumber);
+        const totalMisses = items.reduce((s, it) => s + it.count, 0);
+        return {
+          stepId,
+          summary,
+          items,
+          totalMisses,
+        };
+      })
+      .sort((a, b) => b.totalMisses - a.totalMisses || b.summary.index - a.summary.index);
   }, [approvals]);
 
   // Summary KPIs including first-try pass rate & 7-day learning pace
@@ -778,6 +828,55 @@ export function StudentAnalyticsPanel({
         </section>
       </div>
 
+      {/* 4.5 Wrong Problem Number Aggregation (per step) */}
+      {missedProblemsByStep.length > 0 && (
+        <section className="rounded-2xl border border-rose-200/80 bg-white p-4 shadow-2xs">
+          <div className="mb-2.5 flex items-center justify-between gap-2">
+            <h3 className="text-xs font-black text-slate-900">
+              間違えた問題番号の集計（ステップ別）
+            </h3>
+            <span className="rounded-full bg-rose-50 px-2 py-0.5 font-mono text-[10px] font-bold text-rose-700">
+              {missedProblemsByStep.length} ステップ記録あり
+            </span>
+          </div>
+          <div className="max-h-52 space-y-2 overflow-y-auto pr-1">
+            {missedProblemsByStep.map((entry) => (
+              <div
+                key={`miss-step-${entry.stepId}`}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2 text-xs"
+              >
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <span className="shrink-0 rounded bg-slate-900 px-1.5 py-0.5 font-mono text-[10px] font-black text-white">
+                    S{entry.summary.index + 1}
+                  </span>
+                  <span className="truncate font-bold text-slate-800">
+                    {entry.summary.title}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-1">
+                  {entry.items.map((it) => (
+                    <span
+                      key={it.problemNumber}
+                      className="inline-flex items-center gap-1 rounded-md bg-rose-100 px-2 py-0.5 font-mono text-[10.5px] font-black text-rose-800"
+                    >
+                      <span>
+                        問{it.problemNumber}
+                        {it.primeTag ? `(${it.primeTag})` : ''}
+                      </span>
+                      {it.count > 1 && (
+                        <span className="rounded bg-rose-600 px-1 text-[9px] text-white">
+                          {it.count}回
+                        </span>
+                      )}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
       {/* 5. Collapsible Raw Logs & Notes (tucked cleanly out of sight until needed) */}
       <div className="grid gap-3 sm:grid-cols-2">
         <section className="overflow-hidden rounded-2xl border border-neutral-200/90 bg-white">
@@ -837,6 +936,11 @@ export function StudentAnalyticsPanel({
                             {app.mode === 'self-study' ? '自習' : '対面'}
                           </span>
                         </div>
+                        {app.wrongProblemNumbers && app.wrongProblemNumbers.length > 0 && (
+                          <p className="mt-0.5 text-[11px] font-bold text-rose-700">
+                            間違えた問題：{app.wrongProblemNumbers.map((n) => `問${n}`).join('・')}
+                          </p>
+                        )}
                         {app.comment && (
                           <p className="mt-0.5 text-[11px] text-neutral-500">
                             コメント: {app.comment}

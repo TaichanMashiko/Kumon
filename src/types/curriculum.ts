@@ -85,6 +85,8 @@ export interface ApprovalRecord {
   accuracyPercent: number;
   correctCount?: number;
   totalCount?: number;
+  /** 間違えた問題番号（1始まり・昇順ユニーク） */
+  wrongProblemNumbers?: number[];
   passed: boolean;
   mode: 'teacher' | 'self-study';
   variantId?: string;

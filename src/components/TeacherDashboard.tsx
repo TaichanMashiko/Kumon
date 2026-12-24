@@ -14,7 +14,6 @@ import {
   Loader2,
   Lock,
   MessageSquare,
-  Minus,
   PanelLeft,
   PanelLeftClose,
   PanelRight,
@@ -22,7 +21,6 @@ import {
   Pencil,
   Pin,
   PinOff,
-  Plus,
   Rocket,
   Search,
   Settings,
@@ -107,7 +105,8 @@ interface TeacherDashboardProps {
     comment?: string,
     correctCount?: number,
     totalCount?: number,
-    variantId?: string
+    variantId?: string,
+    wrongProblemNumbers?: number[]
   ) => { passed: boolean };
   onAssignStep: (
     studentId: string,
@@ -475,24 +474,12 @@ export function TeacherDashboard({
   const [assignStepId, setAssignStepId] = useState<string>(
     currentSummary?.id ?? ALL_MICRO_STEPS[0].id
   );
-  const currentQuestionCount = currentSummary
-    ? ALL_MICRO_STEPS[currentSummary.index]?.questionCount ?? 10
-    : 10;
-  const [correctCount, setCorrectCount] = useState<number>(currentQuestionCount);
   const [toast, setToast] = useState<string | null>(null);
-
-  const accuracyPercent = Math.round(
-    (Math.min(currentQuestionCount, Math.max(0, correctCount)) /
-      Math.max(1, currentQuestionCount)) *
-      100
-  );
 
   useEffect(() => {
     if (currentSummary) {
       setSelectedStage(currentSummary.stage);
       setAssignStepId(currentSummary.id);
-      const qCount = ALL_MICRO_STEPS[currentSummary.index]?.questionCount ?? 10;
-      setCorrectCount(qCount);
     }
   }, [selectedStudentId, selectedProgress?.currentStepId]);
 
@@ -528,10 +515,8 @@ export function TeacherDashboard({
   }, [selectedProgress, currentSummary]);
 
   const threshold = selectedProgress?.passThresholdPercent ?? 90;
-
   const isCurrentlyFailing =
-    accuracyPercent < threshold ||
-    (latestAttemptOnCurrent !== null && !latestAttemptOnCurrent.passed);
+    latestAttemptOnCurrent !== null && !latestAttemptOnCurrent.passed;
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -577,23 +562,6 @@ export function TeacherDashboard({
       return Boolean(expandedClasses[classLabel]);
     }
     return selectedClassKey !== 'ALL' && selectedClassKey === classLabel;
-  };
-
-  const handleApprove = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedStudent || !currentSummary) return;
-    const { passed } = onApproveStep(
-      selectedStudent.id,
-      currentSummary.id,
-      accuracyPercent,
-      undefined,
-      correctCount
-    );
-    showToast(
-      passed
-        ? `合格を承認しました（正答率 ${accuracyPercent}%）`
-        : `再挑戦（類題出題）を記録しました（正答率 ${accuracyPercent}%）`
-    );
   };
 
   const handleAssignStep = () => {
@@ -1469,93 +1437,23 @@ export function TeacherDashboard({
                     </button>
                   </div>
 
-                  {/* In-person Notebook Grading */}
-                  <form
-                    onSubmit={handleApprove}
-                    className="space-y-2.5 border-t border-neutral-100 pt-3"
-                  >
+                  {/* In-person Notebook Grading (launches answer-key & wrong-number modal) */}
+                  <div className="space-y-2 border-t border-neutral-100 pt-3">
                     <div className="font-bold text-neutral-800">
                       対面ノート採点（STEP {currentSummary.index + 1}）
                     </div>
-                    <div className="flex items-center justify-between text-[11px] text-neutral-600">
-                      <span>
-                        正解数：<strong>{correctCount}</strong> / {currentQuestionCount}問
-                      </span>
-                      <span className="font-mono font-bold text-teal-800">
-                        {accuracyPercent}%
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="inline-flex items-center rounded-lg border border-neutral-200 bg-neutral-50 p-0.5">
-                        <button
-                          type="button"
-                          onClick={() => setCorrectCount((c) => Math.max(0, c - 1))}
-                          className="rounded-md p-1.5 text-neutral-700 hover:bg-white"
-                          aria-label="正解数を1減らす"
-                        >
-                          <Minus className="h-3.5 w-3.5" />
-                        </button>
-                        <input
-                          type="number"
-                          min={0}
-                          max={currentQuestionCount}
-                          value={correctCount}
-                          onChange={(e) =>
-                            setCorrectCount(
-                              Math.min(
-                                currentQuestionCount,
-                                Math.max(0, Number(e.target.value))
-                              )
-                            )
-                          }
-                          className="w-10 bg-transparent text-center text-xs font-bold text-neutral-900 focus:outline-none"
-                        />
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setCorrectCount((c) =>
-                              Math.min(currentQuestionCount, c + 1)
-                            )
-                          }
-                          className="rounded-md p-1.5 text-neutral-700 hover:bg-white"
-                          aria-label="正解数を1増やす"
-                        >
-                          <Plus className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                      <div className="flex flex-wrap gap-1">
-                        {[
-                          { label: '満点', val: currentQuestionCount },
-                          { label: '-1', val: Math.max(0, currentQuestionCount - 1) },
-                          { label: '-2', val: Math.max(0, currentQuestionCount - 2) },
-                        ].map((preset) => (
-                          <button
-                            key={preset.label}
-                            type="button"
-                            onClick={() => setCorrectCount(preset.val)}
-                            className={`rounded-md border px-2 py-1 text-[10px] font-bold transition ${
-                              correctCount === preset.val
-                                ? 'border-neutral-900 bg-neutral-900 text-white'
-                                : 'border-neutral-200 bg-white text-neutral-600 hover:bg-neutral-50'
-                            }`}
-                          >
-                            {preset.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
+                    <p className="text-[11px] leading-relaxed text-neutral-500">
+                      解答画面で間違えた問題番号を指定して送信できます（連打による2重進行を防止）。
+                    </p>
                     <button
-                      type="submit"
-                      className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-teal-700 px-3 py-2 text-xs font-bold text-white transition hover:bg-teal-800"
+                      type="button"
+                      onClick={() => setGradingStudentId(selectedStudent.id)}
+                      className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-rose-600 px-3 py-2 text-xs font-black text-white shadow-2xs transition hover:bg-rose-700"
                     >
-                      <Check className="h-3.5 w-3.5" />
-                      <span>
-                        {accuracyPercent >= threshold
-                          ? '合格を承認する'
-                          : '再挑戦を記録する'}
-                      </span>
+                      <ClipboardCheck className="h-3.5 w-3.5" />
+                      <span>解答を表示して〇付けを開始</span>
                     </button>
-                  </form>
+                  </div>
 
                   {/* Remediation Links */}
                   {remediationSteps.length > 0 && (
@@ -1574,7 +1472,7 @@ export function TeacherDashboard({
                             onAssignStep(selectedStudent.id, rem.id, {
                               fromTargetStepId: currentSummary.id,
                               lastAccuracy:
-                                latestAttemptOnCurrent?.accuracyPercent ?? accuracyPercent,
+                                latestAttemptOnCurrent?.accuracyPercent ?? 0,
                             });
                             showToast(
                               `${selectedStudent.name} を戻り学習（${rem.stage}・${rem.title}）に設定しました`
@@ -2977,7 +2875,8 @@ export function TeacherDashboard({
               comment,
               corrCount,
               totalCount,
-              variantId
+              variantId,
+              wrongProblemNumbers
             ) => {
               const res = onApproveStep(
                 studentId,
@@ -2986,7 +2885,8 @@ export function TeacherDashboard({
                 comment,
                 corrCount,
                 totalCount,
-                variantId
+                variantId,
+                wrongProblemNumbers
               );
               const sum = getStepSummary(stepId);
               showToast(

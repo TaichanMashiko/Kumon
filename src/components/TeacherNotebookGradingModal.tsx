@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   BookOpen,
@@ -10,8 +10,6 @@ import {
   EyeOff,
   Loader2,
   Lock,
-  Minus,
-  Plus,
   RotateCcw,
   X,
   XCircle,
@@ -53,7 +51,8 @@ interface TeacherNotebookGradingModalProps {
     comment?: string,
     correctCount?: number,
     totalCount?: number,
-    variantId?: string
+    variantId?: string,
+    wrongProblemNumbers?: number[]
   ) => { passed: boolean };
   onAssignStep?: (
     studentId: string,
@@ -163,8 +162,11 @@ export function TeacherNotebookGradingModal({
     accuracyPercent: number;
     correctCount: number;
     totalCount: number;
+    wrongProblemNumbers: number[];
     nextStepId: string | null;
   } | null>(null);
+  const [submittedKey, setSubmittedKey] = useState<string | null>(null);
+  const submittedKeyRef = useRef<string | null>(null);
 
   // Close on Escape
   useEffect(() => {
@@ -264,25 +266,37 @@ export function TeacherNotebookGradingModal({
   ]);
 
   const questionCount = worksheet.questionCount;
-  const [correctCount, setCorrectCount] = useState<number>(questionCount);
+  const currentSubmissionKey = `${resolvedActiveStepId}:${activeVariantNum}`;
+  const isAlreadySubmitted = submittedKey === currentSubmissionKey;
 
-  // ステップ・バリアント変更時に丸付けと正解数をリセット
+  // ステップ・バリアント変更時に丸付けとロックをリセット
   useEffect(() => {
     setProblemMarks({});
-    setCorrectCount(questionCount);
     setComment('');
-  }, [resolvedActiveStepId, activeVariantNum, questionCount]);
+    if (submittedKeyRef.current !== currentSubmissionKey) {
+      setSubmittedKey(null);
+    }
+  }, [currentSubmissionKey, questionCount]);
 
-  const wrongCount = useMemo(
-    () => Object.values(problemMarks).filter((m) => m === 'wrong').length,
-    [problemMarks]
-  );
+  const wrongProblemNumbers = useMemo(() => {
+    const nums: number[] = [];
+    for (let i = 0; i < questionCount; i += 1) {
+      if (problemMarks[i] === 'wrong') {
+        nums.push(i + 1);
+      }
+    }
+    return nums;
+  }, [problemMarks, questionCount]);
+
+  const wrongCount = wrongProblemNumbers.length;
+  const correctCount = Math.max(0, questionCount - wrongCount);
   const checkedCorrectCount = useMemo(
     () => Object.values(problemMarks).filter((m) => m === 'correct').length,
     [problemMarks]
   );
 
   const handleToggleMark = (index: number, mark: 'correct' | 'wrong') => {
+    if (isAlreadySubmitted) return;
     setProblemMarks((prev) => {
       const next = { ...prev };
       if (next[index] === mark) {
@@ -290,8 +304,6 @@ export function TeacherNotebookGradingModal({
       } else {
         next[index] = mark;
       }
-      const nextWrong = Object.values(next).filter((m) => m === 'wrong').length;
-      setCorrectCount(Math.max(0, questionCount - nextWrong));
       return next;
     });
   };
@@ -384,6 +396,8 @@ export function TeacherNotebookGradingModal({
     setActiveStepId(resolveStepId(nextId));
     setVariantOverride(null);
     setLastSubmission(null);
+    submittedKeyRef.current = null;
+    setSubmittedKey(null);
   };
 
   const handleJumpByNumber = (e: React.FormEvent) => {
@@ -422,6 +436,13 @@ export function TeacherNotebookGradingModal({
   const handleSubmitGrade = (e: React.FormEvent) => {
     e.preventDefault();
     if (variantLoading) return;
+    // 連打防止：同一(ステップ, 版)への二重送信を同期ガードで完全ブロック
+    if (submittedKeyRef.current === currentSubmissionKey || isAlreadySubmitted) {
+      return;
+    }
+    submittedKeyRef.current = currentSubmissionKey;
+    setSubmittedKey(currentSubmissionKey);
+
     const variantId =
       activeVariantNum > 0 ? `${resolvedActiveStepId}-v${activeVariantNum}` : undefined;
     const { passed } = onApproveStep(
@@ -431,7 +452,8 @@ export function TeacherNotebookGradingModal({
       comment.trim() || undefined,
       correctCount,
       questionCount,
-      variantId
+      variantId,
+      wrongProblemNumbers
     );
     setLastSubmission({
       stepId: resolvedActiveStepId,
@@ -441,6 +463,7 @@ export function TeacherNotebookGradingModal({
       accuracyPercent,
       correctCount,
       totalCount: questionCount,
+      wrongProblemNumbers: [...wrongProblemNumbers],
       nextStepId: passed ? computeNextStepAfterPass(resolvedActiveStepId) : null,
     });
   };
@@ -626,6 +649,11 @@ export function TeacherNotebookGradingModal({
                 {lastSubmission.passed
                   ? `合格を送信しました！（${lastSubmission.correctCount}/${lastSubmission.totalCount}問・${lastSubmission.accuracyPercent}%）`
                   : `再挑戦（やり直し類題）を記録しました（${lastSubmission.correctCount}/${lastSubmission.totalCount}問・${lastSubmission.accuracyPercent}%）`}
+                {lastSubmission.wrongProblemNumbers.length > 0 && (
+                  <span className="ml-1.5 rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-black text-rose-800">
+                    × {lastSubmission.wrongProblemNumbers.map((n) => `問${n}`).join('・')}
+                  </span>
+                )}
               </span>
             </div>
 
@@ -681,13 +709,10 @@ export function TeacherNotebookGradingModal({
                 解答一覧（間違えた問題の <strong className="text-rose-700">×</strong> を押すと正解数が自動計算されます）
               </span>
             </div>
-            {(wrongCount > 0 || checkedCorrectCount > 0) && (
+            {(wrongCount > 0 || checkedCorrectCount > 0) && !isAlreadySubmitted && (
               <button
                 type="button"
-                onClick={() => {
-                  setProblemMarks({});
-                  setCorrectCount(questionCount);
-                }}
+                onClick={() => setProblemMarks({})}
                 className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-600 hover:bg-slate-100"
               >
                 <RotateCcw className="h-3 w-3" />
@@ -801,111 +826,104 @@ export function TeacherNotebookGradingModal({
           )}
         </div>
 
-        {/* Sticky Bottom Grading & Submit Bar */}
+        {/* Sticky Bottom Grading & Submit Bar (Wrong Problem Number Picker + Double-Click Lock) */}
         <form
           onSubmit={handleSubmitGrade}
-          className="border-t border-slate-200 bg-white px-5 py-3.5"
+          className="space-y-3 border-t border-slate-200 bg-white px-5 py-3.5"
         >
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            {/* Score Summary + Presets + Stepper */}
-            <div className="flex flex-wrap items-center gap-3">
-              <div className="flex items-baseline gap-2">
-                <span className="text-xs font-bold text-slate-500">採点結果</span>
-                <span className="font-mono text-lg font-black text-slate-900">
-                  {correctCount} / {questionCount}問
-                </span>
-                <span
-                  className={`rounded-lg px-2 py-0.5 font-mono text-xs font-black ${
-                    willPass
-                      ? 'bg-emerald-100 text-emerald-800'
-                      : 'bg-rose-100 text-rose-800'
-                  }`}
-                >
-                  {accuracyPercent}%
-                </span>
-                <span className="text-[11px] font-semibold text-slate-400">
-                  （合格 {passThreshold}%〜）
-                </span>
-              </div>
-
-              {/* Stepper */}
-              <div className="inline-flex items-center rounded-xl border border-slate-300 bg-slate-50 p-0.5">
-                <button
-                  type="button"
-                  onClick={() => setCorrectCount((c) => Math.max(0, c - 1))}
-                  className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-700 hover:bg-white"
-                  aria-label="正解数を1減らす"
-                >
-                  <Minus className="h-3.5 w-3.5" />
-                </button>
-                <input
-                  type="number"
-                  min={0}
-                  max={questionCount}
-                  value={correctCount}
-                  onChange={(e) =>
-                    setCorrectCount(
-                      Math.min(questionCount, Math.max(0, Number(e.target.value)))
-                    )
-                  }
-                  className="w-11 bg-transparent text-center font-mono text-sm font-black text-slate-900 focus:outline-none"
-                />
-                <button
-                  type="button"
-                  onClick={() => setCorrectCount((c) => Math.min(questionCount, c + 1))}
-                  className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-700 hover:bg-white"
-                  aria-label="正解数を1増やす"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                </button>
-              </div>
-
-              {/* Quick Presets */}
-              <div className="flex flex-wrap items-center gap-1">
-                {[
-                  { label: '満点', val: questionCount },
-                  { label: '1ミス', val: Math.max(0, questionCount - 1) },
-                  { label: '2ミス', val: Math.max(0, questionCount - 2) },
-                  { label: '3ミス', val: Math.max(0, questionCount - 3) },
-                ].map((preset) => (
+          {/* Row 1: Direct Wrong Problem Number Picker (1..N) */}
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="shrink-0 text-[11px] font-bold text-slate-600">
+              間違えた問題番号：
+            </span>
+            <div className="flex flex-wrap items-center gap-1">
+              <button
+                type="button"
+                disabled={isAlreadySubmitted}
+                onClick={() => setProblemMarks({})}
+                className={`rounded-lg border px-2 py-1 text-[11px] font-black transition disabled:opacity-50 ${
+                  wrongCount === 0
+                    ? 'border-emerald-600 bg-emerald-600 text-white shadow-2xs'
+                    : 'border-slate-200 bg-slate-50 text-slate-600 hover:border-emerald-400 hover:text-emerald-700'
+                }`}
+              >
+                全問正解
+              </button>
+              {Array.from({ length: questionCount }, (_, idx) => {
+                const isWrong = problemMarks[idx] === 'wrong';
+                return (
                   <button
-                    key={preset.label}
+                    key={`bar-num-${idx}`}
                     type="button"
-                    onClick={() => setCorrectCount(preset.val)}
-                    className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-bold transition ${
-                      correctCount === preset.val
-                        ? 'border-slate-900 bg-slate-900 text-white'
-                        : 'border-slate-200 bg-white text-slate-700 hover:border-teal-400'
+                    disabled={isAlreadySubmitted}
+                    onClick={() => handleToggleMark(idx, 'wrong')}
+                    className={`flex h-7 min-w-[28px] items-center justify-center rounded-lg border px-1.5 font-mono text-[11px] font-black transition disabled:opacity-50 ${
+                      isWrong
+                        ? 'border-rose-600 bg-rose-600 text-white shadow-2xs'
+                        : 'border-slate-200 bg-white text-slate-700 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700'
                     }`}
+                    title={isWrong ? `問${idx + 1}の×を解除` : `問${idx + 1}を間違えた問題に指定`}
                   >
-                    {preset.label}
+                    {idx + 1}
                   </button>
-                ))}
-              </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Row 2: Score Summary + Optional Memo + Double-Click-Locked Submit Button */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-mono text-base font-black text-slate-900">
+                {correctCount} / {questionCount}問
+              </span>
+              <span
+                className={`rounded-lg px-2 py-0.5 font-mono text-xs font-black ${
+                  willPass
+                    ? 'bg-emerald-100 text-emerald-800'
+                    : 'bg-rose-100 text-rose-800'
+                }`}
+              >
+                {accuracyPercent}%
+              </span>
+              <span className="text-[11px] font-semibold text-slate-400">
+                （合格 {passThreshold}%〜）
+              </span>
+              {wrongProblemNumbers.length > 0 && (
+                <span className="rounded-md bg-rose-50 px-2 py-0.5 text-[11px] font-bold text-rose-700">
+                  × {wrongProblemNumbers.map((n) => `問${n}`).join('・')}
+                </span>
+              )}
             </div>
 
-            {/* Optional Note + Submit Button */}
             <div className="flex flex-1 flex-wrap items-center justify-end gap-2">
               <input
                 type="text"
+                disabled={isAlreadySubmitted}
                 value={comment}
                 onChange={(e) => setComment(e.target.value)}
                 placeholder="一言メモ（任意・例：途中式OK）"
                 maxLength={120}
-                className="min-w-[160px] flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-teal-700 focus:bg-white focus:outline-none sm:max-w-[240px]"
+                className="min-w-[160px] flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-teal-700 focus:bg-white focus:outline-none disabled:opacity-50 sm:max-w-[240px]"
               />
               <button
                 type="submit"
-                disabled={variantLoading}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-5 py-2.5 text-sm font-black text-white shadow-sm transition disabled:opacity-50 ${
-                  willPass
-                    ? 'bg-teal-700 hover:bg-teal-800'
-                    : 'bg-amber-600 hover:bg-amber-700'
+                disabled={variantLoading || isAlreadySubmitted}
+                className={`inline-flex items-center gap-1.5 rounded-xl px-5 py-2.5 text-sm font-black text-white shadow-sm transition disabled:cursor-not-allowed disabled:opacity-55 ${
+                  isAlreadySubmitted
+                    ? 'bg-slate-500'
+                    : willPass
+                      ? 'bg-teal-700 hover:bg-teal-800'
+                      : 'bg-amber-600 hover:bg-amber-700'
                 }`}
               >
                 <Check className="h-4 w-4" />
                 <span>
-                  {willPass ? '合格結果を送信する' : '不合格（再挑戦）を送信する'}
+                  {isAlreadySubmitted
+                    ? `送信済み（STEP ${stepSummary.index + 1}）`
+                    : willPass
+                      ? '合格結果を送信する'
+                      : '不合格（再挑戦）を送信する'}
                 </span>
               </button>
             </div>

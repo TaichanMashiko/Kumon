@@ -11,7 +11,7 @@ import {
   Users,
   XCircle,
 } from 'lucide-react';
-import { getStepSummary } from '../lib/contentLoader';
+import { getStepSummary, getWorksheetData } from '../lib/contentLoader';
 import { isFollowUpAckActive, type ProgressMap } from '../lib/store';
 import type { UserAccount } from '../types/curriculum';
 
@@ -135,6 +135,7 @@ export function TeacherOverviewDashboard({
         fails: number;
         passedCount: number;
         failedStudents: Map<string, FailedStudentEntry>;
+        wrongNumberCounts: Map<number, number>;
       }
     >();
 
@@ -168,8 +169,16 @@ export function TeacherOverviewDashboard({
           fails: 0,
           passedCount: 0,
           failedStudents: new Map<string, FailedStudentEntry>(),
+          wrongNumberCounts: new Map<number, number>(),
         };
         st.attempts += 1;
+        if (Array.isArray(app.wrongProblemNumbers)) {
+          for (const num of app.wrongProblemNumbers) {
+            if (typeof num === 'number' && num >= 1) {
+              st.wrongNumberCounts.set(num, (st.wrongNumberCounts.get(num) ?? 0) + 1);
+            }
+          }
+        }
         if (app.passed) {
           st.passedCount += 1;
         } else {
@@ -270,6 +279,26 @@ export function TeacherOverviewDashboard({
           return b.lastFailMs - a.lastFailMs;
         });
         const stillUnpassedCount = failedStudentList.filter((f) => !f.passedLater).length;
+        let wsProblems: Array<{ prompt: string }> = [];
+        if (st.wrongNumberCounts.size > 0) {
+          try {
+            wsProblems = getWorksheetData(st.stepId, 0).problems;
+          } catch {
+            wsProblems = [];
+          }
+        }
+        const topWrongProblems = Array.from(st.wrongNumberCounts.entries())
+          .map(([problemNumber, count]) => {
+            const prompt = wsProblems[problemNumber - 1]?.prompt ?? '';
+            const m = prompt.match(/^\*\*【(PRIME[^】]+)】\*\*/);
+            return {
+              problemNumber,
+              count,
+              primeTag: m ? m[1].trim() : null,
+            };
+          })
+          .sort((a, b) => b.count - a.count || a.problemNumber - b.problemNumber)
+          .slice(0, 6);
         return {
           stepId: st.stepId,
           summary: getStepSummary(st.stepId),
@@ -278,6 +307,7 @@ export function TeacherOverviewDashboard({
           passPct,
           stillUnpassedCount,
           failedStudentList,
+          topWrongProblems,
         };
       })
       .sort(
@@ -850,6 +880,27 @@ export function TeacherOverviewDashboard({
                         合格率 {ws.passPct}%
                       </span>
                     </div>
+
+                    {/* Aggregated Most-Missed Problem Numbers */}
+                    {ws.topWrongProblems.length > 0 && (
+                      <div className="mt-2 flex flex-wrap items-center gap-1 text-[10.5px]">
+                        <span className="font-bold text-slate-500">ミス多発:</span>
+                        {ws.topWrongProblems.map((wp) => (
+                          <span
+                            key={`wp-${ws.stepId}-${wp.problemNumber}`}
+                            className="inline-flex items-center gap-1 rounded-md bg-amber-100 px-1.5 py-0.5 font-mono font-black text-amber-900"
+                          >
+                            <span>
+                              問{wp.problemNumber}
+                              {wp.primeTag ? `(${wp.primeTag})` : ''}
+                            </span>
+                            <span className="rounded bg-amber-700 px-1 text-[9px] text-white">
+                              ×{wp.count}
+                            </span>
+                          </span>
+                        ))}
+                      </div>
+                    )}
 
                     {/* Student chips (compact, clickable to jump to student detail) */}
                     <div className="mt-2.5 flex flex-wrap items-center gap-1.5">

@@ -1251,7 +1251,13 @@ export default function App() {
               recordConfusionNote(base, uid, stepId, note)
             );
           }}
-          onSelfGradeSubmit={(stepId, correctCount, totalCount, variantId) => {
+          onSelfGradeSubmit={(
+            stepId,
+            correctCount,
+            totalCount,
+            variantId,
+            wrongProblemNumbers
+          ) => {
             const accuracyPercent = Math.round((correctCount / totalCount) * 100);
             if (isTeacherPreviewingStudent) {
               const tempBase: ProgressMap = { [user.id]: currentStudentProgress };
@@ -1261,6 +1267,7 @@ export default function App() {
                 accuracyPercent,
                 correctCount,
                 totalCount,
+                wrongProblemNumbers,
                 mode: 'self-study',
                 approvedBy: `${user.name}（生徒体験テスト）`,
                 variantId,
@@ -1279,6 +1286,7 @@ export default function App() {
               accuracyPercent,
               correctCount,
               totalCount,
+              wrongProblemNumbers,
               mode: 'self-study',
               approvedBy: `${user.name}（自習自己採点）`,
               variantId,
@@ -1338,7 +1346,8 @@ export default function App() {
             comment,
             correctCount,
             explicitTotalCount,
-            variantId
+            variantId,
+            wrongProblemNumbers
           ) => {
             const totalCount =
               explicitTotalCount !== undefined && explicitTotalCount > 0
@@ -1354,6 +1363,7 @@ export default function App() {
               accuracyPercent,
               correctCount: resolvedCorrect,
               totalCount,
+              wrongProblemNumbers,
               mode: 'teacher',
               approvedBy: user.name,
               comment,

@@ -353,6 +353,7 @@ export interface SubmitAttemptParams {
   accuracyPercent: number;
   correctCount?: number;
   totalCount?: number;
+  wrongProblemNumbers?: number[];
   mode: 'teacher' | 'self-study';
   approvedBy: string;
   variantId?: string;
@@ -450,6 +451,16 @@ export function submitStepAttempt(
     nextVariantMap[params.stepId] = (nextVariantMap[params.stepId] ?? 0) + 1;
   }
 
+  const normalizedWrongNumbers = Array.isArray(params.wrongProblemNumbers)
+    ? Array.from(
+        new Set(
+          params.wrongProblemNumbers
+            .map((n) => Math.floor(Number(n)))
+            .filter((n) => Number.isFinite(n) && n >= 1 && n <= Math.max(solvedDelta, 100))
+        )
+      ).sort((a, b) => a - b)
+    : undefined;
+
   const approvalRecord = {
     id: `app-${Date.now()}`,
     stepId: params.stepId,
@@ -460,6 +471,9 @@ export function submitStepAttempt(
     approvedAt: new Date().toISOString(),
     ...(params.correctCount !== undefined ? { correctCount: params.correctCount } : {}),
     ...(params.totalCount !== undefined ? { totalCount: params.totalCount } : {}),
+    ...(normalizedWrongNumbers && normalizedWrongNumbers.length > 0
+      ? { wrongProblemNumbers: normalizedWrongNumbers }
+      : {}),
     ...(params.variantId ? { variantId: params.variantId } : {}),
     ...(params.comment?.trim() ? { comment: params.comment.trim() } : {}),
   };
