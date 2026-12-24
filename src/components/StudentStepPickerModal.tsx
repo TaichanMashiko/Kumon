@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Compass,
   FlaskConical,
+  Lock,
   Search,
   X,
 } from 'lucide-react';
@@ -21,6 +22,7 @@ import { formatGoalDateJa } from '../lib/goalCalculator';
 import { getGroupColorTheme } from '../lib/groupColors';
 import {
   getAssignmentsByStepId,
+  getSelfStudyBlockedStepIdSet,
   type StudentAssignmentItem,
 } from '../lib/testScopeUtils';
 import type { StudentProgress } from '../types/curriculum';
@@ -83,6 +85,11 @@ export function StudentStepPickerModal({
   const assignmentsByStep = useMemo(
     () => getAssignmentsByStepId(assignments),
     [assignments]
+  );
+
+  const blockedStepIdSet = useMemo(
+    () => getSelfStudyBlockedStepIdSet(studentProgress, assignments),
+    [studentProgress, assignments]
   );
 
   const selectedAssignment = useMemo(
@@ -252,8 +259,19 @@ export function StudentStepPickerModal({
                         </span>
                       )}
                     </div>
-                    <div className="mt-1.5 truncate text-xs font-black text-slate-900">
-                      {item.title}
+                    <div className="mt-1.5 flex items-center gap-1.5">
+                      <span className="min-w-0 flex-1 truncate text-xs font-black text-slate-900">
+                        {item.title}
+                      </span>
+                      {item.disallowSelfStudy && (
+                        <span
+                          className="inline-flex shrink-0 items-center gap-0.5 rounded bg-rose-100 px-1.5 py-0.5 text-[9.5px] font-black text-rose-700"
+                          title="この範囲は自習モード禁止です（先生確認が必要）"
+                        >
+                          <Lock className="h-2.5 w-2.5" />
+                          自習禁止
+                        </span>
+                      )}
                     </div>
                   </div>
 
@@ -418,6 +436,7 @@ export function StudentStepPickerModal({
                   const isCleared = completedSet.has(step.id);
                   const isActive = resolveStepId(step.id) === resolveStepId(activeStepId);
                   const isAssigned = resolveStepId(step.id) === resolveStepId(assignedStepId);
+                  const isSelfStudyBlocked = blockedStepIdSet.has(step.id);
                   const stepAssignments = assignmentsByStep.get(step.id) ?? [];
                   const primaryTheme =
                     stepAssignments.length > 0
@@ -472,6 +491,15 @@ export function StudentStepPickerModal({
                               </span>
                             );
                           })}
+                          {isSelfStudyBlocked && (
+                            <span
+                              className="inline-flex items-center gap-0.5 rounded-md bg-rose-100 px-1.5 py-0.5 text-[9.5px] font-black text-rose-700"
+                              title="このステップは自習モード禁止です（先生にノートを見せてください）"
+                            >
+                              <Lock className="h-2.5 w-2.5" />
+                              先生確認
+                            </span>
+                          )}
                           {isCleared && (
                             <span className="inline-flex items-center gap-0.5 rounded-md bg-emerald-600 px-1.5 py-0.5 text-[9.5px] font-black text-white">
                               <CheckCircle2 className="h-2.5 w-2.5" />

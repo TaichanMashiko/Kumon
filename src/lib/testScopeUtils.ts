@@ -148,6 +148,8 @@ export interface StudentAssignmentItem {
   title: string;
   dueDate?: string;
   color: GroupColorKey;
+  /** true のとき、この課題区間内のみ自習モード（自己採点提出）を禁止 */
+  disallowSelfStudy?: boolean;
   ranges: StepRange[];
   stepIds: string[];
   stepIdSet: Set<string>;
@@ -237,6 +239,7 @@ export function getStudentAssignments(
       title: grp.assignment.title || grp.name,
       dueDate: grp.assignment.dueDate,
       color: grp.color || 'indigo',
+      ...(grp.assignment.disallowSelfStudy ? { disallowSelfStudy: true } : {}),
       ranges: grp.assignment.ranges,
       ...stat,
     });
@@ -254,6 +257,7 @@ export function getStudentAssignments(
         title: progress.testScope.title || 'テスト範囲',
         dueDate: progress.testScope.examDate,
         color: 'indigo',
+        ...(progress.testScope.disallowSelfStudy ? { disallowSelfStudy: true } : {}),
         ranges: progress.testScope.ranges,
         ...stat,
       });
@@ -290,4 +294,74 @@ export function getAllAssignedStepIdSet(
     }
   }
   return set;
+}
+
+export interface SelfStudyBlockInfo {
+  blocked: boolean;
+  reasons: string[];
+}
+
+/**
+ * 生徒の自習モードが禁止されているステップIDの全集合を返す
+ * （独立の自習禁止区間 ＋ disallowSelfStudy=true のグループ課題 ＋ disallowSelfStudy=true のテスト範囲）
+ */
+export function getSelfStudyBlockedStepIdSet(
+  progress: StudentProgress,
+  assignments: StudentAssignmentItem[]
+): Set<string> {
+  const set = new Set<string>();
+  if (progress.selfStudyBlockedRanges?.length) {
+    for (const sid of expandStepRangesToStepIds(progress.selfStudyBlockedRanges)) {
+      set.add(sid);
+    }
+  }
+  if (progress.testScope?.disallowSelfStudy && progress.testScope.ranges?.length) {
+    for (const sid of expandStepRangesToStepIds(progress.testScope.ranges)) {
+      set.add(sid);
+    }
+  }
+  for (const item of assignments) {
+    if (!item.disallowSelfStudy) continue;
+    for (const sid of item.stepIds) {
+      set.add(sid);
+    }
+  }
+  return set;
+}
+
+/**
+ * 指定ステップが自習モード禁止区間に該当するか、およびその理由一覧を返す
+ */
+export function getSelfStudyBlockInfo(
+  stepId: string,
+  progress: StudentProgress,
+  assignments: StudentAssignmentItem[]
+): SelfStudyBlockInfo {
+  const resolved = resolveStepId(stepId);
+  const reasons: string[] = [];
+
+  if (progress.selfStudyBlockedRanges?.length) {
+    const blockedIds = expandStepRangesToStepIds(progress.selfStudyBlockedRanges);
+    if (blockedIds.includes(resolved)) {
+      reasons.push('先生指定の自習禁止区間');
+    }
+  }
+
+  for (const item of assignments) {
+    if (!item.disallowSelfStudy) continue;
+    if (item.stepIdSet.has(resolved)) {
+      const label =
+        item.kind === 'test'
+          ? `テスト範囲「${item.title}」`
+          : `${item.teacherName}「${item.title}」`;
+      if (!reasons.includes(label)) {
+        reasons.push(label);
+      }
+    }
+  }
+
+  return {
+    blocked: reasons.length > 0,
+    reasons,
+  };
 }

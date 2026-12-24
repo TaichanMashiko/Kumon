@@ -6,6 +6,7 @@ import {
   Calendar,
   Check,
   FolderPlus,
+  Lock,
   Pencil,
   Plus,
   Search,
@@ -97,6 +98,7 @@ export function TeacherGroupManagerModal({
   const [assignTitle, setAssignTitle] = useState('');
   const [assignDueDate, setAssignDueDate] = useState(addDaysToDateStr(14));
   const [useDueDate, setUseDueDate] = useState(true);
+  const [assignDisallowSelfStudy, setAssignDisallowSelfStudy] = useState(false);
   const [assignRanges, setAssignRanges] = useState<StepRange[]>([]);
   const [selectedSubject, setSelectedSubject] = useState<StageGroup>('高校 数学Ⅰ');
 
@@ -150,6 +152,7 @@ export function TeacherGroupManagerModal({
     setAssignTitle(grp.assignment?.title || `${grp.name} 課題`);
     setAssignDueDate(grp.assignment?.dueDate || addDaysToDateStr(14));
     setUseDueDate(grp.assignment ? Boolean(grp.assignment.dueDate) : true);
+    setAssignDisallowSelfStudy(Boolean(grp.assignment?.disallowSelfStudy));
     setAssignRanges(grp.assignment?.ranges ?? []);
     setSelectedSubject('高校 数学Ⅰ');
     setErrorMsg(null);
@@ -327,6 +330,7 @@ export function TeacherGroupManagerModal({
         title: assignTitle.trim().slice(0, 80) || `${assignTargetGroup.name} 課題`,
         ...(useDueDate && assignDueDate ? { dueDate: assignDueDate } : {}),
         ranges: assignRanges,
+        ...(assignDisallowSelfStudy ? { disallowSelfStudy: true } : {}),
         updatedBy: assignTargetGroup.teacherName || teacher.name,
         updatedAt: new Date().toISOString(),
       };
@@ -558,6 +562,12 @@ export function TeacherGroupManagerModal({
                                   {grp.assignment.dueDate && (
                                     <span className="rounded bg-white/80 px-1.5 py-0.5 text-[10px] font-bold">
                                       期限 {formatGoalDateJa(grp.assignment.dueDate)}
+                                    </span>
+                                  )}
+                                  {grp.assignment.disallowSelfStudy && (
+                                    <span className="inline-flex items-center gap-0.5 rounded bg-rose-600 px-1.5 py-0.5 text-[10px] font-black text-white">
+                                      <Lock className="h-2.5 w-2.5" />
+                                      自習禁止
                                     </span>
                                   )}
                                 </div>
@@ -916,6 +926,31 @@ export function TeacherGroupManagerModal({
                       </div>
                     )}
                   </div>
+
+                  {/* このグループ課題区間のみ自習モード禁止トグル */}
+                  <label
+                    className={`flex cursor-pointer items-start gap-2.5 rounded-2xl border p-3.5 text-xs transition ${
+                      assignDisallowSelfStudy
+                        ? 'border-rose-300 bg-rose-50/80 text-rose-950'
+                        : 'border-slate-200 bg-slate-50/60 text-slate-700 hover:bg-slate-100/70'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={assignDisallowSelfStudy}
+                      onChange={(e) => setAssignDisallowSelfStudy(e.target.checked)}
+                      className="mt-0.5 h-4 w-4 shrink-0 accent-rose-600"
+                    />
+                    <div>
+                      <div className="flex items-center gap-1.5 font-black">
+                        <Lock className="h-3.5 w-3.5 text-rose-600" />
+                        <span>この課題区間のみ自習モードを禁止する（先生確認必須）</span>
+                      </div>
+                      <p className="mt-0.5 text-[11px] font-medium opacity-80">
+                        ONにすると、この課題に含まれるステップでは生徒の自己採点提出ができなくなります（区間外や中学復習は通常通り自習モードのままです）。
+                      </p>
+                    </div>
+                  </label>
 
                   {assignRanges.length > 0 && (
                     <div className="space-y-2 rounded-2xl border border-slate-200 bg-white p-3.5">

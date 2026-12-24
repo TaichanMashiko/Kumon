@@ -68,6 +68,7 @@ import {
   toggleStudentFreeSelect,
   toggleStudentSelfStudy,
   updateStudentPassThreshold,
+  updateStudentSelfStudyBlockedRanges,
   updateStudentStudyGoal,
   updateStudentTestScope,
   type ProgressMap,
@@ -1430,6 +1431,16 @@ export default function App() {
               let next = prev;
               for (const sid of studentIds) {
                 next = updateStudentTestScope(next, sid, scope);
+                persistIfFirebase(next[sid]);
+              }
+              return next;
+            });
+          }}
+          onBulkUpdateSelfStudyBlockedRanges={(studentIds, ranges) => {
+            setProgressStore((prev) => {
+              let next = prev;
+              for (const sid of studentIds) {
+                next = updateStudentSelfStudyBlockedRanges(next, sid, ranges);
                 persistIfFirebase(next[sid]);
               }
               return next;

@@ -219,6 +219,11 @@ export function mergePendingWithRemote(
   } else {
     delete merged.testScope;
   }
+  if (remote.selfStudyBlockedRanges !== undefined) {
+    merged.selfStudyBlockedRanges = remote.selfStudyBlockedRanges;
+  } else {
+    delete merged.selfStudyBlockedRanges;
+  }
   if (remote.followUpAcknowledged !== undefined) {
     merged.followUpAcknowledged = remote.followUpAcknowledged;
   } else {

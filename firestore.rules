@@ -58,7 +58,8 @@ rules_version = '2';
 //       - activeRemediation: map (optional; targetStepId, remediationStepId, accuracyBefore, startedAt, optional remediationPassed)
 //       - remediationOutcomes: list (optional, <= 1000 items)
 //       - studyGoal: map (optional; targetStepId, targetDate YYYY-MM-DD, optional label <= 80 chars, optional ranges list of 1..30 StepRange maps [startStepId, endStepId, optional label <= 80 chars], setBy 'student'|'teacher', updatedAt ISO 8601)
-//       - testScope: map (optional; teacher-only to set/modify/clear; title 1..80 chars, optional examDate YYYY-MM-DD, ranges list of 1..30 StepRange maps [startStepId, endStepId, optional label <= 80 chars], updatedBy 1..100 chars, updatedAt ISO 8601)
+//       - testScope: map (optional; teacher-only to set/modify/clear; title 1..80 chars, optional examDate YYYY-MM-DD, ranges list of 1..30 StepRange maps [startStepId, endStepId, optional label <= 80 chars], optional disallowSelfStudy bool, updatedBy 1..100 chars, updatedAt ISO 8601)
+//       - selfStudyBlockedRanges: list (optional; teacher-only to set/modify/clear; 1..30 StepRange maps [startStepId, endStepId, optional label <= 80 chars])
 //       - followUpAcknowledged: map (optional; teacher-only to set/modify/clear; stepId 1..64 chars, attemptCount int 0..5000, acknowledgedAt ISO 8601, acknowledgedBy 1..100 chars)
 //       - favoriteFriendIds: list (optional, <= 100 items; student personal friend bookmark list)
 //
@@ -143,7 +144,7 @@ rules_version = '2';
 //       - subjectLabel: string (optional, 0..60 chars)
 //       - color: string (required, 'indigo' | 'emerald' | 'rose' | 'amber' | 'sky' | 'violet' | 'orange' | 'teal')
 //       - memberStudentIds: list (required, <= 500 items; student Firebase Auth UIDs)
-//       - assignment: map (optional; title 1..80 chars, optional dueDate YYYY-MM-DD, ranges list of 1..30 StepRange maps [startStepId, endStepId, optional label <= 80 chars], updatedBy 1..100 chars, updatedAt ISO 8601)
+//       - assignment: map (optional; title 1..80 chars, optional dueDate YYYY-MM-DD, ranges list of 1..30 StepRange maps [startStepId, endStepId, optional label <= 80 chars], optional disallowSelfStudy bool, updatedBy 1..100 chars, updatedAt ISO 8601)
 //       - createdAt: string (required, immutable, ISO 8601 date string, 10..64 chars)
 //       - updatedAt: string (required, ISO 8601 date string, 10..64 chars)
 // =============================================================================
@@ -394,10 +395,11 @@ service cloud.firestore {
     function isValidKumonTestScope(scope) {
       return scope is map
         && scope.keys().hasAll(['title', 'ranges', 'updatedBy', 'updatedAt'])
-        && scope.keys().hasOnly(['title', 'examDate', 'ranges', 'updatedBy', 'updatedAt'])
+        && scope.keys().hasOnly(['title', 'examDate', 'ranges', 'disallowSelfStudy', 'updatedBy', 'updatedAt'])
         && scope.title is string && scope.title.size() >= 1 && scope.title.size() <= 80
         && (!('examDate' in scope) || (scope.examDate is string && scope.examDate.size() == 10 && scope.examDate.matches('^\\d{4}-\\d{2}-\\d{2}$')))
         && isValidKumonStepRanges(scope.ranges)
+        && (!('disallowSelfStudy' in scope) || scope.disallowSelfStudy is bool)
         && scope.updatedBy is string && scope.updatedBy.size() >= 1 && scope.updatedBy.size() <= 100
         && isValidKumonIsoDate(scope.updatedAt);
     }
@@ -424,7 +426,7 @@ service cloud.firestore {
           'currentStepId', 'streakCount', 'totalSolvedProblems', 'activeVariantByStep',
           'reviewQueueStepIds', 'clarityRatings', 'confusionNotes', 'approvals',
           'activeRemediation', 'remediationOutcomes', 'studyGoal', 'testScope',
-          'followUpAcknowledged', 'favoriteFriendIds'
+          'selfStudyBlockedRanges', 'followUpAcknowledged', 'favoriteFriendIds'
         ])
         && data.studentId == studentId
         && isValidKumonDocId(studentId)
@@ -445,6 +447,7 @@ service cloud.firestore {
         && (!('remediationOutcomes' in data) || (data.remediationOutcomes is list && data.remediationOutcomes.size() <= 1000))
         && (!('studyGoal' in data) || isValidKumonStudyGoal(data.studyGoal))
         && (!('testScope' in data) || isValidKumonTestScope(data.testScope))
+        && (!('selfStudyBlockedRanges' in data) || isValidKumonStepRanges(data.selfStudyBlockedRanges))
         && (!('followUpAcknowledged' in data) || isValidKumonFollowUpAcknowledged(data.followUpAcknowledged))
         && (!('favoriteFriendIds' in data) || (data.favoriteFriendIds is list && data.favoriteFriendIds.size() <= 100));
     }
@@ -603,10 +606,11 @@ service cloud.firestore {
     function isValidKumonGroupAssignment(a) {
       return a is map
         && a.keys().hasAll(['title', 'ranges', 'updatedBy', 'updatedAt'])
-        && a.keys().hasOnly(['title', 'dueDate', 'ranges', 'updatedBy', 'updatedAt'])
+        && a.keys().hasOnly(['title', 'dueDate', 'ranges', 'disallowSelfStudy', 'updatedBy', 'updatedAt'])
         && a.title is string && a.title.size() >= 1 && a.title.size() <= 80
         && (!('dueDate' in a) || isValidKumonShortDate(a.dueDate))
         && isValidKumonStepRanges(a.ranges)
+        && (!('disallowSelfStudy' in a) || a.disallowSelfStudy is bool)
         && a.updatedBy is string && a.updatedBy.size() >= 1 && a.updatedBy.size() <= 100
         && isValidKumonIsoDate(a.updatedAt);
     }
@@ -865,10 +869,10 @@ service cloud.firestore {
 
     // Student learning progress
     // Owner can read/write their own progress (initialized with selfStudyEnabled == true, passThresholdPercent == 90,
-    // without testScope or followUpAcknowledged, and either freeSelectEnabled/freeSelectReviewPending both omitted/false OR both true for
+    // without testScope, selfStudyBlockedRanges, or followUpAcknowledged, and either freeSelectEnabled/freeSelectReviewPending both omitted/false OR both true for
     // first-login teacher review; cannot modify selfStudyEnabled, passThresholdPercent, freeSelectEnabled,
-    // freeSelectReviewPending, testScope, or followUpAcknowledged after create);
-    // verified teachers have full read/write access to manage student progress (including setting/modifying/clearing testScope and followUpAcknowledged).
+    // freeSelectReviewPending, testScope, selfStudyBlockedRanges, or followUpAcknowledged after create);
+    // verified teachers have full read/write access to manage student progress (including setting/modifying/clearing testScope, selfStudyBlockedRanges, and followUpAcknowledged).
     match /kumon_student_progress/{studentId} {
       allow read: if isKumonOwner(studentId) || isKumonTeacher();
 
@@ -880,6 +884,7 @@ service cloud.firestore {
             && incoming().selfStudyEnabled == true
             && incoming().passThresholdPercent == 90
             && !('testScope' in incoming())
+            && !('selfStudyBlockedRanges' in incoming())
             && !('followUpAcknowledged' in incoming())
             && (
               (
@@ -914,6 +919,10 @@ service cloud.firestore {
             && (
               (!('testScope' in incoming()) && !('testScope' in existing())) ||
               (('testScope' in incoming()) && ('testScope' in existing()) && incoming().testScope == existing().testScope)
+            )
+            && (
+              (!('selfStudyBlockedRanges' in incoming()) && !('selfStudyBlockedRanges' in existing())) ||
+              (('selfStudyBlockedRanges' in incoming()) && ('selfStudyBlockedRanges' in existing()) && incoming().selfStudyBlockedRanges == existing().selfStudyBlockedRanges)
             )
             && (
               (!('followUpAcknowledged' in incoming()) && !('followUpAcknowledged' in existing())) ||

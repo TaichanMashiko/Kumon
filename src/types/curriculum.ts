@@ -160,6 +160,8 @@ export interface GroupAssignment {
   dueDate?: string;
   /** 対象ステップ範囲（複数単元跨ぎ・最大30区間） */
   ranges: StepRange[];
+  /** true のとき、この課題区間内のみ生徒の自習モード（自己採点提出）を禁止し教員確認必須にする */
+  disallowSelfStudy?: boolean;
   updatedBy: string;
   updatedAt: string;
 }
@@ -191,6 +193,8 @@ export interface TestScope {
   examDate?: string;
   /** 複数単元を跨げるテスト範囲区間（最大30区間） */
   ranges: StepRange[];
+  /** true のとき、このテスト範囲区間内のみ生徒の自習モード（自己採点提出）を禁止し教員確認必須にする */
+  disallowSelfStudy?: boolean;
   updatedBy: string;
   updatedAt: string;
 }
@@ -241,6 +245,8 @@ export interface StudentProgress {
   studyGoal?: StudyGoal;
   /** 教員が設定したテスト範囲（ステップ自由選択OFFの生徒でも範囲内のステップは選択可能） */
   testScope?: TestScope;
+  /** 教員が指定した「自習モード禁止区間」（この区間内のみ自己採点提出を禁止し教員確認必須にする） */
+  selfStudyBlockedRanges?: StepRange[];
   /** 教員が「要確認・要フォローを確認済み（レベル維持でOK）」と判断した記録 */
   followUpAcknowledged?: FollowUpAcknowledgment;
   /** LoL風フレンド欄でお気に入り登録した友人のユーザーID一覧 */

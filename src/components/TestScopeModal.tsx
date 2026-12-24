@@ -5,6 +5,7 @@ import {
   Calendar,
   Check,
   FlaskConical,
+  Lock,
   Plus,
   Trash2,
   Users,
@@ -80,6 +81,9 @@ export function TestScopeModal({
   );
   const [useExamDate, setUseExamDate] = useState<boolean>(
     existingScope ? Boolean(existingScope.examDate) : true
+  );
+  const [disallowSelfStudy, setDisallowSelfStudy] = useState<boolean>(
+    Boolean(existingScope?.disallowSelfStudy)
   );
   const [ranges, setRanges] = useState<StepRange[]>(
     () => existingScope?.ranges ?? []
@@ -180,6 +184,7 @@ export function TestScopeModal({
       title: title.trim().slice(0, 80) || 'テスト範囲',
       ...(useExamDate && examDate ? { examDate } : {}),
       ranges,
+      ...(disallowSelfStudy ? { disallowSelfStudy: true } : {}),
       updatedBy: teacherName,
       updatedAt: new Date().toISOString(),
     };
@@ -431,6 +436,31 @@ export function TestScopeModal({
                   </div>
                 )}
               </div>
+
+              {/* このテスト範囲のみ自習モード禁止トグル */}
+              <label
+                className={`flex cursor-pointer items-start gap-2.5 rounded-2xl border p-3.5 text-xs transition ${
+                  disallowSelfStudy
+                    ? 'border-rose-300 bg-rose-50/80 text-rose-950'
+                    : 'border-slate-200 bg-slate-50/60 text-slate-700 hover:bg-slate-100/70'
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  checked={disallowSelfStudy}
+                  onChange={(e) => setDisallowSelfStudy(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 shrink-0 accent-rose-600"
+                />
+                <div>
+                  <div className="flex items-center gap-1.5 font-black">
+                    <Lock className="h-3.5 w-3.5 text-rose-600" />
+                    <span>このテスト範囲区間のみ自習モードを禁止する（先生確認必須）</span>
+                  </div>
+                  <p className="mt-0.5 text-[11px] font-medium opacity-80">
+                    ONにすると、この範囲のステップでは生徒による自己採点提出ができなくなります（範囲外のステップは通常通り自習モードで使えます）。
+                  </p>
+                </div>
+              </label>
 
               {/* 既存範囲がある場合の確認画面ショートカット */}
               {ranges.length > 0 && (

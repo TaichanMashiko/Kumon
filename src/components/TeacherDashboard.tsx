@@ -11,6 +11,7 @@ import {
   FlaskConical,
   FolderKanban,
   Loader2,
+  Lock,
   MessageSquare,
   Minus,
   PanelLeft,
@@ -37,6 +38,7 @@ import { computeGoalPace, formatGoalDateJa } from '../lib/goalCalculator';
 import { computeStepPortrait, computeStudentRank } from '../lib/rankSystem';
 import { DateDataCleanupModal } from './DateDataCleanupModal';
 import { FirstLoginReviewModal } from './FirstLoginReviewModal';
+import { SelfStudyBlockRangesModal } from './SelfStudyBlockRangesModal';
 import { StudentAnalyticsPanel } from './StudentAnalyticsPanel';
 import { StudentProfileModal } from './StudentProfileModal';
 import { StudyGoalModal } from './StudyGoalModal';
@@ -76,6 +78,7 @@ import {
   type ProgressMap,
 } from '../lib/store';
 import type {
+  StepRange,
   StudyGoal,
   TeacherGroup,
   TestScope,
@@ -116,6 +119,10 @@ interface TeacherDashboardProps {
   onUpdateStudyGoal: (studentId: string, goal: StudyGoal | null) => void;
   onToggleFollowUpAck: (studentId: string, acknowledged: boolean) => void;
   onBulkUpdateTestScope: (studentIds: string[], scope: TestScope | null) => void;
+  onBulkUpdateSelfStudyBlockedRanges: (
+    studentIds: string[],
+    ranges: StepRange[] | null
+  ) => void;
   onUpdateStudentProfile: (updated: UserAccount) => Promise<void>;
   onPromoteStudentToTeacher: (student: UserAccount) => Promise<void>;
   onBatchPurgeDateRecords: (targetDateJst: string, studentIds: string[]) => Promise<void>;
@@ -175,6 +182,7 @@ export function TeacherDashboard({
   onUpdateStudyGoal,
   onToggleFollowUpAck,
   onBulkUpdateTestScope,
+  onBulkUpdateSelfStudyBlockedRanges,
   onUpdateStudentProfile,
   onPromoteStudentToTeacher,
   onBatchPurgeDateRecords,
@@ -190,6 +198,7 @@ export function TeacherDashboard({
   const [editingProfile, setEditingProfile] = useState(false);
   const [editingGoal, setEditingGoal] = useState(false);
   const [testScopeTargetIds, setTestScopeTargetIds] = useState<string[] | null>(null);
+  const [selfStudyBlockTargetIds, setSelfStudyBlockTargetIds] = useState<string[] | null>(null);
   const [groupManagerState, setGroupManagerState] = useState<{
     open: boolean;
     preselectedIds?: string[];
@@ -917,6 +926,14 @@ export function TeacherDashboard({
                   <span>テスト範囲を設定</span>
                 </button>
               </div>
+              <button
+                type="button"
+                onClick={() => setSelfStudyBlockTargetIds(validSelectedIds)}
+                className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-rose-300 bg-rose-50 px-2.5 py-1.5 text-[11px] font-black text-rose-800 transition hover:bg-rose-600 hover:text-white"
+              >
+                <Lock className="h-3.5 w-3.5" />
+                <span>選択中 {validSelectedIds.length}名の自習禁止区間を設定・解除</span>
+              </button>
             </div>
           )}
         </div>
@@ -1081,6 +1098,14 @@ export function TeacherDashboard({
                                               }`}
                                             />
                                           ))}
+                                      </span>
+                                    )}
+                                    {Boolean(prog?.selfStudyBlockedRanges?.length) && (
+                                      <span
+                                        className="inline-flex items-center rounded bg-rose-600 px-1 py-0.5 text-[9px] font-black text-white"
+                                        title={`自習禁止区間：${prog?.selfStudyBlockedRanges?.length}区間`}
+                                      >
+                                        <Lock className="h-2.5 w-2.5" />
                                       </span>
                                     )}
                                     {Boolean(prog?.testScope?.ranges?.length) && (
@@ -1309,6 +1334,19 @@ export function TeacherDashboard({
                       ))}
                     </div>
                   </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setSelfStudyBlockTargetIds([selectedStudent.id])}
+                    className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50/80 px-3 py-2 font-bold text-rose-800 transition hover:bg-rose-600 hover:text-white"
+                  >
+                    <Lock className="h-3.5 w-3.5" />
+                    <span>
+                      {selectedProgress.selfStudyBlockedRanges?.length
+                        ? `自習禁止区間を変更（現在 ${selectedProgress.selfStudyBlockedRanges.length}区間）`
+                        : '区間別の自習モード禁止を設定'}
+                    </span>
+                  </button>
 
                   <button
                     type="button"
@@ -1624,6 +1662,17 @@ export function TeacherDashboard({
                 >
                   <FlaskConical className="h-3.5 w-3.5" />
                   <span>クラス別テスト範囲を設定・解除</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSelfStudyBlockTargetIds(classScopedStudents.map((s) => s.id))
+                  }
+                  className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-800 shadow-2xs transition hover:bg-rose-600 hover:text-white"
+                >
+                  <Lock className="h-3.5 w-3.5" />
+                  <span>区間別の自習モード禁止を設定・解除</span>
                 </button>
               </div>
             )}
@@ -2822,6 +2871,24 @@ export function TeacherDashboard({
             />
           </div>
         </div>
+      )}
+
+      {selfStudyBlockTargetIds !== null && (
+        <SelfStudyBlockRangesModal
+          students={students}
+          classGroups={allClassGroups}
+          progressStore={progressStore}
+          initialStudentIds={selfStudyBlockTargetIds}
+          onApplyBlockedRanges={(ids, ranges) => {
+            onBulkUpdateSelfStudyBlockedRanges(ids, ranges);
+            showToast(
+              ranges && ranges.length > 0
+                ? `${ids.length}名に自習モード禁止区間（${ranges.length}区間）を設定しました`
+                : `${ids.length}名の自習モード禁止区間を解除しました`
+            );
+          }}
+          onClose={() => setSelfStudyBlockTargetIds(null)}
+        />
       )}
 
       {groupManagerState.open && (

@@ -13,6 +13,7 @@ import {
   LayoutGrid,
   Lightbulb,
   Loader2,
+  Lock,
   Minus,
   PenLine,
   Plus,
@@ -38,6 +39,7 @@ import {
 import {
   getAllAssignedStepIdSet,
   getAssignmentsByStepId,
+  getSelfStudyBlockInfo,
   getTestScopeProgress,
   getTestScopeStepIdSet,
   isStepInTestScope,
@@ -228,6 +230,12 @@ export function StudentDashboard({
 
   const activeStep = useMemo(() => getStepDocument(resolvedStepId, 0), [resolvedStepId]);
   const activeStepId = activeStep.frontmatter.id;
+  const selfStudyBlockInfo = useMemo(
+    () => getSelfStudyBlockInfo(activeStepId, progress, studentAssignments),
+    [activeStepId, progress, studentAssignments]
+  );
+  const effectiveSelfStudyEnabled =
+    Boolean(progress.selfStudyEnabled) && !selfStudyBlockInfo.blocked;
   const activeVariantNum = progress.activeVariantByStep[activeStepId] ?? 0;
 
   // 復習可能（到達済み・現在より前）のステップ一覧
@@ -609,7 +617,7 @@ export function StudentDashboard({
   };
 
   const handleConfirmGrade = () => {
-    if (isVariantBusy) return;
+    if (isVariantBusy || !effectiveSelfStudyEnabled) return;
     const prevLevel = stepIndex + 1;
     const prevTitle = activeStep.frontmatter.title;
     const prevRankInfo = computeStudentRank(progress);
@@ -1107,6 +1115,15 @@ export function StudentDashboard({
                   済
                 </span>
               )}
+              {selfStudyBlockInfo.blocked && (
+                <span
+                  className="inline-flex shrink-0 items-center gap-0.5 rounded bg-rose-600 px-1.5 py-0.5 text-[10px] font-black text-white"
+                  title={selfStudyBlockInfo.reasons.join(' / ')}
+                >
+                  <Lock className="h-2.5 w-2.5" />
+                  自習禁止（先生確認）
+                </span>
+              )}
               {activeVariantNum > 0 && (
                 <span className="shrink-0 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
                   やり直し #{activeVariantNum}
@@ -1519,7 +1536,7 @@ export function StudentDashboard({
                 verticalHissan={showVerticalHissan}
                 marks={problemMarks}
                 passThreshold={passThreshold}
-                selfStudyEnabled={progress.selfStudyEnabled}
+                selfStudyEnabled={effectiveSelfStudyEnabled}
                 splitProblemTag={splitProblemTag}
                 getFirstMoveHintForPrompt={getFirstMoveHintForPrompt}
                 onMarkProblem={handleMarkProblem}
@@ -1535,7 +1552,7 @@ export function StudentDashboard({
                 verticalHissan={showVerticalHissan}
                 marks={problemMarks}
                 passThreshold={passThreshold}
-                selfStudyEnabled={progress.selfStudyEnabled}
+                selfStudyEnabled={effectiveSelfStudyEnabled}
                 splitProblemTag={splitProblemTag}
                 getFirstMoveHintForPrompt={getFirstMoveHintForPrompt}
                 onMarkProblem={handleMarkProblem}
@@ -1668,11 +1685,25 @@ export function StudentDashboard({
             </section>
           )}
 
-          {!isVariantBusy && !progress.selfStudyEnabled && (
+          {!isVariantBusy && !effectiveSelfStudyEnabled && (
             <section className="mt-5 border-t border-slate-100 pt-4">
-              <p className="text-xs font-medium text-slate-500">
-                解き終わったら、答え合わせをしたノートを先生に見せてください。
-              </p>
+              {selfStudyBlockInfo.blocked ? (
+                <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50/80 px-3.5 py-2.5 text-xs text-rose-900">
+                  <Lock className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+                  <div>
+                    <p className="font-bold">
+                      このステップは自習モード禁止区間（先生確認必須）に設定されています。
+                    </p>
+                    <p className="mt-0.5 text-[11px] font-medium text-rose-700">
+                      対象：{selfStudyBlockInfo.reasons.join('・')} ／ 解き終わったらノートを先生に見せて合格処理を受けてください。
+                    </p>
+                  </div>
+                </div>
+              ) : (
+                <p className="text-xs font-medium text-slate-500">
+                  解き終わったら、答え合わせをしたノートを先生に見せてください。
+                </p>
+              )}
             </section>
           )}
         </div>
@@ -1945,7 +1976,7 @@ export function StudentDashboard({
             )}
 
             {/* Self-Grading Controls */}
-            {progress.selfStudyEnabled ? (
+            {effectiveSelfStudyEnabled ? (
               <div className="space-y-2.5 border-t border-slate-200 bg-white p-3.5">
                 {Object.keys(problemMarks).length > 0 && (
                   <div className="flex items-center justify-between rounded-lg bg-teal-50 px-2.5 py-1 text-[10px] font-bold text-teal-800">
@@ -2041,6 +2072,16 @@ export function StudentDashboard({
                 </button>
                 <p className="text-center text-[10px] font-semibold text-slate-400">
                   正答率 {passThreshold}% 以上で次のSTEPへ
+                </p>
+              </div>
+            ) : selfStudyBlockInfo.blocked ? (
+              <div className="border-t border-rose-200 bg-rose-50 px-3.5 py-2.5 text-[11px] text-rose-900">
+                <div className="flex items-center gap-1 font-black text-rose-700">
+                  <Lock className="h-3.5 w-3.5 shrink-0" />
+                  <span>このステップは自習モード禁止（先生確認）</span>
+                </div>
+                <p className="mt-0.5 font-medium text-rose-800">
+                  {selfStudyBlockInfo.reasons.join('・')} の設定により自己採点送信できません。答え合わせが終わったらノートを先生に見せてください。
                 </p>
               </div>
             ) : (

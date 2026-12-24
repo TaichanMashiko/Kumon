@@ -2,6 +2,7 @@ import type {
   FeedbackExportLog,
   FeedbackStepLog,
   RemediationOutcomeRecord,
+  StepRange,
   StudentProgress,
   StudyGoal,
   TestScope,
@@ -568,6 +569,27 @@ export function updateStudentTestScope(
     nextProgress.testScope = testScope;
   } else {
     delete nextProgress.testScope;
+  }
+  const updated: ProgressMap = {
+    ...store,
+    [studentId]: nextProgress,
+  };
+  saveProgressStore(updated);
+  return updated;
+}
+
+export function updateStudentSelfStudyBlockedRanges(
+  store: ProgressMap,
+  studentId: string,
+  ranges: StepRange[] | null
+): ProgressMap {
+  const current = store[studentId];
+  if (!current) return store;
+  const nextProgress: StudentProgress = { ...current };
+  if (ranges && ranges.length > 0) {
+    nextProgress.selfStudyBlockedRanges = ranges.slice(0, 30);
+  } else {
+    delete nextProgress.selfStudyBlockedRanges;
   }
   const updated: ProgressMap = {
     ...store,
