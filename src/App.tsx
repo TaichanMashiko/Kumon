@@ -1217,6 +1217,7 @@ export default function App() {
             studentSelectedViewStepId ?? resolveStepId(currentStudentProgress.currentStepId)
           }
           assignedStepId={resolveStepId(currentStudentProgress.currentStepId)}
+          activeAssignmentId={studentActiveAssignmentId}
           isFreeSelectEnabled={Boolean(currentStudentProgress.freeSelectEnabled)}
           onSelectStep={handleStudentSelectStep}
           onClose={() => setStepPickerOpen(false)}

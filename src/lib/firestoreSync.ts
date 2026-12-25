@@ -144,8 +144,19 @@ function subscribeWithAutoRetry(
     connect();
   };
 
+  const handleVisibilityChange = () => {
+    if (disposed || !stalled) return;
+    if (typeof document !== 'undefined' && !document.hidden) {
+      attempt = 0;
+      connect();
+    }
+  };
+
   if (typeof window !== 'undefined') {
     window.addEventListener('online', handleOnline);
+  }
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', handleVisibilityChange);
   }
 
   connect();
@@ -154,6 +165,9 @@ function subscribeWithAutoRetry(
     disposed = true;
     if (typeof window !== 'undefined') {
       window.removeEventListener('online', handleOnline);
+    }
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
     }
     if (retryTimer !== null) {
       clearTimeout(retryTimer);

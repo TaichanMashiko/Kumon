@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ArrowRight,
   BookOpen,
@@ -24,6 +25,7 @@ import {
 } from 'lucide-react';
 import {
   ALL_MICRO_STEPS,
+  getNextStepId,
   getRemediationSteps,
   getStepDocument,
   getStepSummary,
@@ -553,43 +555,89 @@ export function StudentDashboard({
     };
   } | null>(null);
 
-  // 教員から採点結果（合格/不合格）が届いたときに、生徒がクリックして消すまで全画面表示する通知オーバーレイ
+  // 教員から採点結果（合格/不合格）が届いたときに、生徒がクリックして消すまで最前面に固定表示する通知オーバーレイ
   const dismissedTeacherGradesKey = `mathstep_dismissed_teacher_grades_v1_${user.id}`;
-  const [teacherGradeNotice, setTeacherGradeNotice] = useState<ApprovalRecord | null>(null);
+  const pendingTeacherGradeKey = `mathstep_pending_teacher_grade_v1_${user.id}`;
+  const teacherGradeWatermarkKey = `mathstep_teacher_grade_watermark_v1_${user.id}`;
+
+  const readDismissedTeacherGradeIds = (storageKey: string): Set<string> => {
+    try {
+      const raw = localStorage.getItem(storageKey);
+      const parsed = raw ? (JSON.parse(raw) as string[]) : [];
+      if (Array.isArray(parsed)) return new Set(parsed);
+    } catch {
+      // ignore
+    }
+    return new Set<string>();
+  };
+
+  const [teacherGradeNotice, setTeacherGradeNotice] = useState<ApprovalRecord | null>(() => {
+    try {
+      const raw = localStorage.getItem(pendingTeacherGradeKey);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as ApprovalRecord;
+      if (!parsed || typeof parsed.id !== 'string' || parsed.mode !== 'teacher') {
+        return null;
+      }
+      const dismissed = readDismissedTeacherGradeIds(dismissedTeacherGradesKey);
+      return dismissed.has(parsed.id) ? null : parsed;
+    } catch {
+      return null;
+    }
+  });
   const seenTeacherGradeIdsRef = useRef<Set<string>>(new Set());
   const teacherGradeInitRef = useRef<boolean>(false);
 
   const dismissTeacherGradeNotice = (approvalId: string) => {
+    const idsToDismiss = [approvalId];
+    // 同じステップに連続で届いた古い未確認教員採点も同時に確認済みにして二度手間を防ぐ
+    const targetRecord =
+      (progress.approvals ?? []).find((a) => a.id === approvalId) ?? teacherGradeNotice;
+    if (targetRecord) {
+      const targetStep = resolveStepId(targetRecord.stepId);
+      for (const a of progress.approvals ?? []) {
+        if (a.mode === 'teacher' && resolveStepId(a.stepId) === targetStep) {
+          idsToDismiss.push(a.id);
+        }
+      }
+    }
     try {
-      const raw = localStorage.getItem(dismissedTeacherGradesKey);
-      const parsed = raw ? (JSON.parse(raw) as string[]) : [];
-      const merged = Array.from(new Set([...(Array.isArray(parsed) ? parsed : []), approvalId])).slice(-80);
+      const existing = Array.from(readDismissedTeacherGradeIds(dismissedTeacherGradesKey));
+      const merged = Array.from(new Set([...existing, ...idsToDismiss])).slice(-150);
       localStorage.setItem(dismissedTeacherGradesKey, JSON.stringify(merged));
+      localStorage.removeItem(pendingTeacherGradeKey);
+      localStorage.setItem(teacherGradeWatermarkKey, String(Date.now()));
     } catch {
       // ignore
     }
-    seenTeacherGradeIdsRef.current.add(approvalId);
+    for (const id of idsToDismiss) {
+      seenTeacherGradeIdsRef.current.add(id);
+    }
     setTeacherGradeNotice(null);
   };
 
   useEffect(() => {
     const approvals = progress.approvals ?? [];
-    let dismissedSet = new Set<string>();
-    try {
-      const raw = localStorage.getItem(dismissedTeacherGradesKey);
-      const parsed = raw ? (JSON.parse(raw) as string[]) : [];
-      if (Array.isArray(parsed)) dismissedSet = new Set(parsed);
-    } catch {
-      // ignore
-    }
-
-    const RECENT_WINDOW_MS = 15 * 60 * 1000; // 15分以内に送信された教員採点のみ対象（過去履歴の誤発火を防止）
+    const dismissedSet = readDismissedTeacherGradeIds(dismissedTeacherGradesKey);
+    const COLD_LOAD_WINDOW_MS = 24 * 60 * 60 * 1000; // 24時間以内の未確認教員採点は再読込・スリープ復帰後でも確実に表示
     const now = Date.now();
 
-    const applyTeacherGradeArrival = (app: ApprovalRecord) => {
+    const applyTeacherGradeArrival = (app: ApprovalRecord, isLiveArrival: boolean) => {
+      try {
+        localStorage.setItem(pendingTeacherGradeKey, JSON.stringify(app));
+        localStorage.setItem(teacherGradeWatermarkKey, String(Date.now()));
+      } catch {
+        // ignore
+      }
       setTeacherGradeNotice(app);
-      // 教員がグループ課題のステップに合格を送信した場合、生徒画面を自動で同じグループの次の未クリアSTEPへ切り替える
-      if (app.passed) {
+
+      // 合格時、ライブ着信またはまだ合格前のステップが表示されたままなら次のステップ（グループ課題中なら同じグループの次STEP）へ自動遷移させる
+      if (
+        app.passed &&
+        (isLiveArrival ||
+          (selectedViewStepId &&
+            resolveStepId(selectedViewStepId) === resolveStepId(app.stepId)))
+      ) {
         const gradedStepId = resolveStepId(app.stepId);
         const matchedAssignment =
           (app.groupId
@@ -616,48 +664,99 @@ export function StudentDashboard({
           if (nextGroupStep) {
             setSelectedViewStepId(nextGroupStep);
           }
+        } else if (
+          selectedViewStepId &&
+          resolveStepId(selectedViewStepId) === gradedStepId
+        ) {
+          const nextSequential = getNextStepId(gradedStepId);
+          if (nextSequential && resolveStepId(progress.currentStepId) === nextSequential) {
+            setSelectedViewStepId(null);
+          } else if (nextSequential) {
+            setSelectedViewStepId(nextSequential);
+          }
         }
       }
     };
 
     if (!teacherGradeInitRef.current) {
-      if (approvals.length === 0) return;
+      // 初回ロード時点（approvalsが空でも初期化完了として記録し、直後に届く初の教員採点をライブ着信として確実に拾う）
       teacherGradeInitRef.current = true;
       for (const a of approvals) {
         seenTeacherGradeIdsRef.current.add(a.id);
       }
-      const latest = approvals[0];
-      if (
-        latest &&
-        latest.mode === 'teacher' &&
-        !dismissedSet.has(latest.id)
-      ) {
-        const ts = Date.parse(latest.approvedAt);
-        if (!Number.isNaN(ts) && now - ts <= RECENT_WINDOW_MS) {
-          applyTeacherGradeArrival(latest);
+
+      // 端末に未確認のまま残っていた通知があれば最優先で復元（スリープ・再読込でも絶対に消さない）
+      try {
+        const rawPending = localStorage.getItem(pendingTeacherGradeKey);
+        if (rawPending) {
+          const pendingApp = JSON.parse(rawPending) as ApprovalRecord;
+          if (
+            pendingApp &&
+            typeof pendingApp.id === 'string' &&
+            pendingApp.mode === 'teacher' &&
+            !dismissedSet.has(pendingApp.id)
+          ) {
+            setTeacherGradeNotice(pendingApp);
+          } else {
+            localStorage.removeItem(pendingTeacherGradeKey);
+          }
+        }
+      } catch {
+        // ignore
+      }
+
+      let watermarkMs = 0;
+      try {
+        watermarkMs = Number(localStorage.getItem(teacherGradeWatermarkKey) || '0') || 0;
+      } catch {
+        watermarkMs = 0;
+      }
+
+      const newestUnconfirmedTeacher = approvals.find((a) => {
+        if (a.mode !== 'teacher' || dismissedSet.has(a.id)) return false;
+        const ts = Date.parse(a.approvedAt);
+        if (Number.isNaN(ts)) return true;
+        // 保存済みウォーターマーク以降の教員採点、または24時間以内（端末時計ズレも前後24時間まで吸収）
+        return (
+          (watermarkMs > 0 && ts >= watermarkMs - 60_000) ||
+          Math.abs(now - ts) <= COLD_LOAD_WINDOW_MS
+        );
+      });
+
+      if (newestUnconfirmedTeacher) {
+        applyTeacherGradeArrival(newestUnconfirmedTeacher, false);
+      } else if (watermarkMs === 0) {
+        try {
+          localStorage.setItem(teacherGradeWatermarkKey, String(now));
+        } catch {
+          // ignore
         }
       }
       return;
     }
 
+    // ライブ着信：新しく届いた教員採点は端末時計のズレに関係なく100%ポップアップ表示する
     const unseen = approvals.filter((a) => !seenTeacherGradeIdsRef.current.has(a.id));
     if (unseen.length === 0) return;
     for (const a of unseen) {
       seenTeacherGradeIdsRef.current.add(a.id);
     }
     const newestTeacher = unseen.find(
-      (a) =>
-        a.mode === 'teacher' &&
-        !dismissedSet.has(a.id) &&
-        (() => {
-          const ts = Date.parse(a.approvedAt);
-          return Number.isNaN(ts) || now - ts <= RECENT_WINDOW_MS;
-        })()
+      (a) => a.mode === 'teacher' && !dismissedSet.has(a.id)
     );
     if (newestTeacher) {
-      applyTeacherGradeArrival(newestTeacher);
+      applyTeacherGradeArrival(newestTeacher, true);
     }
-  }, [progress.approvals, dismissedTeacherGradesKey, studentAssignments, activeAssignmentId]);
+  }, [
+    progress.approvals,
+    progress.currentStepId,
+    dismissedTeacherGradesKey,
+    pendingTeacherGradeKey,
+    teacherGradeWatermarkKey,
+    studentAssignments,
+    activeAssignmentId,
+    selectedViewStepId,
+  ]);
 
   // Load or generate shared variant set (PRIME steps load AI supplements from v0; other steps on v1+)
   useEffect(() => {
@@ -2048,8 +2147,8 @@ export function StudentDashboard({
         </form>
       )}
 
-      {/* Teacher Grading Result Full-Screen Overlay (stays until student clicks to dismiss) */}
-      {teacherGradeNotice && (() => {
+      {/* Teacher Grading Result Full-Screen Overlay (Portaled to document.body at z-[90], stays strictly until student clicks to confirm) */}
+      {teacherGradeNotice && typeof document !== 'undefined' && createPortal((() => {
         const gradedStepId = resolveStepId(teacherGradeNotice.stepId);
         const gradedSum = getStepSummary(gradedStepId);
         const isPassed = teacherGradeNotice.passed;
@@ -2077,8 +2176,8 @@ export function StudentDashboard({
 
         return (
           <div
-            className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/70 px-4 backdrop-blur-sm"
-            role="dialog"
+            className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-950/75 px-4 backdrop-blur-sm"
+            role="alertdialog"
             aria-modal="true"
             aria-label={isPassed ? '先生から合格のお知らせ' : '先生から再挑戦のお知らせ'}
           >
@@ -2162,12 +2261,15 @@ export function StudentDashboard({
                         <CheckCircle2 className="h-4 w-4 shrink-0 text-teal-700" />
                         <span>
                           {activeAssignment
-                            ? `画面はすでに次のグループ課題（${activeAssignment.title}）に切り替わっています！`
-                            : '画面はすでに次のステップに切り替わっています！'}
+                            ? `自動で次のグループ課題（${activeAssignment.title}）に切り替わりました！`
+                            : '自動で次のステップに切り替わりました！'}
                         </span>
                       </div>
-                      <p className="mt-1.5 flex flex-wrap items-center gap-1 text-xs font-bold text-slate-800">
-                        <span>現在の画面：</span>
+                      <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs font-black">
+                        <span className="rounded-md bg-slate-200 px-2 py-0.5 font-mono text-[11px] text-slate-700 line-through">
+                          STEP {gradedSum.index + 1}
+                        </span>
+                        <ArrowRight className="h-3.5 w-3.5 text-teal-700" />
                         {activeAssignment && (
                           <span
                             className={`rounded px-1.5 py-0.5 text-[10px] font-black ${
@@ -2177,13 +2279,13 @@ export function StudentDashboard({
                             {activeAssignment.groupName}
                           </span>
                         )}
-                        <span className="rounded bg-teal-700 px-1.5 py-0.5 font-mono text-[11px] font-black text-white">
+                        <span className="rounded-md bg-teal-700 px-2 py-0.5 font-mono text-[11px] text-white">
                           STEP {stepIndex + 1}
                         </span>
-                        <span>{activeStep.frontmatter.title}</span>
-                      </p>
-                      <p className="mt-1 text-[11px] font-medium text-teal-800">
-                        自分でステップを進め直す必要はありません。ボタンを押して、このまま目の前の問題に取り組んでください。
+                        <span className="font-bold text-slate-900">{activeStep.frontmatter.title}</span>
+                      </div>
+                      <p className="mt-1.5 text-[11px] font-medium text-teal-800">
+                        自分でステップを進め直す必要はありません。下のボタンを押して、目の前の問題に取り組んでください。
                       </p>
                     </div>
                   ) : (
@@ -2195,7 +2297,7 @@ export function StudentDashboard({
                       <p className="mt-1 text-[11px] font-medium text-emerald-800">
                         {nextAssignmentSum
                           ? `下のボタンから次の課題（STEP ${nextAssignmentSum.index + 1}）へすぐ進めます。`
-                          : '上の「ステップ・宿題を選ぶ」から次のステップへ進んでください。'}
+                          : '上の「宿題・ステップ」から次のステップへ進んでください。'}
                       </p>
                     </div>
                   )
@@ -2204,10 +2306,19 @@ export function StudentDashboard({
                     <div className="flex items-center gap-1.5 text-xs font-black text-amber-950">
                       <RotateCw className="h-4 w-4 shrink-0 text-amber-700" />
                       <span>
-                        画面はすでに「やり直し #{retryVariantNum}」の新しい問題に切り替わっています！
+                        画面は自動で「やり直し #{retryVariantNum}」の新しい類題に切り替わりました！
                       </span>
                     </div>
-                    <p className="mt-1 text-[11px] font-medium text-amber-900">
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs font-black">
+                      <span className="rounded-md bg-slate-200 px-2 py-0.5 font-mono text-[11px] text-slate-700">
+                        STEP {gradedSum.index + 1}
+                      </span>
+                      <ArrowRight className="h-3.5 w-3.5 text-amber-700" />
+                      <span className="rounded-md bg-amber-600 px-2 py-0.5 font-mono text-[11px] text-white">
+                        STEP {gradedSum.index + 1}（やり直し #{retryVariantNum}）
+                      </span>
+                    </div>
+                    <p className="mt-1.5 text-[11px] font-medium text-amber-900">
                       間違えた問題に気をつけて、もう一度ノートに解き直しましょう。
                     </p>
                   </div>
@@ -2275,12 +2386,16 @@ export function StudentDashboard({
                       </span>
                     </button>
                   )}
+
+                  <p className="pt-1 text-center text-[10.5px] font-semibold text-slate-400">
+                    ※ 上の確認ボタンをクリックするまで、この画面は表示され続けます
+                  </p>
                 </div>
               </div>
             </div>
           </div>
         );
-      })()}
+      })(), document.body)}
 
       {/* Confirmation Modal Before Submitting Grade (Wrong Problem Number Picker + Double-Click Guard) */}
       {confirmOpen && !isVariantBusy && (
