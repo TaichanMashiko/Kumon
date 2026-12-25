@@ -48,6 +48,8 @@ rules_version = '2';
 //       - passThresholdPercent: int (required, 50..100; 90 on student create, teacher-only to change)
 //       - completedStepIds: list (required, <= 1000 items)
 //       - currentStepId: string (required, 1..64 chars)
+//       - activeViewingStepId: string (optional, 1..64 chars; student currently open step ID for teacher grading modal)
+//       - activeViewingUpdatedAt: string (optional, ISO 8601 date string, 10..64 chars)
 //       - streakCount: int (required, 0..100000)
 //       - totalSolvedProblems: int (required, 0..10000000)
 //       - activeVariantByStep: map (required, <= 1000 entries)
@@ -379,7 +381,8 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'studentId', 'selfStudyEnabled', 'freeSelectEnabled', 'freeSelectReviewPending',
           'passThresholdPercent', 'completedStepIds',
-          'currentStepId', 'streakCount', 'totalSolvedProblems', 'activeVariantByStep',
+          'currentStepId', 'activeViewingStepId', 'activeViewingUpdatedAt',
+          'streakCount', 'totalSolvedProblems', 'activeVariantByStep',
           'reviewQueueStepIds', 'clarityRatings', 'confusionNotes', 'approvals',
           'activeRemediation', 'remediationOutcomes', 'studyGoal', 'testScope',
           'selfStudyBlockedRanges', 'followUpAcknowledged', 'favoriteFriendIds'
@@ -392,6 +395,8 @@ service cloud.firestore {
         && data.passThresholdPercent is int && data.passThresholdPercent >= 50 && data.passThresholdPercent <= 100
         && data.completedStepIds is list && data.completedStepIds.size() <= 1000
         && data.currentStepId is string && data.currentStepId.size() >= 1 && data.currentStepId.size() <= 64
+        && (!('activeViewingStepId' in data) || (data.activeViewingStepId is string && data.activeViewingStepId.size() >= 1 && data.activeViewingStepId.size() <= 64))
+        && (!('activeViewingUpdatedAt' in data) || isValidKumonIsoDate(data.activeViewingUpdatedAt))
         && data.streakCount is int && data.streakCount >= 0 && data.streakCount <= 100000
         && data.totalSolvedProblems is int && data.totalSolvedProblems >= 0 && data.totalSolvedProblems <= 10000000
         && data.activeVariantByStep is map && data.activeVariantByStep.size() <= 1000

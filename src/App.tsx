@@ -55,6 +55,7 @@ import {
   sendFriendNiceToFirestore,
   subscribeSingleStudentProgress,
   subscribeTeacherDashboardData,
+  updateStudentActiveViewingStepInFirestore,
   type SyncConnectionStatus,
 } from './lib/firestoreSync';
 import {
@@ -704,6 +705,53 @@ export default function App() {
     ]);
     void saveAnonymousStandingToFirestore(entry);
   }, [user, activeStudentProgressForSync, standingEntries, standingEntriesLoaded]);
+
+  // 生徒がいま画面で開いて取り組んでいるステップID（自由選択・グループ課題・通常進度）を軽量同期
+  // → 教員が「〇付け」を開いたとき、生徒が現在取り組んでいる正確なステップの解答を即表示できる
+  const lastSyncedViewingStepRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (
+      !user ||
+      user.role !== 'student' ||
+      !activeStudentProgressForSync ||
+      (isFirebaseConfigured && !studentProgressLoaded)
+    ) {
+      return;
+    }
+    const viewingStepId = resolveStepId(
+      studentSelectedViewStepId ?? activeStudentProgressForSync.currentStepId
+    );
+    const syncKey = `${user.id}:${viewingStepId}`;
+    if (activeStudentProgressForSync.activeViewingStepId === viewingStepId) {
+      lastSyncedViewingStepRef.current = syncKey;
+      return;
+    }
+    if (lastSyncedViewingStepRef.current === syncKey) return;
+    lastSyncedViewingStepRef.current = syncKey;
+
+    const nowIso = new Date().toISOString();
+    const updatedProg: StudentProgress = {
+      ...activeStudentProgressForSync,
+      activeViewingStepId: viewingStepId,
+      activeViewingUpdatedAt: nowIso,
+    };
+    saveCachedStudentProgress(updatedProg);
+    setProgressStore((prev) => ({ ...prev, [user.id]: updatedProg }));
+
+    if (isFirebaseConfigured) {
+      void updateStudentActiveViewingStepInFirestore(
+        user.id,
+        viewingStepId,
+        nowIso,
+        updatedProg
+      );
+    }
+  }, [
+    user,
+    activeStudentProgressForSync,
+    studentSelectedViewStepId,
+    studentProgressLoaded,
+  ]);
 
   const refreshVariantPool = useCallback(() => {
     setVariantPool(loadSharedVariantPool());

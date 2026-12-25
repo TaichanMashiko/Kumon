@@ -12,7 +12,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { getStepSummary, resolveStepId } from '../lib/contentLoader';
+import { getStepSummary, MICRO_STEPS_BY_ID, resolveStepId } from '../lib/contentLoader';
 import { getGroupColorTheme } from '../lib/groupColors';
 import type { ProgressMap } from '../lib/store';
 import {
@@ -114,8 +114,15 @@ export function GroupGradingRosterCard({
           }
         }
 
+        const liveViewingStepId =
+          prog?.activeViewingStepId &&
+          MICRO_STEPS_BY_ID[resolveStepId(prog.activeViewingStepId)]
+            ? resolveStepId(prog.activeViewingStepId)
+            : null;
         const targetStepId =
-          nextStepId ?? (prog ? resolveStepId(prog.currentStepId) : null);
+          liveViewingStepId ??
+          nextStepId ??
+          (prog ? resolveStepId(prog.currentStepId) : null);
         const targetSummary = targetStepId ? getStepSummary(targetStepId) : null;
         const retryVariant =
           targetStepId && prog?.activeVariantByStep
@@ -145,6 +152,7 @@ export function GroupGradingRosterCard({
           isAllDoneInGroup:
             assignmentStepIds.length > 0 &&
             completedInGroup >= assignmentStepIds.length,
+          hasLiveViewingStep: Boolean(liveViewingStepId),
           targetSummary,
           retryVariant,
           latestAppMs,
@@ -491,22 +499,34 @@ export function GroupGradingRosterCard({
                                 {row.student.name}
                               </span>
 
-                              {/* Target / Next Step Badge */}
-                              {row.isAllDoneInGroup ? (
-                                <span className="inline-flex items-center gap-0.5 rounded-md bg-emerald-100 px-2 py-0.5 text-[11px] font-black text-emerald-800">
-                                  <CheckCircle2 className="h-3 w-3" />
-                                  課題完了
-                                </span>
-                              ) : row.targetSummary ? (
-                                <span className="inline-flex items-center gap-1 rounded-md bg-teal-50 px-2 py-0.5 text-[11px] font-bold text-teal-900 ring-1 ring-teal-200/80">
+                              {/* Target / Live Active Step Badge */}
+                              {row.targetSummary && (
+                                <span
+                                  className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-bold ring-1 ${
+                                    row.hasLiveViewingStep
+                                      ? 'bg-emerald-50 text-emerald-950 ring-emerald-300'
+                                      : 'bg-teal-50 text-teal-900 ring-teal-200/80'
+                                  }`}
+                                >
+                                  {row.hasLiveViewingStep && (
+                                    <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500" />
+                                  )}
                                   <span className="font-mono font-black">
-                                    S{row.targetSummary.index + 1}
+                                    {row.hasLiveViewingStep ? '取組中 ' : ''}S
+                                    {row.targetSummary.index + 1}
                                   </span>
                                   <span className="max-w-[200px] truncate">
                                     {row.targetSummary.title}
                                   </span>
                                 </span>
-                              ) : null}
+                              )}
+
+                              {row.isAllDoneInGroup && (
+                                <span className="inline-flex items-center gap-0.5 rounded-md bg-emerald-100 px-2 py-0.5 text-[11px] font-black text-emerald-800">
+                                  <CheckCircle2 className="h-3 w-3" />
+                                  課題完了
+                                </span>
+                              )}
 
                               {row.retryVariant > 0 && (
                                 <span className="rounded-md bg-amber-100 px-1.5 py-0.5 text-[10.5px] font-black text-amber-900">

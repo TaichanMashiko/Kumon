@@ -8,6 +8,7 @@ import {
   onSnapshot,
   query,
   setDoc,
+  updateDoc,
   where,
   type Unsubscribe,
 } from 'firebase/firestore';
@@ -465,6 +466,39 @@ export async function saveStudentProgressToFirestore(
     const code = extractFirestoreErrorCode(err);
     console.error('[Firestore] 進捗データの保存に失敗しました:', err);
     return { ok: false, errorCode: code || 'write-error' };
+  }
+}
+
+/**
+ * 生徒が現在画面に表示して取り組んでいるステップIDだけを軽量に同期する。
+ * updateDoc で2項目のみ更新するため、教員が同時に採点しても他フィールドを上書きしない。
+ */
+export async function updateStudentActiveViewingStepInFirestore(
+  studentId: string,
+  stepId: string,
+  updatedAt: string,
+  fallbackFullProgress?: StudentProgress
+): Promise<boolean> {
+  if (!isFirebaseConfigured || !db) return true;
+  const ref = doc(db, COL_PROGRESS, studentId);
+  try {
+    await updateDoc(ref, {
+      activeViewingStepId: stepId,
+      activeViewingUpdatedAt: updatedAt,
+    });
+    return true;
+  } catch (err) {
+    const code = extractFirestoreErrorCode(err);
+    if (code === 'not-found' && fallbackFullProgress) {
+      const res = await saveStudentProgressToFirestore({
+        ...fallbackFullProgress,
+        activeViewingStepId: stepId,
+        activeViewingUpdatedAt: updatedAt,
+      });
+      return res.ok;
+    }
+    console.warn('[Firestore] 取組中ステップの同期をスキップしました:', code || err);
+    return false;
   }
 }
 

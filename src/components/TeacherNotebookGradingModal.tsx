@@ -106,11 +106,22 @@ export function TeacherNotebookGradingModal({
     [progress.completedStepIds]
   );
 
+  // 生徒が現在画面に表示して取り組んでいるステップID（リアルタイム同期済み）
+  const liveViewingStepId = useMemo(() => {
+    if (!progress.activeViewingStepId) return null;
+    const resolved = resolveStepId(progress.activeViewingStepId);
+    return MICRO_STEPS_BY_ID[resolved] ? resolved : null;
+  }, [progress.activeViewingStepId]);
+
   // 初期表示ステップの決定：
-  // 1. グループ絞り込み中ならそのグループの未クリア先頭
-  // 2. 自習モードONの生徒なら自習禁止区間の未クリア先頭（通常進度が禁止区間なら通常進度）
-  // 3. それ以外は通常進度（progress.currentStepId）
+  // 1. 最優先：生徒がいま画面に表示して取り組んでいるステップ（progress.activeViewingStepId）
+  // 2. 未記録時フォールバック：グループ絞り込み中ならそのグループの未クリア先頭
+  // 3. 自習モードONの生徒なら自習禁止区間の未クリア先頭
+  // 4. それ以外は通常進度（progress.currentStepId）
   const initialStepId = useMemo(() => {
+    if (liveViewingStepId) {
+      return liveViewingStepId;
+    }
     const currentResolved = resolveStepId(progress.currentStepId);
     if (preferredGroupId) {
       const matched = studentAssignments.find(
@@ -137,6 +148,7 @@ export function TeacherNotebookGradingModal({
     }
     return currentResolved;
   }, [
+    liveViewingStepId,
     preferredGroupId,
     progress.currentStepId,
     progress.selfStudyEnabled,
@@ -147,6 +159,15 @@ export function TeacherNotebookGradingModal({
   ]);
 
   const [activeStepId, setActiveStepId] = useState<string>(initialStepId);
+  const manualStepPickedRef = useRef<boolean>(false);
+
+  // モーダル表示中に生徒が別ステップへ切り替えた場合（教員が手動で別STEPを選んでいなければ）自動で追従
+  useEffect(() => {
+    if (manualStepPickedRef.current) return;
+    if (liveViewingStepId && liveViewingStepId !== activeStepId) {
+      setActiveStepId(liveViewingStepId);
+    }
+  }, [liveViewingStepId, activeStepId]);
   const [stepJumpInput, setStepJumpInput] = useState<string>('');
   const [showPrompts, setShowPrompts] = useState<boolean>(true);
   const [problemMarks, setProblemMarks] = useState<Record<number, 'correct' | 'wrong'>>({});
@@ -320,17 +341,32 @@ export function TeacherNotebookGradingModal({
     }> = [];
     const seenStepIds = new Set<string>();
 
+    if (liveViewingStepId) {
+      const liveSum = getStepSummary(liveViewingStepId);
+      seenStepIds.add(liveViewingStepId);
+      pills.push({
+        key: `live:${liveViewingStepId}`,
+        stepId: liveViewingStepId,
+        stepNumber: liveSum.index + 1,
+        label: `取組中 S${liveSum.index + 1}`,
+        badgeClass: 'border-emerald-400 bg-emerald-50 text-emerald-950',
+        locked: !progress.selfStudyEnabled || blockedStepIdSet.has(liveViewingStepId),
+      });
+    }
+
     const curId = resolveStepId(progress.currentStepId);
-    const curSum = getStepSummary(curId);
-    seenStepIds.add(curId);
-    pills.push({
-      key: `current:${curId}`,
-      stepId: curId,
-      stepNumber: curSum.index + 1,
-      label: `通常進度 S${curSum.index + 1}`,
-      badgeClass: 'border-teal-300 bg-teal-50 text-teal-900',
-      locked: !progress.selfStudyEnabled || blockedStepIdSet.has(curId),
-    });
+    if (!seenStepIds.has(curId)) {
+      const curSum = getStepSummary(curId);
+      seenStepIds.add(curId);
+      pills.push({
+        key: `current:${curId}`,
+        stepId: curId,
+        stepNumber: curSum.index + 1,
+        label: `通常進度 S${curSum.index + 1}`,
+        badgeClass: 'border-teal-300 bg-teal-50 text-teal-900',
+        locked: !progress.selfStudyEnabled || blockedStepIdSet.has(curId),
+      });
+    }
 
     for (const asgn of studentAssignments) {
       const targetId = asgn.nextUncompletedStepId ?? asgn.stepIds[0];
@@ -372,6 +408,7 @@ export function TeacherNotebookGradingModal({
 
     return pills;
   }, [
+    liveViewingStepId,
     progress.currentStepId,
     progress.selfStudyEnabled,
     progress.selfStudyBlockedRanges,
@@ -381,6 +418,7 @@ export function TeacherNotebookGradingModal({
   ]);
 
   const selectStep = (nextId: string) => {
+    manualStepPickedRef.current = true;
     setActiveStepId(resolveStepId(nextId));
     setVariantOverride(null);
     setSubmitStepOpen(false);
@@ -482,6 +520,12 @@ export function TeacherNotebookGradingModal({
                 <span className="rounded bg-teal-700 px-1.5 py-0.5 font-mono text-[11px] font-black text-white">
                   STEP {stepSummary.index + 1}
                 </span>
+                {liveViewingStepId === resolvedActiveStepId && (
+                  <span className="inline-flex items-center gap-1 rounded bg-emerald-600 px-1.5 py-0.5 text-[10px] font-black text-white">
+                    <span className="h-1.5 w-1.5 rounded-full bg-white" />
+                    生徒が現在表示中
+                  </span>
+                )}
                 <span className="font-bold text-slate-800">{stepSummary.title}</span>
                 <span className="text-[11px] text-slate-500">
                   （{stepSummary.stage}・全{questionCount}問）

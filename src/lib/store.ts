@@ -488,12 +488,15 @@ export function submitStepAttempt(
     ...(params.comment?.trim() ? { comment: params.comment.trim() } : {}),
   };
 
+  const nextViewingStepId = passed ? nextStepId ?? nextCurrentStepId : params.stepId;
   const updated: ProgressMap = {
     ...store,
     [params.studentId]: {
       ...current,
       completedStepIds: Array.from(completedSet),
       currentStepId: nextCurrentStepId,
+      activeViewingStepId: nextViewingStepId,
+      activeViewingUpdatedAt: new Date().toISOString(),
       streakCount: passed ? current.streakCount + 1 : 0,
       totalSolvedProblems: current.totalSolvedProblems + solvedDelta,
       activeVariantByStep: nextVariantMap,

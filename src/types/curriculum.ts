@@ -239,6 +239,10 @@ export interface StudentProgress {
   passThresholdPercent: number; // default 90 (self-study enforces >= 90)
   completedStepIds: string[];
   currentStepId: string;
+  /** 生徒がいま画面に表示して取り組んでいるステップID（自由選択・グループ課題・通常進度のいずれも含む） */
+  activeViewingStepId?: string;
+  /** activeViewingStepId の最終更新日時（ISO 8601） */
+  activeViewingUpdatedAt?: string;
   streakCount: number;
   totalSolvedProblems: number;
   /** stepId -> active variant index (0 = original, 1+ = variant set #) */

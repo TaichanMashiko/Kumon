@@ -199,6 +199,42 @@ export function mergePendingWithRemote(
       : remote.favoriteFriendIds !== undefined
         ? { favoriteFriendIds: remote.favoriteFriendIds }
         : {}),
+    ...(() => {
+      const pStep = pending.activeViewingStepId;
+      const rStep = remote.activeViewingStepId;
+      if (!pStep && !rStep) return {};
+      if (pStep && !rStep) {
+        return {
+          activeViewingStepId: pStep,
+          ...(pending.activeViewingUpdatedAt
+            ? { activeViewingUpdatedAt: pending.activeViewingUpdatedAt }
+            : {}),
+        };
+      }
+      if (!pStep && rStep) {
+        return {
+          activeViewingStepId: rStep,
+          ...(remote.activeViewingUpdatedAt
+            ? { activeViewingUpdatedAt: remote.activeViewingUpdatedAt }
+            : {}),
+        };
+      }
+      const pAt = pending.activeViewingUpdatedAt || '';
+      const rAt = remote.activeViewingUpdatedAt || '';
+      return pAt >= rAt
+        ? {
+            activeViewingStepId: pStep,
+            ...(pending.activeViewingUpdatedAt
+              ? { activeViewingUpdatedAt: pending.activeViewingUpdatedAt }
+              : {}),
+          }
+        : {
+            activeViewingStepId: rStep,
+            ...(remote.activeViewingUpdatedAt
+              ? { activeViewingUpdatedAt: remote.activeViewingUpdatedAt }
+              : {}),
+          };
+    })(),
     // 教員管理フィールドは必ず remote を維持（ルール違反による書き込み失敗を防止）
     selfStudyEnabled: remote.selfStudyEnabled,
     passThresholdPercent: remote.passThresholdPercent,
