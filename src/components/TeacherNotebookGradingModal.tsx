@@ -195,6 +195,7 @@ export function TeacherNotebookGradingModal({
   const studentActiveVariantNum =
     progress.activeVariantByStep?.[resolvedActiveStepId] ?? 0;
   const [variantOverride, setVariantOverride] = useState<number | null>(null);
+  const [forceDeterministicFallback, setForceDeterministicFallback] = useState<boolean>(false);
   const activeVariantNum = variantOverride ?? studentActiveVariantNum;
 
   const activeSpec = MICRO_STEPS_BY_ID[resolvedActiveStepId];
@@ -245,6 +246,7 @@ export function TeacherNotebookGradingModal({
 
   const worksheet = useMemo(() => {
     if (
+      !forceDeterministicFallback &&
       shouldLoadSharedVariant &&
       loadedVariant &&
       loadedVariant.stepId === resolvedActiveStepId &&
@@ -254,6 +256,7 @@ export function TeacherNotebookGradingModal({
       return {
         problems: loadedVariant.problems,
         questionCount: loadedVariant.problems.length,
+        sourceLabel: loadedVariant.createdBy === 'gemini' ? '共有AI類題' : '標準類題',
       };
     }
     const ws =
@@ -263,8 +266,10 @@ export function TeacherNotebookGradingModal({
     return {
       problems: ws.problems,
       questionCount: ws.questionCount,
+      sourceLabel: activeVariantNum > 0 ? '標準自動生成版' : '初回 (v0)',
     };
   }, [
+    forceDeterministicFallback,
     resolvedActiveStepId,
     activeVariantNum,
     baseWorksheet,
@@ -421,6 +426,7 @@ export function TeacherNotebookGradingModal({
     manualStepPickedRef.current = true;
     setActiveStepId(resolveStepId(nextId));
     setVariantOverride(null);
+    setForceDeterministicFallback(false);
     setSubmitStepOpen(false);
     submittedKeyRef.current = null;
     setSubmittedKey(null);
@@ -538,7 +544,7 @@ export function TeacherNotebookGradingModal({
                 )}
                 {activeVariantNum > 0 && (
                   <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-black text-amber-900">
-                    やり直し #{activeVariantNum}
+                    やり直し #{activeVariantNum}（{worksheet.sourceLabel}）
                   </span>
                 )}
               </div>
@@ -594,13 +600,16 @@ export function TeacherNotebookGradingModal({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {/* Variant selector (matches student's retry count by default) */}
-            {(studentActiveVariantNum > 0 || activeVariantNum > 0) && (
-              <div className="flex items-center gap-1 text-[11px]">
+            {/* Variant selector (matches student's retry count by default; allows toggling AI vs deterministic fallback if needed) */}
+            {(studentActiveVariantNum > 0 || activeVariantNum > 0 || isPrimeStep) && (
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
                 <span className="font-bold text-slate-500">版:</span>
                 <select
                   value={activeVariantNum}
-                  onChange={(e) => setVariantOverride(Number(e.target.value))}
+                  onChange={(e) => {
+                    setVariantOverride(Number(e.target.value));
+                    setForceDeterministicFallback(false);
+                  }}
                   className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-bold text-slate-800"
                   title="生徒が取り組んでいるやり直し版を切り替え"
                 >
@@ -614,6 +623,20 @@ export function TeacherNotebookGradingModal({
                     )
                   )}
                 </select>
+                {shouldLoadSharedVariant && loadedVariant?.createdBy === 'gemini' && (
+                  <button
+                    type="button"
+                    onClick={() => setForceDeterministicFallback((v) => !v)}
+                    className={`rounded-lg border px-2 py-1 text-[10.5px] font-bold transition ${
+                      forceDeterministicFallback
+                        ? 'border-amber-400 bg-amber-100 text-amber-950'
+                        : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
+                    }`}
+                    title="API混雑時などに生徒画面が標準自動生成版（フォールバック）になっている場合、ワンクリックでそちらの解答へ切り替えられます"
+                  >
+                    {forceDeterministicFallback ? '標準版を表示中（AI版へ戻す）' : '問題が違う場合：標準版に切替'}
+                  </button>
+                )}
               </div>
             )}
 

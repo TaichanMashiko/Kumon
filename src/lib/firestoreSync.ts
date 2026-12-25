@@ -7,6 +7,7 @@ import {
   getDocs,
   onSnapshot,
   query,
+  runTransaction,
   setDoc,
   updateDoc,
   where,
@@ -655,16 +656,77 @@ export async function fetchSharedVariantFromFirestore(
 ): Promise<VariantProblemSet | null> {
   if (!isFirebaseConfigured || !db) return null;
   const variantId = `${stepId}-v${variantNumber}`;
-  const snap = await getDoc(doc(db, COL_VARIANTS, variantId));
-  if (!snap.exists()) return null;
-  return snap.data() as VariantProblemSet;
+  const ref = doc(db, COL_VARIANTS, variantId);
+  try {
+    // サーバー上の正規版（先勝ち確定済みの共有類題）を直接取得し、古いキャッシュによる再生成・食い違いを防止
+    const snap = await getDocFromServer(ref);
+    if (!snap.exists()) return null;
+    return snap.data() as VariantProblemSet;
+  } catch {
+    try {
+      const cached = await getDoc(ref);
+      if (!cached.exists()) return null;
+      return cached.data() as VariantProblemSet;
+    } catch {
+      return null;
+    }
+  }
+}
+
+/**
+ * 共有類題を「先勝ち（Write-Once）」トランザクションで保存する。
+ * 別の生徒が先に同じ (stepId, variantNumber) を確定していた場合は上書きせず、
+ * すでに確定している正規版を返すことで、生徒同士・教員の〇付け画面の問題を100%一致させる。
+ */
+export async function saveSharedVariantIfAbsentToFirestore(
+  variant: VariantProblemSet,
+  isExistingValid?: (existing: VariantProblemSet) => boolean
+): Promise<VariantProblemSet> {
+  if (!isFirebaseConfigured || !db) return variant;
+  const firestore = db;
+  const cleaned = stripUndefined({
+    ...variant,
+    markdown: (variant.markdown || '').slice(0, 48000),
+  });
+  const ref = doc(firestore, COL_VARIANTS, cleaned.id);
+  try {
+    return await runTransaction(firestore, async (tx) => {
+      const snap = await tx.get(ref);
+      if (snap.exists()) {
+        const existing = snap.data() as VariantProblemSet;
+        const valid = isExistingValid
+          ? isExistingValid(existing)
+          : Array.isArray(existing.problems) && existing.problems.length > 0;
+        if (valid) {
+          return existing;
+        }
+      }
+      tx.set(ref, cleaned);
+      return cleaned;
+    });
+  } catch (err) {
+    console.warn('[Firestore] 共有類題のトランザクション保存に失敗しました:', err);
+    // 競合等でトランザクションが失敗した場合も、既にサーバーにある正規版を優先取得する
+    const remote = await fetchSharedVariantFromFirestore(
+      cleaned.stepId,
+      cleaned.variantNumber
+    );
+    if (
+      remote &&
+      (isExistingValid
+        ? isExistingValid(remote)
+        : Array.isArray(remote.problems) && remote.problems.length > 0)
+    ) {
+      return remote;
+    }
+    return cleaned;
+  }
 }
 
 export async function saveSharedVariantToFirestore(
   variant: VariantProblemSet
 ): Promise<void> {
-  if (!isFirebaseConfigured || !db) return;
-  await setDoc(doc(db, COL_VARIANTS, variant.id), variant, { merge: true });
+  await saveSharedVariantIfAbsentToFirestore(variant);
 }
 
 export function subscribeSharedVariantsFromFirestore(

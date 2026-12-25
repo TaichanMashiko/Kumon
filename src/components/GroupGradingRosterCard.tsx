@@ -502,7 +502,7 @@ export function GroupGradingRosterCard({
                               {/* Target / Live Active Step Badge */}
                               {row.targetSummary && (
                                 <span
-                                  className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-bold ring-1 ${
+                                  className={`inline-flex max-w-full items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-bold ring-1 ${
                                     row.hasLiveViewingStep
                                       ? 'bg-emerald-50 text-emerald-950 ring-emerald-300'
                                       : 'bg-teal-50 text-teal-900 ring-teal-200/80'
@@ -511,11 +511,11 @@ export function GroupGradingRosterCard({
                                   {row.hasLiveViewingStep && (
                                     <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500" />
                                   )}
-                                  <span className="font-mono font-black">
+                                  <span className="shrink-0 font-mono font-black">
                                     {row.hasLiveViewingStep ? '取組中 ' : ''}S
                                     {row.targetSummary.index + 1}
                                   </span>
-                                  <span className="max-w-[200px] truncate">
+                                  <span className="max-w-[155px] truncate">
                                     {row.targetSummary.title}
                                   </span>
                                 </span>

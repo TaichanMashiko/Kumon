@@ -9,7 +9,7 @@ import { buildAuthJsonHeaders } from './apiClient';
 import { isFirebaseConfigured } from './firebase';
 import {
   fetchSharedVariantFromFirestore,
-  saveSharedVariantToFirestore,
+  saveSharedVariantIfAbsentToFirestore,
 } from './firestoreSync';
 
 const VARIANT_POOL_KEY = 'mathstep_shared_variant_pool_v6';
@@ -100,26 +100,39 @@ export async function getOrGenerateVariantSet(
   // Firestoreルール (variantNumber >= 1) に適合させるため、PRIMEの初回(0)はv1、再挑戦1はv2…として共有保存
   const storageVariantNum = isPrimeWorkbook ? variantNumber + 1 : Math.max(1, variantNumber);
 
-  // 1. Check Firestore shared pool first (shared across ALL students & devices -> APIコスト最小化)
+  const isValidForThisStep = (v: VariantProblemSet | null | undefined) =>
+    isValidCachedVariantForStep(v, questionCount, primeOriginals, succeedCount);
+
+  // 1. Check Firestore shared pool first (サーバー正規版を直接参照 -> 生徒同士・教員画面の完全一致を保証)
   if (isFirebaseConfigured && (!isPrimeWorkbook || aiCount > 0)) {
     const remoteHit = await fetchSharedVariantFromFirestore(stepId, storageVariantNum);
-    if (isValidCachedVariantForStep(remoteHit, questionCount, primeOriginals, succeedCount)) {
+    if (isValidForThisStep(remoteHit)) {
       upsertSharedVariant(remoteHit!);
       return { variant: remoteHit!, source: 'firestore-cache' };
     }
   }
 
-  // 2. Check local shared cache
+  // 2. Check local shared cache (Firebase有効時は先勝ちトランザクションでサーバーと一致させてから採用)
   const localPool = loadSharedVariantPool();
   const localHit = localPool.find(
     (v) =>
       v.stepId === stepId &&
       v.variantNumber === storageVariantNum &&
-      isValidCachedVariantForStep(v, questionCount, primeOriginals, succeedCount)
+      isValidForThisStep(v)
   );
   if (localHit) {
-    if (isFirebaseConfigured && localHit.createdBy === 'gemini') {
-      void saveSharedVariantToFirestore(localHit);
+    if (isFirebaseConfigured && (!isPrimeWorkbook || aiCount > 0)) {
+      const canonical = await saveSharedVariantIfAbsentToFirestore(
+        localHit,
+        isValidForThisStep
+      );
+      upsertSharedVariant(canonical);
+      return {
+        variant: canonical,
+        source: canonical.id === localHit.id && canonical.createdAt === localHit.createdAt
+          ? 'local-cache'
+          : 'firestore-cache',
+      };
     }
     return { variant: localHit, source: 'local-cache' };
   }
@@ -175,11 +188,14 @@ export async function getOrGenerateVariantSet(
             reused: boolean;
           };
           if (isValidCachedVariantForStep(data.variant, questionCount, primeOriginals, succeedSupplements.length)) {
-            upsertSharedVariant(data.variant);
-            if (isFirebaseConfigured) {
-              await saveSharedVariantToFirestore(data.variant);
-            }
-            return { variant: data.variant, source: 'gemini' };
+            const canonical = isFirebaseConfigured
+              ? await saveSharedVariantIfAbsentToFirestore(data.variant, isValidForThisStep)
+              : data.variant;
+            upsertSharedVariant(canonical);
+            return {
+              variant: canonical,
+              source: canonical.createdAt === data.variant.createdAt ? 'gemini' : 'firestore-cache',
+            };
           }
         }
       } catch {
@@ -199,13 +215,18 @@ export async function getOrGenerateVariantSet(
       createdAt: new Date().toISOString(),
       createdBy: 'preset',
     };
-    if (needAiCount === 0) {
-      upsertSharedVariant(fallbackVariant);
-    }
-    return { variant: fallbackVariant, source: 'generator' };
+    const canonical =
+      isFirebaseConfigured && needAiCount > 0
+        ? await saveSharedVariantIfAbsentToFirestore(fallbackVariant, isValidForThisStep)
+        : fallbackVariant;
+    upsertSharedVariant(canonical);
+    return {
+      variant: canonical,
+      source: canonical.createdAt === fallbackVariant.createdAt ? 'generator' : 'firestore-cache',
+    };
   }
 
-  // 3B. 高校・大学入試レベル（PRIME以外）は Gemini API で「真の類題」を生成し、Firestore へ保存して全生徒で再利用！
+  // 3B. 高校・大学入試レベル（PRIME以外）は Gemini API で「真の類題」を生成し、先勝ちトランザクションで全員同一セットを共有！
   if (shouldUseGeminiForVariants(step.frontmatter.stage)) {
     onStatusChange?.('generating_retry');
     try {
@@ -232,11 +253,14 @@ export async function getOrGenerateVariantSet(
           reused: boolean;
         };
         if (data.variant?.problems && data.variant.problems.length > 0) {
-          upsertSharedVariant(data.variant);
-          if (isFirebaseConfigured) {
-            await saveSharedVariantToFirestore(data.variant);
-          }
-          return { variant: data.variant, source: 'gemini' };
+          const canonical = isFirebaseConfigured
+            ? await saveSharedVariantIfAbsentToFirestore(data.variant, isValidForThisStep)
+            : data.variant;
+          upsertSharedVariant(canonical);
+          return {
+            variant: canonical,
+            source: canonical.createdAt === data.variant.createdAt ? 'gemini' : 'firestore-cache',
+          };
         }
       }
     } catch {
@@ -257,11 +281,14 @@ export async function getOrGenerateVariantSet(
       createdAt: new Date().toISOString(),
       createdBy: 'preset',
     };
-    upsertSharedVariant(variant);
-    if (isFirebaseConfigured) {
-      void saveSharedVariantToFirestore(variant);
-    }
-    return { variant, source: 'generator' };
+    const canonical = isFirebaseConfigured
+      ? await saveSharedVariantIfAbsentToFirestore(variant, isValidForThisStep)
+      : variant;
+    upsertSharedVariant(canonical);
+    return {
+      variant: canonical,
+      source: canonical.createdAt === variant.createdAt ? 'generator' : 'firestore-cache',
+    };
   }
 
   throw new Error('類題の生成に失敗しました。');

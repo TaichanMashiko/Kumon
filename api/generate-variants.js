@@ -47,7 +47,7 @@ export default async function handler(req, res) {
   const authUser = await requireAuthAndRateLimit(req, res, {
     route: 'generate-variants',
     maxPerUser: 12,
-    maxPerIp: 35,
+    maxPerIp: 120,
     windowMs: 5 * 60 * 1000,
     maxBodyBytes: 250_000,
   });
@@ -291,7 +291,8 @@ ${sampleList}`;
 
     const markdown = problems
       .map((item, idx) => `${idx + 1}. ${item.prompt}`)
-      .join('\n');
+      .join('\n')
+      .slice(0, 48000);
 
     const variant = {
       id: `${stepId}-v${variantNumber}`,
