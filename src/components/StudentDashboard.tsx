@@ -90,6 +90,8 @@ const TestMockExamModal = lazy(() =>
 interface StudentDashboardProps {
   user: UserAccount;
   progress: StudentProgress;
+  /** Firestoreサーバーから最新の進捗スナップショットを受信済みか（キャッシュとの差分で過去採点が誤発火するのを防ぐ） */
+  isProgressSyncedFromServer?: boolean;
   studentAssignments?: StudentAssignmentItem[];
   onOpenStepPicker?: () => void;
   standings?: StudentStandingsSummary | null;
@@ -147,6 +149,7 @@ function splitProblemTag(prompt: string): {
 export function StudentDashboard({
   user,
   progress,
+  isProgressSyncedFromServer = true,
   studentAssignments = [],
   onOpenStepPicker,
   standings,
@@ -556,19 +559,31 @@ export function StudentDashboard({
   } | null>(null);
 
   // 教員から採点結果（合格/不合格）が届いたときに、生徒がクリックして消すまで最前面に固定表示する通知オーバーレイ
+  // ・既知の教員採点ID集合（known）をサーバー同期後に端末保存し、アップデート前の過去合格やキャッシュ差分の誤発火を完全に防ぐ
+  // ・新規に着信した教員採点IDだけを pending に保存し、クリックされるまでスリープ復帰・再読込後も保持する
   const dismissedTeacherGradesKey = `mathstep_dismissed_teacher_grades_v1_${user.id}`;
-  const pendingTeacherGradeKey = `mathstep_pending_teacher_grade_v1_${user.id}`;
-  const teacherGradeWatermarkKey = `mathstep_teacher_grade_watermark_v1_${user.id}`;
+  const pendingTeacherGradeKey = `mathstep_pending_teacher_grade_v2_${user.id}`;
+  const knownTeacherGradesKey = `mathstep_known_teacher_grades_v2_${user.id}`;
 
-  const readDismissedTeacherGradeIds = (storageKey: string): Set<string> => {
+  const readIdSetFromStorage = (storageKey: string): Set<string> | null => {
     try {
       const raw = localStorage.getItem(storageKey);
-      const parsed = raw ? (JSON.parse(raw) as string[]) : [];
+      if (raw === null) return null;
+      const parsed = JSON.parse(raw) as string[];
       if (Array.isArray(parsed)) return new Set(parsed);
     } catch {
       // ignore
     }
-    return new Set<string>();
+    return null;
+  };
+
+  const writeIdSetToStorage = (storageKey: string, ids: Iterable<string>, maxItems = 300) => {
+    try {
+      const unique = Array.from(new Set(ids)).slice(-maxItems);
+      localStorage.setItem(storageKey, JSON.stringify(unique));
+    } catch {
+      // ignore
+    }
   };
 
   const [teacherGradeNotice, setTeacherGradeNotice] = useState<ApprovalRecord | null>(() => {
@@ -579,7 +594,7 @@ export function StudentDashboard({
       if (!parsed || typeof parsed.id !== 'string' || parsed.mode !== 'teacher') {
         return null;
       }
-      const dismissed = readDismissedTeacherGradeIds(dismissedTeacherGradesKey);
+      const dismissed = readIdSetFromStorage(dismissedTeacherGradesKey) ?? new Set<string>();
       return dismissed.has(parsed.id) ? null : parsed;
     } catch {
       return null;
@@ -587,26 +602,39 @@ export function StudentDashboard({
   });
   const seenTeacherGradeIdsRef = useRef<Set<string>>(new Set());
   const teacherGradeInitRef = useRef<boolean>(false);
+  const teacherGradeUserRef = useRef<string>(user.id);
 
-  const dismissTeacherGradeNotice = (approvalId: string) => {
-    const idsToDismiss = [approvalId];
-    // 同じステップに連続で届いた古い未確認教員採点も同時に確認済みにして二度手間を防ぐ
-    const targetRecord =
-      (progress.approvals ?? []).find((a) => a.id === approvalId) ?? teacherGradeNotice;
-    if (targetRecord) {
-      const targetStep = resolveStepId(targetRecord.stepId);
-      for (const a of progress.approvals ?? []) {
-        if (a.mode === 'teacher' && resolveStepId(a.stepId) === targetStep) {
-          idsToDismiss.push(a.id);
-        }
+  // 共有端末等でログインアカウントが切り替わった場合は通知状態を完全にリセット
+  useEffect(() => {
+    if (teacherGradeUserRef.current !== user.id) {
+      teacherGradeUserRef.current = user.id;
+      seenTeacherGradeIdsRef.current = new Set();
+      teacherGradeInitRef.current = false;
+      try {
+        const raw = localStorage.getItem(pendingTeacherGradeKey);
+        const parsed = raw ? (JSON.parse(raw) as ApprovalRecord) : null;
+        const dismissed = readIdSetFromStorage(dismissedTeacherGradesKey) ?? new Set<string>();
+        setTeacherGradeNotice(
+          parsed && parsed.mode === 'teacher' && !dismissed.has(parsed.id) ? parsed : null
+        );
+      } catch {
+        setTeacherGradeNotice(null);
       }
     }
+  }, [user.id, pendingTeacherGradeKey, dismissedTeacherGradesKey]);
+
+  const dismissTeacherGradeNotice = (approvalId: string) => {
+    const teacherIdsNow = (progress.approvals ?? [])
+      .filter((a) => a.mode === 'teacher')
+      .map((a) => a.id);
+    const idsToDismiss = [approvalId, ...teacherIdsNow];
+
+    const existingDismissed = readIdSetFromStorage(dismissedTeacherGradesKey) ?? new Set<string>();
+    const existingKnown = readIdSetFromStorage(knownTeacherGradesKey) ?? new Set<string>();
+    writeIdSetToStorage(dismissedTeacherGradesKey, [...existingDismissed, ...idsToDismiss], 300);
+    writeIdSetToStorage(knownTeacherGradesKey, [...existingKnown, ...idsToDismiss], 300);
     try {
-      const existing = Array.from(readDismissedTeacherGradeIds(dismissedTeacherGradesKey));
-      const merged = Array.from(new Set([...existing, ...idsToDismiss])).slice(-150);
-      localStorage.setItem(dismissedTeacherGradesKey, JSON.stringify(merged));
       localStorage.removeItem(pendingTeacherGradeKey);
-      localStorage.setItem(teacherGradeWatermarkKey, String(Date.now()));
     } catch {
       // ignore
     }
@@ -618,14 +646,15 @@ export function StudentDashboard({
 
   useEffect(() => {
     const approvals = progress.approvals ?? [];
-    const dismissedSet = readDismissedTeacherGradeIds(dismissedTeacherGradesKey);
-    const COLD_LOAD_WINDOW_MS = 24 * 60 * 60 * 1000; // 24時間以内の未確認教員採点は再読込・スリープ復帰後でも確実に表示
-    const now = Date.now();
+    // Firestoreサーバーから最新データを受信するまでは、古いローカルキャッシュとの差分で誤発火させない
+    if (!isProgressSyncedFromServer) return;
+
+    const dismissedSet = readIdSetFromStorage(dismissedTeacherGradesKey) ?? new Set<string>();
+    const storedKnownSet = readIdSetFromStorage(knownTeacherGradesKey);
 
     const applyTeacherGradeArrival = (app: ApprovalRecord, isLiveArrival: boolean) => {
       try {
         localStorage.setItem(pendingTeacherGradeKey, JSON.stringify(app));
-        localStorage.setItem(teacherGradeWatermarkKey, String(Date.now()));
       } catch {
         // ignore
       }
@@ -678,14 +707,31 @@ export function StudentDashboard({
       }
     };
 
+    const currentTeacherIds = approvals
+      .filter((a) => a.mode === 'teacher')
+      .map((a) => a.id);
+
     if (!teacherGradeInitRef.current) {
-      // 初回ロード時点（approvalsが空でも初期化完了として記録し、直後に届く初の教員採点をライブ着信として確実に拾う）
       teacherGradeInitRef.current = true;
       for (const a of approvals) {
         seenTeacherGradeIdsRef.current.add(a.id);
       }
 
-      // 端末に未確認のまま残っていた通知があれば最優先で復元（スリープ・再読込でも絶対に消さない）
+      // この端末での初回起動（アップデート直後・新規端末ログイン時）は、
+      // 既存の過去採点をすべて「確認済みベースライン」として静かに登録し、過去の合格ポップアップは一切出さない
+      if (storedKnownSet === null) {
+        writeIdSetToStorage(knownTeacherGradesKey, currentTeacherIds, 300);
+        writeIdSetToStorage(
+          dismissedTeacherGradesKey,
+          [...dismissedSet, ...currentTeacherIds],
+          300
+        );
+        return;
+      }
+
+      // 既にベースラインを持つ端末での再読込・スリープ復帰時：
+      // 1. クリック未完了のまま残っていた pending 通知があれば復元
+      let restoredPending = false;
       try {
         const rawPending = localStorage.getItem(pendingTeacherGradeKey);
         if (rawPending) {
@@ -697,6 +743,7 @@ export function StudentDashboard({
             !dismissedSet.has(pendingApp.id)
           ) {
             setTeacherGradeNotice(pendingApp);
+            restoredPending = true;
           } else {
             localStorage.removeItem(pendingTeacherGradeKey);
           }
@@ -705,54 +752,62 @@ export function StudentDashboard({
         // ignore
       }
 
-      let watermarkMs = 0;
-      try {
-        watermarkMs = Number(localStorage.getItem(teacherGradeWatermarkKey) || '0') || 0;
-      } catch {
-        watermarkMs = 0;
-      }
-
-      const newestUnconfirmedTeacher = approvals.find((a) => {
-        if (a.mode !== 'teacher' || dismissedSet.has(a.id)) return false;
-        const ts = Date.parse(a.approvedAt);
-        if (Number.isNaN(ts)) return true;
-        // 保存済みウォーターマーク以降の教員採点、または24時間以内（端末時計ズレも前後24時間まで吸収）
-        return (
-          (watermarkMs > 0 && ts >= watermarkMs - 60_000) ||
-          Math.abs(now - ts) <= COLD_LOAD_WINDOW_MS
+      // 2. スリープ中／再読込中に新しく届いた最新1件（approvals[0]）が未確認の教員採点なら表示
+      const latest = approvals[0];
+      if (
+        latest &&
+        latest.mode === 'teacher' &&
+        !storedKnownSet.has(latest.id) &&
+        !dismissedSet.has(latest.id)
+      ) {
+        applyTeacherGradeArrival(latest, false);
+      } else if (!restoredPending) {
+        // 念のため既存IDをすべて既知集合に同期しておく
+        writeIdSetToStorage(
+          knownTeacherGradesKey,
+          [...storedKnownSet, ...currentTeacherIds],
+          300
         );
-      });
-
-      if (newestUnconfirmedTeacher) {
-        applyTeacherGradeArrival(newestUnconfirmedTeacher, false);
-      } else if (watermarkMs === 0) {
-        try {
-          localStorage.setItem(teacherGradeWatermarkKey, String(now));
-        } catch {
-          // ignore
-        }
+        return;
       }
+
+      writeIdSetToStorage(
+        knownTeacherGradesKey,
+        [...storedKnownSet, ...currentTeacherIds],
+        300
+      );
       return;
     }
 
-    // ライブ着信：新しく届いた教員採点は端末時計のズレに関係なく100%ポップアップ表示する
+    // ライブ着信：サーバー同期済みの画面で新しく届いた教員採点だけを100%確実に表示する
     const unseen = approvals.filter((a) => !seenTeacherGradeIdsRef.current.has(a.id));
     if (unseen.length === 0) return;
     for (const a of unseen) {
       seenTeacherGradeIdsRef.current.add(a.id);
     }
+
+    const knownBefore = storedKnownSet ?? new Set<string>();
     const newestTeacher = unseen.find(
-      (a) => a.mode === 'teacher' && !dismissedSet.has(a.id)
+      (a) =>
+        a.mode === 'teacher' &&
+        !knownBefore.has(a.id) &&
+        !dismissedSet.has(a.id)
+    );
+    writeIdSetToStorage(
+      knownTeacherGradesKey,
+      [...knownBefore, ...currentTeacherIds],
+      300
     );
     if (newestTeacher) {
       applyTeacherGradeArrival(newestTeacher, true);
     }
   }, [
+    isProgressSyncedFromServer,
     progress.approvals,
     progress.currentStepId,
     dismissedTeacherGradesKey,
     pendingTeacherGradeKey,
-    teacherGradeWatermarkKey,
+    knownTeacherGradesKey,
     studentAssignments,
     activeAssignmentId,
     selectedViewStepId,

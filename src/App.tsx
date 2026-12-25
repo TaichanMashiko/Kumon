@@ -208,6 +208,9 @@ export default function App() {
     useState<FirebaseIdentity | null>(null);
   const [authReady, setAuthReady] = useState<boolean>(!isFirebaseConfigured);
   const [studentProgressLoaded, setStudentProgressLoaded] = useState<boolean>(!isFirebaseConfigured);
+  const [studentProgressSyncedFromServer, setStudentProgressSyncedFromServer] = useState<boolean>(
+    !isFirebaseConfigured
+  );
   const [teacherDataLoaded, setTeacherDataLoaded] = useState<boolean>(!isFirebaseConfigured);
   const [listenerSyncStatus, setListenerSyncStatus] = useState<SyncConnectionStatus>({
     reconnecting: false,
@@ -441,11 +444,13 @@ export default function App() {
         setPendingProgressInfo(null);
       }
       setStudentProgressLoaded(Boolean(cachedProg));
+      setStudentProgressSyncedFromServer(false);
 
       // 自分の進捗（1ドキュメントのみ）をリアルタイム購読
       const unsubProg = subscribeSingleStudentProgress(
         userId,
-        (remoteProg) => {
+        (remoteProg, meta) => {
+          const isFromServer = !meta?.fromCache;
           const latestPending = loadPendingProgress(userId);
           if (latestPending) {
             // 未送信進捗がある間は古いサーバーデータで上書きせず、安全マージして自動再送信する
@@ -453,6 +458,7 @@ export default function App() {
             saveCachedStudentProgress(merged);
             setProgressStore((prev) => ({ ...prev, [userId]: merged }));
             setStudentProgressLoaded(true);
+            if (isFromServer) setStudentProgressSyncedFromServer(true);
 
             if (hasProgressDiffFromRemote(remoteProg, merged)) {
               savePendingProgress(merged, latestPending.errorCode);
@@ -467,6 +473,7 @@ export default function App() {
           saveCachedStudentProgress(remoteProg);
           setProgressStore((prev) => ({ ...prev, [userId]: remoteProg }));
           setStudentProgressLoaded(true);
+          if (isFromServer) setStudentProgressSyncedFromServer(true);
         },
         (status) => {
           setListenerSyncStatus(status);
@@ -1328,6 +1335,9 @@ export default function App() {
         <StudentDashboard
           user={user}
           progress={currentStudentProgress}
+          isProgressSyncedFromServer={
+            isTeacherPreviewingStudent ? true : studentProgressSyncedFromServer
+          }
           studentAssignments={currentStudentAssignments}
           onOpenStepPicker={() => setStepPickerOpen(true)}
           standings={currentStudentStandings}

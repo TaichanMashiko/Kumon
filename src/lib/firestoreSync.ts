@@ -504,7 +504,7 @@ export async function updateStudentActiveViewingStepInFirestore(
 
 export function subscribeSingleStudentProgress(
   studentId: string,
-  onUpdate: (progress: StudentProgress) => void,
+  onUpdate: (progress: StudentProgress, meta?: { fromCache: boolean }) => void,
   onConnectionStateChange?: (status: SyncConnectionStatus) => void
 ): Unsubscribe {
   if (!isFirebaseConfigured || !db) {
@@ -520,10 +520,12 @@ export function subscribeSingleStudentProgress(
         (snap) => {
           onSuccess();
           if (snap.exists()) {
-            onUpdate(snap.data() as StudentProgress);
+            onUpdate(snap.data() as StudentProgress, {
+              fromCache: snap.metadata.fromCache,
+            });
           } else if (!snap.metadata.fromCache) {
             // キャッシュ未保持の瞬間ではなく、サーバー側で本当に未作成と確定したときだけ初期進捗を使う
-            onUpdate(createDefaultStudentProgress(studentId));
+            onUpdate(createDefaultStudentProgress(studentId), { fromCache: false });
           }
         },
         onError
